@@ -41,6 +41,42 @@ struct ComputePass::Native
             barrierAfterDispatch(encoder->commands->list.get());
     }
 
+    bool isTextureSlot(int slot) const
+    {
+        return encoder != nullptr && slot >= 0 && slot < maxComputeTextureSlots;
+    }
+
+    void bindSampler(const Sampler& sampler, int slot) const
+    {
+        if (!isTextureSlot(slot))
+            return;
+
+        const auto descriptor = perBindSamplerDescriptor(sampler);
+
+        if (descriptor.ptr != 0)
+            encoder->commands->list->SetComputeRootDescriptorTable(
+                computeSamplerParam(slot), descriptor);
+    }
+
+    void bindInputView(D3D12TextureData& data,
+                       TexturePlane plane,
+                       D3D12_GPU_DESCRIPTOR_HANDLE view,
+                       int slot) const
+    {
+        if (view.ptr == 0)
+            return;
+
+        auto* list = encoder->commands->list.get();
+        const auto state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+        if (plane == TexturePlane::Color)
+            transitionTextureForUse(list, data, state);
+        else
+            transitionDepthForUse(list, data, state);
+
+        list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot), view);
+    }
+
     std::unique_ptr<D3D12ComputeEncoder> encoder;
     DispatchOrder order = DispatchOrder::Serial;
 };
@@ -139,53 +175,48 @@ void ComputePass::setNativeAccelerationStructure(
         computeSRVParam(slot), structure.gpuAddress());
 }
 
-void ComputePass::setInputTexture(const Texture& texture, int slot, TextureSampling)
+namespace
 {
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
-        return;
+// Empty for a depth plane the texture cannot sample.
+D3D12_GPU_DESCRIPTOR_HANDLE
+computeInputViewOf(TexturePlane plane, const D3D12TextureData& data, int slice)
+{
+    switch (plane)
+    {
+        case TexturePlane::Color:
+            return data.srv.gpu;
+        case TexturePlane::Depth:
+            return data.hasSampleableDepth() ? data.depthSrv.gpu
+                                             : D3D12_GPU_DESCRIPTOR_HANDLE {};
+        case TexturePlane::DepthSlice:
+            return data.hasSampleableDepth() ? data.depthSliceView(slice)
+                                             : D3D12_GPU_DESCRIPTOR_HANDLE {};
+    }
 
-    auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
-
-    if (data == nullptr || data->srv.gpu.ptr == 0)
-        return;
-
-    auto* list = impl->encoder->commands->list.get();
-
-    transitionTextureForUse(
-        list, *data, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot), data->srv.gpu);
+    return {};
 }
+} // namespace
 
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
+void ComputePass::bindNativeInputTexture(TexturePlane plane,
+                                         const Texture& texture,
+                                         int slice,
+                                         int slot,
+                                         const PassSampler& sampler)
 {
-    setInputTexture(texture, slot, TextureSampling {});
-
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
+    if (!impl->isTextureSlot(slot))
         return;
 
-    const auto descriptor = perBindSamplerDescriptor(sampler);
+    if (auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture()))
+        impl->bindInputView(
+            *data, plane, computeInputViewOf(plane, *data, slice), slot);
 
-    if (descriptor.ptr == 0)
-        return;
-
-    impl->encoder->commands->list->SetComputeRootDescriptorTable(
-        computeSamplerParam(slot), descriptor);
+    if (sampler.sampler != nullptr)
+        impl->bindSampler(*sampler.sampler, slot);
 }
 
 void ComputePass::setSampler(const Sampler& sampler, int slot)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
-        return;
-
-    const auto descriptor = perBindSamplerDescriptor(sampler);
-
-    if (descriptor.ptr == 0)
-        return;
-
-    impl->encoder->commands->list->SetComputeRootDescriptorTable(
-        computeSamplerParam(slot), descriptor);
+    impl->bindSampler(sampler, slot);
 }
 
 void ComputePass::setOutputTexture(const Texture& texture, int slot)
@@ -226,24 +257,14 @@ void ComputePass::setInputTextureLevel(const Texture& texture,
                                        int level,
                                        TextureSampling)
 {
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
+    if (!impl->isTextureSlot(slot))
         return;
 
-    auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
-
-    if (data == nullptr)
-        return;
-
-    const auto view = levelView(data->levelSrvs, data->srv, level);
-
-    if (view.ptr == 0)
-        return;
-
-    auto* list = impl->encoder->commands->list.get();
-
-    transitionTextureForUse(
-        list, *data, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot), view);
+    if (auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture()))
+        impl->bindInputView(*data,
+                            TexturePlane::Color,
+                            levelView(data->levelSrvs, data->srv, level),
+                            slot);
 }
 
 void ComputePass::setOutputTextureLevel(const Texture& texture, int slot, int level)
@@ -286,22 +307,16 @@ void ComputePass::setInputTextureAsArray(const Texture& texture,
         return;
     }
 
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots
-        || !isCubeKind(texture.kind()))
+    if (!impl->isTextureSlot(slot) || !isCubeKind(texture.kind()))
         return;
 
     auto* data = static_cast<D3D12TextureData*>(texture.nativeTexture());
 
-    if (data == nullptr || level < 0 || level >= (int) data->arraySrvs.size()
-        || data->arraySrvs[level].gpu.ptr == 0)
+    if (data == nullptr || level < 0 || level >= (int) data->arraySrvs.size())
         return;
 
-    auto* list = impl->encoder->commands->list.get();
-
-    transitionTextureForUse(
-        list, *data, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot),
-                                        data->arraySrvs[level].gpu);
+    impl->bindInputView(
+        *data, TexturePlane::Color, data->arraySrvs[level].gpu, slot);
 }
 
 void ComputePass::setOutputTextureAsArray(const Texture& texture,
@@ -310,89 +325,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture,
 {
     if (texture.kind() == TextureType::TwoDArray || isCubeKind(texture.kind()))
         setOutputTextureLevel(texture, slot, level);
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling)
-{
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
-        return;
-
-    auto* data = static_cast<D3D12TextureData*>(renderTarget.nativeTexture());
-
-    if (data == nullptr || !data->hasSampleableDepth()
-        || data->depthSrv.gpu.ptr == 0)
-        return;
-
-    auto* list = impl->encoder->commands->list.get();
-
-    transitionDepthForUse(
-        list, *data, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot),
-                                        data->depthSrv.gpu);
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    setInputDepthTexture(renderTarget, slot, TextureSampling {});
-
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
-        return;
-
-    const auto descriptor = perBindSamplerDescriptor(sampler);
-
-    if (descriptor.ptr == 0)
-        return;
-
-    impl->encoder->commands->list->SetComputeRootDescriptorTable(
-        computeSamplerParam(slot), descriptor);
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling)
-{
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
-        return;
-
-    auto* data = static_cast<D3D12TextureData*>(renderTarget.nativeTexture());
-
-    if (data == nullptr || !data->hasSampleableDepth())
-        return;
-
-    const auto view = data->depthSliceView(slice);
-
-    if (view.ptr == 0)
-        return;
-
-    auto* list = impl->encoder->commands->list.get();
-
-    transitionDepthForUse(
-        list, *data, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    list->SetComputeRootDescriptorTable(computeTextureSRVParam(slot), view);
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    setInputDepthTextureSlice(renderTarget, slice, slot, TextureSampling {});
-
-    if (!impl->encoder || slot < 0 || slot >= maxComputeTextureSlots)
-        return;
-
-    const auto descriptor = perBindSamplerDescriptor(sampler);
-
-    if (descriptor.ptr == 0)
-        return;
-
-    impl->encoder->commands->list->SetComputeRootDescriptorTable(
-        computeSamplerParam(slot), descriptor);
 }
 
 void ComputePass::setBytes(const void* data, std::int64_t bytes, int slot)

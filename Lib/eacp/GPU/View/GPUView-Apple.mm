@@ -15,6 +15,8 @@
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/Layers/ImmediateLayerClass.h>
+
+#include <algorithm>
 #include <eacp/Graphics/Primitives/GraphicUtils.h>
 
 #include <algorithm>
@@ -77,6 +79,7 @@ struct GPUView::Native
 {
     explicit Native(GPUView& viewToUse)
         : view(viewToUse)
+        , settings(viewToUse.settings)
         , continuousSwitch([this] { startDisplayLink(); },
                            [this] { stopDisplayLink(); })
     {
@@ -86,7 +89,7 @@ struct GPUView::Native
         metalLayer.get().device = metalDevice;
         metalLayer.get().pixelFormat = MTLPixelFormatBGRA8Unorm;
         metalLayer.get().framebufferOnly = YES;
-        metalLayer.get().maximumDrawableCount = framesInFlight;
+        metalLayer.get().maximumDrawableCount = settings.framesInFlight;
 
         metalLayer.get().allowsNextDrawableTimeout = YES;
 
@@ -103,7 +106,7 @@ struct GPUView::Native
     void updateSize()
     {
         auto displayScale = platformBackingScale(view);
-        auto scale = displayScale * renderScale;
+        auto scale = displayScale * settings.renderScale;
 
         auto bounds = Graphics::toCGRect(view.getLocalBounds());
         auto pixelWidth = (NSUInteger) (bounds.size.width * scale);
@@ -131,7 +134,7 @@ struct GPUView::Native
 
     void updateMultisampleTexture(NSUInteger width, NSUInteger height)
     {
-        if (sampleCount <= 1 || width == 0 || height == 0)
+        if (settings.sampleCount <= 1 || width == 0 || height == 0)
         {
             msaaTexture.release();
             return;
@@ -145,7 +148,7 @@ struct GPUView::Native
                                         height:height
                                      mipmapped:NO];
         textureDescriptor.textureType = MTLTextureType2DMultisample;
-        textureDescriptor.sampleCount = (NSUInteger) sampleCount;
+        textureDescriptor.sampleCount = (NSUInteger) settings.sampleCount;
         textureDescriptor.usage = MTLTextureUsageRenderTarget;
         textureDescriptor.storageMode = MTLStorageModePrivate;
 
@@ -154,13 +157,13 @@ struct GPUView::Native
 
     MTLPixelFormat depthAttachmentFormat() const
     {
-        return stencilEnabled ? MTLPixelFormatDepth32Float_Stencil8
+        return settings.stencil ? MTLPixelFormatDepth32Float_Stencil8
                               : MTLPixelFormatDepth32Float;
     }
 
     void updateDepthTexture(NSUInteger width, NSUInteger height)
     {
-        if (! depthEnabled || width == 0 || height == 0)
+        if (! settings.depth || width == 0 || height == 0)
         {
             depthTexture.release();
             return;
@@ -174,10 +177,10 @@ struct GPUView::Native
                                         height:height
                                      mipmapped:NO];
 
-        if (sampleCount > 1)
+        if (settings.sampleCount > 1)
         {
             textureDescriptor.textureType = MTLTextureType2DMultisample;
-            textureDescriptor.sampleCount = (NSUInteger) sampleCount;
+            textureDescriptor.sampleCount = (NSUInteger) settings.sampleCount;
         }
 
         textureDescriptor.usage = MTLTextureUsageRenderTarget;
@@ -207,7 +210,7 @@ struct GPUView::Native
 
         displayLink = makeOwned<Threads::DisplayLink>(
             [this](Threads::FrameTime time) { displayLinkTicked(time); });
-        displayLink->setMaxFps(maxFps);
+        displayLink->setMaxFps(settings.maxFps);
     }
 
     void stopDisplayLink() { displayLink = nullptr; }
@@ -288,18 +291,11 @@ struct GPUView::Native
     }
 
     GPUView& view;
-    int sampleCount = 4;
-    int maxFps = 0;
-    int framesInFlight = 3;
-    bool continuous = false;
-    bool transparent = false;
+    GPUViewSettings& settings;
     bool renderingFromDisplayLink = false;
     bool skipsNextLinkFrame = false;
     double lastDrawableWaitSeconds = 0.0;
     bool rendering = false;
-    bool depthEnabled = false;
-    bool stencilEnabled = false;
-    float renderScale = 1.f;
 
     // Zero until the first updateSize().
     float backingScale = 0.f;
@@ -319,117 +315,53 @@ GPUView::GPUView()
 
 GPUView::~GPUView() = default;
 
-int GPUView::sampleCount() const
+GPUViewSettings GPUView::defaultSettings()
 {
-    return impl->sampleCount;
+    auto defaults = GPUViewSettings {};
+    defaults.framesInFlight = 3;
+    return defaults;
 }
 
-void GPUView::setSampleCount(int count)
+int GPUView::clampFramesInFlight(int count)
 {
-    impl->sampleCount = count;
+    return std::clamp(count, 2, 3);
 }
 
-void GPUView::setDepth(bool enabled)
+void GPUView::settingChanged(GPUViewSettings::Field field)
 {
-    impl->depthEnabled = enabled;
+    using Field = GPUViewSettings::Field;
 
-    if (! enabled)
-        impl->stencilEnabled = false;
+    switch (field)
+    {
+        case Field::DepthStencil:
+        case Field::RenderScale:
+            impl->updateSize();
+            break;
 
-    impl->updateSize();
-}
+        case Field::Continuous:
+            impl->setContinuous(settings.continuous);
+            break;
 
-bool GPUView::hasDepth() const
-{
-    return impl->depthEnabled;
-}
+        case Field::ReadableDrawable:
+            impl->metalLayer.get().framebufferOnly = settings.readableDrawable ? NO : YES;
+            break;
 
-void GPUView::setStencil(bool enabled)
-{
-    impl->stencilEnabled = enabled;
+        case Field::Transparent:
+            impl->metalLayer.get().opaque = !settings.transparent;
+            break;
 
-    if (enabled)
-        impl->depthEnabled = true;
+        case Field::MaxFps:
+            if (impl->displayLink != nullptr)
+                impl->displayLink->setMaxFps(settings.maxFps);
+            break;
 
-    impl->updateSize();
-}
+        case Field::FramesInFlight:
+            impl->metalLayer.get().maximumDrawableCount = settings.framesInFlight;
+            break;
 
-bool GPUView::hasStencil() const
-{
-    return impl->stencilEnabled;
-}
-
-void GPUView::setContinuous(bool continuous)
-{
-    impl->continuous = continuous;
-    impl->setContinuous(continuous);
-}
-
-bool GPUView::isContinuous() const
-{
-    return impl->continuous;
-}
-
-void GPUView::setReadableDrawable(bool readable)
-{
-    impl->metalLayer.get().framebufferOnly = readable ? NO : YES;
-}
-
-bool GPUView::hasReadableDrawable() const
-{
-    return impl->metalLayer.get().framebufferOnly == NO;
-}
-
-void GPUView::setMaxFps(int fps)
-{
-    impl->maxFps = fps;
-
-    if (impl->displayLink != nullptr)
-        impl->displayLink->setMaxFps(fps);
-}
-
-int GPUView::maxFps() const
-{
-    return impl->maxFps;
-}
-
-void GPUView::setFramesInFlight(int count)
-{
-    impl->framesInFlight = count < 2 ? 2 : (count > 3 ? 3 : count);
-    impl->metalLayer.get().maximumDrawableCount = impl->framesInFlight;
-}
-
-int GPUView::framesInFlight() const
-{
-    return impl->framesInFlight;
-}
-
-void GPUView::setTransparent(bool shouldBeTransparent)
-{
-    impl->transparent = shouldBeTransparent;
-    impl->metalLayer.get().opaque = !shouldBeTransparent;
-}
-
-bool GPUView::isTransparent() const
-{
-    return impl->transparent;
-}
-
-void GPUView::setRenderScale(float scale)
-{
-    const auto clamped = clampRenderScale(scale);
-
-    if (clamped == impl->renderScale)
-        return;
-
-    impl->renderScale = clamped;
-    impl->updateSize();
-    repaint();
-}
-
-float GPUView::renderScale() const
-{
-    return impl->renderScale;
+        case Field::SampleCount:
+            break;
+    }
 }
 
 void GPUView::resizeStarted()
@@ -452,7 +384,7 @@ float GPUView::backingScale() const
         return impl->backingScale;
 
     return (float) platformBackingScale(const_cast<GPUView&>(*this))
-           * impl->renderScale;
+           * settings.renderScale;
 }
 
 void GPUView::paint(Graphics::Context& context)
@@ -514,7 +446,7 @@ Graphics::Image GPUView::renderNativeContent(float scale)
         return {};
 
     auto device = (__bridge id<MTLDevice>) Device::shared().nativeDevice();
-    auto samples = (NSUInteger) impl->sampleCount;
+    auto samples = (NSUInteger) settings.sampleCount;
 
     @autoreleasepool
     {
@@ -531,7 +463,7 @@ Graphics::Image GPUView::renderNativeContent(float scale)
         auto ownedMultisample = samples > 1
                                     ? makeTarget(MTLPixelFormatBGRA8Unorm, true)
                                     : OwnedTexture {};
-        auto ownedDepth = impl->depthEnabled
+        auto ownedDepth = settings.depth
                               ? makeTarget(impl->depthAttachmentFormat(),
                                            samples > 1)
                               : OwnedTexture {};
@@ -596,7 +528,7 @@ bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
         return false;
 
     auto device = (__bridge id<MTLDevice>) Device::shared().nativeDevice();
-    auto samples = (NSUInteger) impl->sampleCount;
+    auto samples = (NSUInteger) settings.sampleCount;
 
     const auto logicalWidth = getLocalBounds().w;
     const auto targetScale =
@@ -629,7 +561,7 @@ bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
 
         auto msaaTexture = samples > 1 ? makeTarget(MTLPixelFormatBGRA8Unorm, true)
                                        : OwnedTexture {};
-        auto depthTexture = impl->depthEnabled
+        auto depthTexture = settings.depth
                               ? makeTarget(impl->depthAttachmentFormat(),
                                            samples > 1)
                               : OwnedTexture {};

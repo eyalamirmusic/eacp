@@ -1,6 +1,7 @@
 #include "RenderPass.h"
 
 #include "IndirectDrawPlan.h"
+#include "WebGPUPassSampler.h"
 
 #include "../Buffer/Buffer.h"
 #include "../Codegen/ShaderBindings.h"
@@ -259,6 +260,32 @@ struct RenderPass::Native
             record(static_cast<std::uint64_t>(plan.offset + draw * plan.stride));
     }
 
+    template <typename Arguments, typename Prepare, typename Draw>
+    void recordIndirect(const Buffer& arguments,
+                        std::int64_t offset,
+                        int drawCount,
+                        std::int64_t stride,
+                        Prepare&& prepare,
+                        Draw&& draw)
+    {
+        withIndirectPlan<Arguments>(
+            arguments,
+            offset,
+            drawCount,
+            stride,
+            [this] { return canRecord(); },
+            [&](const IndirectDrawPlan& plan)
+            {
+                auto* data = bufferDataOf(arguments);
+
+                if (data == nullptr || !prepare())
+                    return;
+
+                recordIndirectRuns(
+                    plan, [&](std::uint64_t at) { draw(data->buffer, at); });
+            });
+    }
+
     OwningPointer<WebGPURenderEncoder> encoder;
     int targetWidth = 0;
     int targetHeight = 0;
@@ -417,122 +444,35 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
                                         data->size - offset);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    TextureSampling sampling)
+void RenderPass::bindNativeTexture(ShaderStage,
+                                   TexturePlane plane,
+                                   const Texture& texture,
+                                   int slice,
+                                   int slot,
+                                   const PassSampler& sampler)
 {
-    if (auto* context = impl->context())
+    auto* context = impl->context();
+
+    if (context == nullptr)
+        return;
+
+    const auto resolved = webgpuSamplerOf(*context, sampler);
+
+    if (!resolved)
+        return;
+
+    if (plane == TexturePlane::Color)
         impl->bindColorTexture(
-            texture, slot, context->getSampler(sampling), isFiltering(sampling));
-}
-
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    const Sampler& sampler)
-{
-    if (sampler.isValid())
-        impl->bindColorTexture(
-            texture, slot, nativeOf(sampler), isFiltering(sampler.descriptor()));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         TextureSampling sampling)
-{
-    if (auto* context = impl->context())
-        impl->bindDepthTexture(renderTarget,
+            texture, slot, resolved->sampler, resolved->filtering);
+    else
+        impl->bindDepthTexture(texture,
                                slot,
-                               context->getSampler(sampling),
-                               isFiltering(sampling));
+                               resolved->sampler,
+                               resolved->filtering,
+                               plane == TexturePlane::DepthSlice ? slice : -1);
 }
 
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         const Sampler& sampler)
-{
-    if (sampler.isValid())
-        impl->bindDepthTexture(renderTarget,
-                               slot,
-                               nativeOf(sampler),
-                               isFiltering(sampler.descriptor()));
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling sampling)
-{
-    if (auto* context = impl->context())
-        impl->bindDepthTexture(renderTarget,
-                               slot,
-                               context->getSampler(sampling),
-                               isFiltering(sampling),
-                               slice);
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    if (sampler.isValid())
-        impl->bindDepthTexture(renderTarget,
-                               slot,
-                               nativeOf(sampler),
-                               isFiltering(sampler.descriptor()),
-                               slice);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
-{
-    setFragmentTexture(texture, slot, sampling);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    setFragmentTexture(texture, slot, sampler);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampler);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampler);
-}
-
-void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
-{
-    impl->bindSampler(slot, sampler);
-}
-
-void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
+void RenderPass::bindNativeSampler(ShaderStage, const Sampler& sampler, int slot)
 {
     impl->bindSampler(slot, sampler);
 }
@@ -657,17 +597,14 @@ void RenderPass::drawIndirect(const Buffer& arguments,
                               int drawCount,
                               std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawArguments));
-    auto* data = bufferDataOf(arguments);
-
-    if (!plan || data == nullptr || !impl->prepareDraw())
-        return;
-
-    impl->recordIndirectRuns(
-        *plan,
-        [&](std::uint64_t at)
-        { impl->encoder->pass.DrawIndirect(data->buffer, at); });
+    impl->recordIndirect<DrawArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&] { return impl->prepareDraw(); },
+        [&](const auto& buffer, std::uint64_t at)
+        { impl->encoder->pass.DrawIndirect(buffer, at); });
 }
 
 void RenderPass::drawIndirectCount(
@@ -683,19 +620,18 @@ void RenderPass::drawIndexedIndirect(const BufferRange& indices,
                                      int drawCount,
                                      std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawIndexedArguments));
-    auto* data = bufferDataOf(arguments);
-
-    if (!plan || data == nullptr || !impl->canRecord()
-        || !impl->bindIndexRange(indices, format)
-        || !impl->prepareIndexedDraw(format))
-        return;
-
-    impl->recordIndirectRuns(
-        *plan,
-        [&](std::uint64_t at)
-        { impl->encoder->pass.DrawIndexedIndirect(data->buffer, at); });
+    impl->recordIndirect<DrawIndexedArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&]
+        {
+            return impl->bindIndexRange(indices, format)
+                   && impl->prepareIndexedDraw(format);
+        },
+        [&](const auto& buffer, std::uint64_t at)
+        { impl->encoder->pass.DrawIndexedIndirect(buffer, at); });
 }
 
 void RenderPass::drawIndexedIndirectCount(const BufferRange&,

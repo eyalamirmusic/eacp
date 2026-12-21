@@ -471,14 +471,6 @@ private:
     using ConstantPage = FencedPools::Page<HostBuffer>;
     using PooledBuffer = FencedPools::Slot<HostBuffer>;
 
-    // `stamped` marks the ones a completion value has been worked out for.
-    struct Retired
-    {
-        Callback destroy;
-        std::uint64_t fenceValue = 0;
-        bool stamped = false;
-    };
-
     struct PendingCompletion
     {
         std::uint64_t completionValue = 0;
@@ -538,7 +530,7 @@ private:
     Vector<ConstantPage> constantPages;
     Vector<PooledBuffer> staging;
     Vector<PooledBuffer> readback;
-    Vector<Retired> retired;
+    FencedPools::DeferredRelease<Callback> retired;
 
     static constexpr int completionPollHz = 240;
 

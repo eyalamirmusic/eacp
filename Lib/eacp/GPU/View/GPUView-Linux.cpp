@@ -74,6 +74,7 @@ struct GPUView::Native
 {
     explicit Native(GPUView& viewToUse)
         : view(viewToUse)
+        , settings(viewToUse.settings)
         , record(Graphics::requestViewSurface(viewToUse))
     {
         record.onAvailable = [this] { surfaceAvailable(); };
@@ -112,7 +113,7 @@ struct GPUView::Native
             return;
         }
 
-        if (continuous)
+        if (settings.continuous)
             continuousTick(true);
         else
             render();
@@ -137,7 +138,7 @@ struct GPUView::Native
         ++skippedTickGeneration;
         watchdogTickUnanswered = false;
 
-        if (continuous)
+        if (settings.continuous)
             continuousTick(false);
     }
 
@@ -148,7 +149,7 @@ struct GPUView::Native
 
         const auto generation = ++skippedTickGeneration;
         const auto margin = Time::MS {50};
-        const auto interval = Time::MS {1000 / std::max(maxFps, 1)};
+        const auto interval = Time::MS {1000 / std::max(settings.maxFps, 1)};
 
         async.callAfter(interval + margin,
                         [this, generation]
@@ -156,7 +157,7 @@ struct GPUView::Native
                             if (generation != skippedTickGeneration)
                                 return;
 
-                            if (!continuous || !record.frameCallbackPending)
+                            if (!settings.continuous || !record.frameCallbackPending)
                                 return;
 
                             watchdogTickUnanswered = true;
@@ -209,13 +210,13 @@ struct GPUView::Native
 
     bool tickIsDue()
     {
-        if (maxFps <= 0)
+        if (settings.maxFps <= 0)
         {
             pacingStarted = false;
             return true;
         }
 
-        const auto interval = 1.0 / static_cast<double>(maxFps);
+        const auto interval = 1.0 / static_cast<double>(settings.maxFps);
         const auto now = Time::Instant::now();
 
         if (!pacingStarted)
@@ -240,7 +241,7 @@ struct GPUView::Native
 
     void continuousTick(bool force)
     {
-        if (!continuous)
+        if (!settings.continuous)
             return;
 
         if (swapchain == VK_NULL_HANDLE)
@@ -418,7 +419,7 @@ struct GPUView::Native
     {
         const auto isEmpty = full.width == 0 || full.height == 0;
 
-        return !isEmpty && record.stretchesBuffer && requestedRenderScale < 1.f;
+        return !isEmpty && record.stretchesBuffer && settings.renderScale < 1.f;
     }
 
     VkExtent2D applyRenderScale(VkExtent2D full,
@@ -430,14 +431,14 @@ struct GPUView::Native
             return full;
 
         const auto scaled =
-            VkExtent2D {scaledSide(full.width, requestedRenderScale),
-                        scaledSide(full.height, requestedRenderScale)};
+            VkExtent2D {scaledSide(full.width, settings.renderScale),
+                        scaledSide(full.height, settings.renderScale)};
         const auto clamped = clampExtent(scaled, capabilities);
 
         if (clamped.width != scaled.width || clamped.height != scaled.height)
             return full;
 
-        appliedRenderScale = requestedRenderScale;
+        appliedRenderScale = settings.renderScale;
         return scaled;
     }
 
@@ -491,12 +492,13 @@ struct GPUView::Native
             (capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
             != 0;
 
-        if (readableDrawable && canTransfer)
+        if (settings.readableDrawable && canTransfer)
             info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         info.preTransform = transform;
-        info.compositeAlpha = chooseCompositeAlpha(capabilities, transparent);
+        info.compositeAlpha =
+            chooseCompositeAlpha(capabilities, settings.transparent);
         info.presentMode = choosePresentMode(physical);
         info.clipped = VK_TRUE;
 
@@ -514,7 +516,7 @@ struct GPUView::Native
 
         swapchain = created;
         swapchainFormat = format.format;
-        swapchainReadable = readableDrawable && canTransfer;
+        swapchainReadable = settings.readableDrawable && canTransfer;
         swapchainWidth = static_cast<int>(extent.width);
         swapchainHeight = static_cast<int>(extent.height);
         suboptimalIsExpected = transform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
@@ -626,15 +628,16 @@ struct GPUView::Native
         companions.height = swapchainHeight;
 
         companions.sampleCount =
-            sampleCount > 1 && gpu.supportsSampleCount(sampleCount) ? sampleCount
-                                                                    : 1;
+            settings.sampleCount > 1 && gpu.supportsSampleCount(settings.sampleCount)
+                ? settings.sampleCount
+                : 1;
 
         if (companions.sampleCount > 1
             && !createVulkanMultisampleCompanion(context, companions))
             return false;
 
-        if (depthEnabled || stencilEnabled)
-            createVulkanDepthCompanion(context, companions, stencilEnabled, false);
+        if (settings.depth || settings.stencil)
+            createVulkanDepthCompanion(context, companions, settings.stencil, false);
 
         return true;
     }
@@ -644,7 +647,7 @@ struct GPUView::Native
         const auto vulkanDevice = getVulkanShared().getDevice();
 
         const auto maxSlots = std::max(images.size() - 1, 1);
-        const auto slots = std::clamp(framesInFlight, 1, maxSlots);
+        const auto slots = std::clamp(settings.framesInFlight, 1, maxSlots);
 
         VkSemaphoreCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -824,7 +827,7 @@ struct GPUView::Native
 
     void repaintOnDemand()
     {
-        if (render() || continuous || rendering || !readyToRender())
+        if (render() || settings.continuous || rendering || !readyToRender())
             return;
 
         retryRepaint();
@@ -952,20 +955,12 @@ struct GPUView::Native
     }
 
     GPUView& view;
+    GPUViewSettings& settings;
     Graphics::ViewSurface& record;
 
-    int sampleCount = 1;
-    int maxFps = 0;
-    int framesInFlight = 2;
-    bool depthEnabled = false;
-    bool readableDrawable = false;
     bool swapchainReadable = false;
-    bool stencilEnabled = false;
-    bool continuous = false;
-    bool transparent = false;
-    float requestedRenderScale = 1.f;
 
-    // 1 where the surface could not take requestedRenderScale.
+    // 1 where the surface could not take settings.renderScale.
     float appliedRenderScale = 1.f;
 
     VkSurfaceKHR vkSurface = VK_NULL_HANDLE;
@@ -1012,115 +1007,51 @@ GPUView::GPUView()
 
 GPUView::~GPUView() = default;
 
-int GPUView::sampleCount() const
+GPUViewSettings GPUView::defaultSettings()
 {
-    return impl->sampleCount;
+    auto defaults = GPUViewSettings {};
+    defaults.sampleCount = 1;
+    return defaults;
 }
 
-void GPUView::setSampleCount(int count)
+int GPUView::clampFramesInFlight(int count)
 {
-    impl->sampleCount = count;
-    impl->companionsStale = true;
+    return std::max(count, 1);
 }
 
-void GPUView::setDepth(bool enabled)
+void GPUView::settingChanged(GPUViewSettings::Field field)
 {
-    impl->depthEnabled = enabled;
+    using Field = GPUViewSettings::Field;
 
-    if (!enabled)
-        impl->stencilEnabled = false;
+    switch (field)
+    {
+        case Field::SampleCount:
+        case Field::DepthStencil:
+            impl->companionsStale = true;
+            break;
 
-    impl->companionsStale = true;
-}
+        case Field::Continuous:
+            if (settings.continuous)
+                impl->startContinuous();
+            else
+                impl->stopContinuous();
+            break;
 
-bool GPUView::hasDepth() const
-{
-    return impl->depthEnabled;
-}
+        case Field::ReadableDrawable:
+            impl->swapchainStale = true;
+            break;
 
-void GPUView::setStencil(bool enabled)
-{
-    impl->stencilEnabled = enabled;
+        case Field::MaxFps:
+            impl->pacingStarted = false;
+            break;
 
-    if (enabled)
-        impl->depthEnabled = true;
-
-    impl->companionsStale = true;
-}
-
-bool GPUView::hasStencil() const
-{
-    return impl->stencilEnabled;
-}
-
-void GPUView::setContinuous(bool continuous)
-{
-    if (impl->continuous == continuous)
-        return;
-
-    impl->continuous = continuous;
-
-    if (continuous)
-        impl->startContinuous();
-    else
-        impl->stopContinuous();
-}
-
-bool GPUView::isContinuous() const
-{
-    return impl->continuous;
-}
-
-void GPUView::setReadableDrawable(bool readable)
-{
-    if (impl->readableDrawable == readable)
-        return;
-
-    impl->readableDrawable = readable;
-    impl->swapchainStale = true;
-}
-
-bool GPUView::hasReadableDrawable() const
-{
-    return impl->readableDrawable;
-}
-
-void GPUView::setMaxFps(int fps)
-{
-    impl->maxFps = fps;
-
-    impl->pacingStarted = false;
-}
-
-int GPUView::maxFps() const
-{
-    return impl->maxFps;
-}
-
-void GPUView::setFramesInFlight(int count)
-{
-    impl->framesInFlight = count < 1 ? 1 : count;
-
-    if (impl->swapchain != VK_NULL_HANDLE)
-        impl->swapchainStale = true;
-}
-
-int GPUView::framesInFlight() const
-{
-    return impl->framesInFlight;
-}
-
-void GPUView::setTransparent(bool shouldBeTransparent)
-{
-    impl->transparent = shouldBeTransparent;
-
-    if (impl->swapchain != VK_NULL_HANDLE)
-        impl->swapchainStale = true;
-}
-
-bool GPUView::isTransparent() const
-{
-    return impl->transparent;
+        case Field::Transparent:
+        case Field::FramesInFlight:
+        case Field::RenderScale:
+            if (impl->swapchain != VK_NULL_HANDLE)
+                impl->swapchainStale = true;
+            break;
+    }
 }
 
 void GPUView::resizeStarted()
@@ -1136,26 +1067,6 @@ float GPUView::backingScale() const
         return snapshotScale;
 
     return impl->effectiveScale();
-}
-
-void GPUView::setRenderScale(float scale)
-{
-    const auto clamped = clampRenderScale(scale);
-
-    if (clamped == impl->requestedRenderScale)
-        return;
-
-    impl->requestedRenderScale = clamped;
-
-    if (impl->swapchain != VK_NULL_HANDLE)
-        impl->swapchainStale = true;
-
-    repaint();
-}
-
-float GPUView::renderScale() const
-{
-    return impl->requestedRenderScale;
 }
 
 void GPUView::paint(Graphics::Context&) {}
@@ -1193,10 +1104,10 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     descriptor.renderTarget = true;
 
     descriptor.sampleCount =
-        device.supportsSampleCount(impl->sampleCount) ? impl->sampleCount : 1;
+        device.supportsSampleCount(settings.sampleCount) ? settings.sampleCount : 1;
 
-    descriptor.depth = impl->depthEnabled;
-    descriptor.stencil = impl->stencilEnabled;
+    descriptor.depth = settings.depth;
+    descriptor.stencil = settings.stencil;
 
     auto texture = device.makeTexture(descriptor);
 

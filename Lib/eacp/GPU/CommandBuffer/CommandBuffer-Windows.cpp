@@ -1,9 +1,10 @@
 #include <eacp/Core/Utils/WinInclude.h>
 
 #include "CommandBuffer.h"
+#include "CommandBufferState.h"
 
 #include "../Device/Device.h"
-#include "../Timing/CommandTimer.h"
+#include "../Timing/TimestampQueries.h"
 #include "../Windows/D3D12Types.h"
 
 #include <cstring>
@@ -15,10 +16,10 @@ namespace
 constexpr std::size_t fillPatternBytes = 64 * 1024;
 } // namespace
 
-struct CommandBuffer::Native
+struct CommandBuffer::Native : State
 {
     explicit Native(Device& deviceToUse)
-        : device(&deviceToUse)
+        : State(deviceToUse)
         , context(getD3D12Context(deviceToUse))
     {
         if (context.isValid())
@@ -47,25 +48,9 @@ struct CommandBuffer::Native
             context.setOpenRecording(nullptr);
     }
 
-    bool canSubmit() const { return commands != nullptr && !committed; }
-
-    void endAndSubmit()
-    {
-        committed = true;
-        close();
-
-        timer.endRecording(commands->list.get());
-
-        completionValue = context.submit(commands);
-        timer.noteSubmitted(completionValue);
-    }
-
-    Device* device = nullptr;
     D3D12Context& context;
     CommandContext* commands = nullptr;
-    CommandTimer timer;
     std::uint64_t completionValue = 0;
-    bool committed = false;
 };
 
 CommandBuffer::CommandBuffer(Device& device)
@@ -92,11 +77,12 @@ ComputePass CommandBuffer::beginCompute(std::string_view label, DispatchOrder or
     {
         if (auto* heap = static_cast<ID3D12QueryHeap*>(impl->timer.nativeSamples()))
         {
-            list->EndQuery(
-                heap, D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(pass * 2));
+            list->EndQuery(heap,
+                           D3D12_QUERY_TYPE_TIMESTAMP,
+                           static_cast<UINT>(TimestampQueries::passStart(pass)));
 
             encoder->queryHeap = heap;
-            encoder->endQuery = pass * 2 + 1;
+            encoder->endQuery = TimestampQueries::passEnd(pass);
         }
     }
 
@@ -145,46 +131,27 @@ void CommandBuffer::fill(const BufferRange& range, std::uint8_t value)
     }
 }
 
-void CommandBuffer::submit()
+CommandBuffer::State& CommandBuffer::state()
 {
-    impl->device->assertOwningThread();
-
-    if (impl->canSubmit())
-        impl->endAndSubmit();
+    return *impl.get();
 }
 
-void CommandBuffer::commit()
+void CommandBuffer::endAndSubmit(Callback onCompleted)
 {
-    submit();
-    wait();
+    impl->close();
+    impl->timer.endRecording(impl->commands->list.get());
+
+    impl->completionValue = impl->context.submit(impl->commands);
+    impl->timer.noteSubmitted(impl->completionValue);
+
+    if (onCompleted)
+        impl->context.notifyWhenCompleted(impl->completionValue,
+                                          std::move(onCompleted));
 }
 
-Threads::Async<void> CommandBuffer::commitAsync()
+void CommandBuffer::waitUntilCompleted()
 {
-    impl->device->assertOwningThread();
-
-    auto promise = Threads::AsyncPromise<void> {};
-
-    if (!impl->canSubmit())
-    {
-        promise.resolve();
-        return promise.get();
-    }
-
-    impl->endAndSubmit();
-
-    impl->context.notifyWhenCompleted(impl->completionValue,
-                                      [promise] { promise.resolve(); });
-
-    return promise.get();
-}
-
-void CommandBuffer::wait()
-{
-    impl->device->assertOwningThread();
-
-    if (impl->committed)
-        impl->context.waitFor(impl->completionValue);
+    impl->context.waitFor(impl->completionValue);
 }
 
 bool CommandBuffer::isComplete() const
@@ -199,11 +166,6 @@ void CommandBuffer::read(const Buffer& buffer,
 {
     wait();
     buffer.read(dst, bytes, offset);
-}
-
-const FrameTimings& CommandBuffer::timings()
-{
-    return impl->timer.timings(*impl->device);
 }
 
 bool CommandBuffer::supportsPassTimings() const

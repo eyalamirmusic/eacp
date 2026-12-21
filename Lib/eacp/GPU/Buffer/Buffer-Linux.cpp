@@ -1,4 +1,5 @@
 #include "Buffer.h"
+#include "BufferBytes.h"
 
 #include "../Device/Device.h"
 #include "../Vulkan/VulkanTypes.h"
@@ -171,28 +172,23 @@ struct Buffer::Native
         return true;
     }
 
-    void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    Span<std::uint8_t> mappedBytes() const
     {
-        if (bufferData.buffer == VK_NULL_HANDLE || data == nullptr || byteCount <= 0
-            || byteOffset < 0 || (std::size_t) byteOffset >= bufferData.size)
-            return;
+        return {reinterpret_cast<std::uint8_t*>(bufferData.mapped), bufferData.size};
+    }
 
+    void write(Span<const std::uint8_t> data, std::int64_t offset)
+    {
         if (!context.isValid())
             return;
 
-        const auto offset = (std::size_t) byteOffset;
-        const auto bytes = (std::size_t) byteCount;
-
-        const auto available = bufferData.size - offset;
-        const auto count = bytes < available ? bytes : available;
-
         if (bufferData.mapped != nullptr)
         {
-            std::memcpy(bufferData.mapped + offset, data, count);
+            copyBytes(mappedBytes().subspan(offset), data);
             return;
         }
 
-        stage(data, count, offset);
+        stage(data.data(), data.getSize(), static_cast<std::size_t>(offset));
     }
 
     VulkanContext& context;
@@ -200,24 +196,19 @@ struct Buffer::Native
     mutable VulkanBufferData bufferData;
 };
 
-Buffer::Buffer(Device& device,
-               const void* data,
-               std::int64_t bytes,
-               BufferUsage usage,
-               BufferStorage storage)
-    : impl(device, data, bytes, usage, storage)
+Pimpl<Buffer::Native> Buffer::makeNative(Device& device,
+                                         const void* data,
+                                         std::int64_t bytes,
+                                         BufferUsage usage,
+                                         BufferStorage storage)
 {
-    if (isValid())
-        device.noteBufferCreated();
+    return {device, data, bytes, usage, storage};
 }
 
-Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
-    : Buffer(device,
-             isPageAligned(memory) ? memory.bytes : nullptr,
-             isPageAligned(memory) ? memory.byteCount : 0,
-             usage)
+Pimpl<Buffer::Native>
+    Buffer::adoptNative(Device& device, ExternalMemory memory, BufferUsage usage)
 {
-    memory.onReleased();
+    return copyNative(device, std::move(memory), usage);
 }
 
 bool Buffer::canAdoptMemory(const Device&)
@@ -240,24 +231,18 @@ bool Buffer::isValid() const
     return impl->bufferData.buffer != VK_NULL_HANDLE;
 }
 
-void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) const
+Device* Buffer::owningDevice() const
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
+    return impl->owner;
+}
 
-    if (impl->bufferData.buffer == VK_NULL_HANDLE || byteCount <= 0 || byteOffset < 0
-        || (std::size_t) byteOffset >= impl->bufferData.size)
-        return;
-
-    const auto offset = (std::size_t) byteOffset;
-    const auto bytes = (std::size_t) byteCount;
-
-    const auto available = impl->bufferData.size - offset;
-    const auto count = bytes < available ? bytes : available;
+void Buffer::readNative(Span<std::uint8_t> dst, std::int64_t offset) const
+{
+    const auto count = dst.getSize();
 
     if (impl->bufferData.mapped != nullptr)
     {
-        std::memcpy(dst, impl->bufferData.mapped + offset, count);
+        copyBytes(dst, impl->mappedBytes().subspan(offset, count));
         return;
     }
 
@@ -292,30 +277,20 @@ void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) co
     impl->bufferData.recordingId = trackedRecording;
     impl->bufferData.use = trackedUse;
 
-    std::memcpy(dst, mapped, count);
+    copyBytes(dst, {reinterpret_cast<const std::uint8_t*>(mapped), count});
 }
 
-void Buffer::update(const void* data,
-                    std::int64_t byteCount,
-                    std::int64_t byteOffset)
+void Buffer::writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
     if (impl->bufferData.mapped != nullptr && impl->context.isValid())
         impl->context.waitFor(impl->context.lastSubmitted());
 
-    impl->write(data, byteCount, byteOffset);
+    impl->write(data, offset);
 }
 
-void Buffer::updateUnordered(const void* data,
-                             std::int64_t byteCount,
-                             std::int64_t byteOffset)
+void Buffer::writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
-    impl->write(data, byteCount, byteOffset);
+    impl->write(data, offset);
 }
 
 void* Buffer::nativeBuffer() const

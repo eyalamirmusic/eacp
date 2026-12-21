@@ -1549,10 +1549,7 @@ void VulkanContext::releaseAll()
         return;
 
     // waitIdle has run, so nothing the GPU still reads is among these.
-    for (auto& entry: retired)
-        entry.destroy();
-
-    retired.clear();
+    retired.releaseAll([](Callback& destroy) { destroy(); });
 
     for (auto& page: constantPages)
         vmaDestroyBuffer(getAllocator(), page.buffer.buffer, page.buffer.allocation);
@@ -1938,7 +1935,7 @@ void VulkanContext::deferRelease(Callback destroy)
     if (destroy == nullptr)
         return;
 
-    retired.add({std::move(destroy), 0, false});
+    retired.retire(std::move(destroy));
 }
 
 void VulkanContext::deferReleaseBuffer(VkBuffer buffer, VmaAllocation allocation)
@@ -1953,10 +1950,9 @@ void VulkanContext::deferReleaseBuffer(VkBuffer buffer, VmaAllocation allocation
 void VulkanContext::purgeRetired()
 {
     if (available.size() == pool.size())
-        FencedPools::stampUnstamped(retired, lastSubmittedValue);
+        retired.stamp(lastSubmittedValue);
 
-    FencedPools::releaseCompleted(
-        retired, *this, [](Retired& entry) { entry.destroy(); });
+    retired.releaseCompleted(*this, [](Callback& destroy) { destroy(); });
 }
 
 bool VulkanContext::makeHostBuffer(std::size_t bytes,

@@ -6,12 +6,10 @@
 #include "../Device/Device.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
-#include <eacp/Core/Threads/Mutex.h>
 
 #include <algorithm>
 #include <atomic>
 #include <memory>
-#include <unordered_map>
 
 namespace eacp::GPU
 {
@@ -207,47 +205,6 @@ struct TopLevelResources
     InstanceBuffers instanceBuffers;
 };
 
-template <typename Structure, typename Resources>
-class ResourceRegistry
-{
-public:
-    void add(const Structure& structure, Resources& resources)
-    {
-        auto lock = Threads::ScopedLock {mutex};
-        entries[&structure] = &resources;
-    }
-
-    void remove(const Structure& structure)
-    {
-        auto lock = Threads::ScopedLock {mutex};
-        entries.erase(&structure);
-    }
-
-    Resources* find(const Structure& structure)
-    {
-        auto lock = Threads::ScopedLock {mutex};
-        auto found = entries.find(&structure);
-        return found == entries.end() ? nullptr : found->second;
-    }
-
-private:
-    Threads::Mutex mutex;
-    std::unordered_map<const Structure*, Resources*> entries;
-};
-
-auto& bottomLevels()
-{
-    static auto* registry =
-        new ResourceRegistry<BottomLevelAccelerationStructure, BottomLevelResources>;
-    return *registry;
-}
-
-auto& topLevels()
-{
-    static auto* registry =
-        new ResourceRegistry<TopLevelAccelerationStructure, TopLevelResources>;
-    return *registry;
-}
 } // namespace
 
 struct BottomLevelAccelerationStructure::Native
@@ -260,46 +217,28 @@ struct TopLevelAccelerationStructure::Native
     TopLevelResources resources;
 };
 
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::span<const RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : structureUsage(usage)
+Pimpl<BottomLevelAccelerationStructure::Native>
+    BottomLevelAccelerationStructure::makeNative(
+        Device& device,
+        std::span<const RayTracingTriangles> geometry,
+        AccelerationStructureUsage usage)
 {
-    for (const auto& run: geometry)
-        runs.add(run);
-
-    adoptComputeFallback(device);
+    auto native = Pimpl<Native> {};
     auto metalDevice = metalDeviceOf(device);
 
-    if (metalDevice == nil || !isValidGeometry(geometry))
-        return;
+    if (metalDevice == nil || geometry.empty())
+        return native;
 
     if (@available(macOS 12.0, iOS 15.0, *))
     {
         @autoreleasepool
         {
-            impl->resources.sized =
+            native->resources.sized =
                 makeSizedStructure(metalDevice, describeBottomLevel(geometry, usage));
         }
     }
 
-    if (isNativeValid())
-        bottomLevels().add(*this, impl->resources);
-}
-
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::initializer_list<RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : BottomLevelAccelerationStructure(
-          device, std::span {geometry.begin(), geometry.size()}, usage)
-{
-}
-
-BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure()
-{
-    bottomLevels().remove(*this);
+    return native;
 }
 
 bool BottomLevelAccelerationStructure::isNativeValid() const
@@ -317,16 +256,16 @@ std::uint64_t BottomLevelAccelerationStructure::gpuAddress() const
     return 0;
 }
 
-TopLevelAccelerationStructure::TopLevelAccelerationStructure(
-    Device& device, int capacity, AccelerationStructureUsage usage)
-    : instanceCapacity(capacity)
-    , structureUsage(usage)
+Pimpl<TopLevelAccelerationStructure::Native>
+    TopLevelAccelerationStructure::makeNative(Device& device,
+                                              int capacity,
+                                              AccelerationStructureUsage usage)
 {
-    adoptComputeFallback(device);
+    auto native = Pimpl<Native> {};
     auto metalDevice = metalDeviceOf(device);
 
     if (metalDevice == nil || capacity <= 0)
-        return;
+        return native;
 
     if (@available(macOS 12.0, iOS 15.0, *))
     {
@@ -340,17 +279,11 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
             if (usage == AccelerationStructureUsage::Refittable)
                 descriptor.usage = MTLAccelerationStructureUsageRefit;
 
-            impl->resources.sized = makeSizedStructure(metalDevice, descriptor);
+            native->resources.sized = makeSizedStructure(metalDevice, descriptor);
         }
     }
 
-    if (isNativeValid())
-        topLevels().add(*this, impl->resources);
-}
-
-TopLevelAccelerationStructure::~TopLevelAccelerationStructure()
-{
-    topLevels().remove(*this);
+    return native;
 }
 
 bool TopLevelAccelerationStructure::isNativeValid() const
@@ -368,27 +301,21 @@ std::uint64_t TopLevelAccelerationStructure::gpuAddress() const
     return 0;
 }
 
-void recordBuild(void* recording,
-                 BottomLevelAccelerationStructure& structure,
-                 bool refit)
+bool BottomLevelAccelerationStructure::recordNativeBuild(void* recording,
+                                                         bool refit)
 {
     auto commandBuffer = (__bridge id<MTLCommandBuffer>) recording;
-    auto* native = bottomLevels().find(structure);
-
-    if (commandBuffer == nil || native == nullptr)
-        return;
 
     if (@available(macOS 12.0, iOS 15.0, *))
     {
         @autoreleasepool
         {
-            auto descriptor =
-                describeBottomLevel(structure.geometry(), structure.usage());
-            encodeBuild(commandBuffer, native->sized, descriptor, refit);
+            auto descriptor = describeBottomLevel(geometry(), usage());
+            encodeBuild(commandBuffer, impl->resources.sized, descriptor, refit);
         }
     }
 
-    structure.markBuilt();
+    return true;
 }
 
 namespace
@@ -436,42 +363,39 @@ void writeInstances(id<MTLBuffer> buffer,
 }
 } // namespace
 
-void recordBuild(void* recording,
-                 TopLevelAccelerationStructure& structure,
-                 std::span<const AccelerationStructureInstance> instances,
-                 bool refit)
+bool TopLevelAccelerationStructure::recordNativeBuild(
+    void* recording,
+    std::span<const AccelerationStructureInstance> instances,
+    bool refit)
 {
     auto commandBuffer = (__bridge id<MTLCommandBuffer>) recording;
-    auto* native = topLevels().find(structure);
-
-    if (commandBuffer == nil || native == nullptr)
-        return;
+    auto& resources = impl->resources;
 
     if (@available(macOS 12.0, iOS 15.0, *))
     {
         @autoreleasepool
         {
-            auto referenced = Vector<const BottomLevelAccelerationStructure*> {};
+            auto bottoms = Vector<const BottomLevelAccelerationStructure*> {};
 
             if (refit)
-                for (auto* bottom: structure.referencedStructures())
-                    referenced.add(bottom);
+                for (auto* bottom: referencedStructures())
+                    bottoms.add(bottom);
             else
-                referenced = referencedBy(instances);
+                bottoms = referencedBy(instances);
 
             auto entryBytes = sizeof(MTLAccelerationStructureUserIDInstanceDescriptor);
-            auto capacity = (NSUInteger) std::max(structure.capacity(), 1);
+            auto slots = (NSUInteger) std::max(capacity(), 1);
             auto instanceBuffer =
-                native->instanceBuffers.acquire(commandBuffer, capacity * entryBytes);
+                resources.instanceBuffers.acquire(commandBuffer, slots * entryBytes);
 
             if (instanceBuffer == nil)
-                return;
+                return false;
 
-            writeInstances(instanceBuffer, instances, referenced);
+            writeInstances(instanceBuffer, instances, bottoms);
 
-            auto bottomLevels = [NSMutableArray arrayWithCapacity:referenced.size()];
+            auto bottomLevels = [NSMutableArray arrayWithCapacity:bottoms.size()];
 
-            for (auto* bottom: referenced)
+            for (auto* bottom: bottoms)
                 [bottomLevels addObject:metalStructureOf(bottom->nativeStructure())];
 
             auto descriptor = [MTLInstanceAccelerationStructureDescriptor descriptor];
@@ -482,13 +406,13 @@ void recordBuild(void* recording,
             descriptor.instanceCount = instances.size();
             descriptor.instancedAccelerationStructures = bottomLevels;
 
-            if (structure.usage() == AccelerationStructureUsage::Refittable)
+            if (usage() == AccelerationStructureUsage::Refittable)
                 descriptor.usage = MTLAccelerationStructureUsageRefit;
 
-            encodeBuild(commandBuffer, native->sized, descriptor, refit);
+            encodeBuild(commandBuffer, resources.sized, descriptor, refit);
         }
     }
 
-    structure.noteBuild(instances, refit);
+    return true;
 }
 } // namespace eacp::GPU

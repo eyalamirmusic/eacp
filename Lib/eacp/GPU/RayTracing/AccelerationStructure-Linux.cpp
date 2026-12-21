@@ -190,12 +190,6 @@ CommandContext* recordingForBuild(void* recording)
     return commands;
 }
 
-VulkanAccelerationStructureData* structureDataOf(void* nativeStructure)
-{
-    auto* data = static_cast<VulkanAccelerationStructureData*>(nativeStructure);
-    return data != nullptr && data->isValid() ? data : nullptr;
-}
-
 void recordBuildCommand(
     CommandContext& commands,
     VulkanAccelerationStructureData& data,
@@ -241,19 +235,16 @@ struct TopLevelAccelerationStructure::Native
     VulkanAccelerationStructureData data;
 };
 
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::span<const RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : structureUsage(usage)
+Pimpl<BottomLevelAccelerationStructure::Native>
+    BottomLevelAccelerationStructure::makeNative(
+        Device& device,
+        std::span<const RayTracingTriangles> geometry,
+        AccelerationStructureUsage usage)
 {
-    for (const auto& run: geometry)
-        runs.add(run);
+    auto native = Pimpl<Native> {};
 
-    adoptComputeFallback(device);
-
-    if (!hasRayQueries(device) || !isValidGeometry(geometry))
-        return;
+    if (!hasRayQueries(device) || geometry.empty())
+        return native;
 
     auto geometries = Vector<VkAccelerationStructureGeometryKHR> {};
     auto counts = Vector<std::uint32_t> {};
@@ -264,23 +255,13 @@ BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
         counts.add(triangleCountOf(run));
     }
 
-    impl->context = &getVulkanContext(device);
-    impl->data = makeStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                               buildFlagsFor(usage),
-                               geometries,
-                               counts);
+    native->context = &getVulkanContext(device);
+    native->data = makeStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                                 buildFlagsFor(usage),
+                                 geometries,
+                                 counts);
+    return native;
 }
-
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::initializer_list<RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : BottomLevelAccelerationStructure(
-          device, std::span {geometry.begin(), geometry.size()}, usage)
-{
-}
-
-BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
 
 bool BottomLevelAccelerationStructure::isNativeValid() const
 {
@@ -302,15 +283,15 @@ std::uint64_t BottomLevelAccelerationStructure::gpuAddress() const
     return isNativeValid() ? impl->data.address : 0;
 }
 
-TopLevelAccelerationStructure::TopLevelAccelerationStructure(
-    Device& device, int capacity, AccelerationStructureUsage usage)
-    : instanceCapacity(capacity)
-    , structureUsage(usage)
+Pimpl<TopLevelAccelerationStructure::Native>
+    TopLevelAccelerationStructure::makeNative(Device& device,
+                                              int capacity,
+                                              AccelerationStructureUsage usage)
 {
-    adoptComputeFallback(device);
+    auto native = Pimpl<Native> {};
 
     if (!hasRayQueries(device) || capacity <= 0)
-        return;
+        return native;
 
     auto geometries = Vector<VkAccelerationStructureGeometryKHR> {};
     geometries.add(describeInstances(0));
@@ -318,14 +299,13 @@ TopLevelAccelerationStructure::TopLevelAccelerationStructure(
     auto counts = Vector<std::uint32_t> {};
     counts.add(static_cast<std::uint32_t>(capacity));
 
-    impl->context = &getVulkanContext(device);
-    impl->data = makeStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-                               buildFlagsFor(usage),
-                               geometries,
-                               counts);
+    native->context = &getVulkanContext(device);
+    native->data = makeStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
+                                 buildFlagsFor(usage),
+                                 geometries,
+                                 counts);
+    return native;
 }
-
-TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
 
 bool TopLevelAccelerationStructure::isNativeValid() const
 {
@@ -345,27 +325,25 @@ std::uint64_t TopLevelAccelerationStructure::gpuAddress() const
     return isNativeValid() ? impl->data.address : 0;
 }
 
-void recordBuild(void* recording,
-                 BottomLevelAccelerationStructure& structure,
-                 bool refit)
+bool BottomLevelAccelerationStructure::recordNativeBuild(void* recording, bool refit)
 {
     auto* commands = recordingForBuild(recording);
-    auto* data = structureDataOf(structure.nativeStructure());
 
-    if (commands == nullptr || data == nullptr)
-        return;
+    if (commands == nullptr)
+        return false;
 
+    auto& data = impl->data;
     auto geometries = Vector<VkAccelerationStructureGeometryKHR> {};
     auto ranges = Vector<VkAccelerationStructureBuildRangeInfoKHR> {};
 
-    for (const auto& run: structure.geometry())
+    for (const auto& run: geometry())
     {
         if (buildInputDataOf(run.vertices) == nullptr
             || (run.indices.isValid() && buildInputDataOf(run.indices) == nullptr))
         {
             LOG("Vulkan: a bottom-level acceleration structure's buffer has no "
                 "storage any more; build ignored");
-            return;
+            return false;
         }
 
         geometries.add(describeTriangles(run, true));
@@ -376,26 +354,26 @@ void recordBuild(void* recording,
     }
 
     recordBuildCommand(*commands,
-                       *data,
+                       data,
                        describeBuild(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                     data->flags,
+                                     data.flags,
                                      geometries),
                        ranges,
                        refit);
-
-    structure.markBuilt();
+    return true;
 }
 
-void recordBuild(void* recording,
-                 TopLevelAccelerationStructure& structure,
-                 std::span<const AccelerationStructureInstance> instances,
-                 bool refit)
+bool TopLevelAccelerationStructure::recordNativeBuild(
+    void* recording,
+    std::span<const AccelerationStructureInstance> instances,
+    bool refit)
 {
     auto* commands = recordingForBuild(recording);
-    auto* data = structureDataOf(structure.nativeStructure());
 
-    if (commands == nullptr || data == nullptr)
-        return;
+    if (commands == nullptr)
+        return false;
+
+    auto& data = impl->data;
 
     // At least one instance's room, an empty scene's build still naming an
     // address.
@@ -408,7 +386,7 @@ void recordBuild(void* recording,
     {
         LOG("Vulkan: no room for a top-level acceleration structure's "
             "instances; build ignored");
-        return;
+        return false;
     }
 
     for (auto index = 0; index < count; ++index)
@@ -430,13 +408,12 @@ void recordBuild(void* recording,
     ranges.add(range);
 
     recordBuildCommand(*commands,
-                       *data,
+                       data,
                        describeBuild(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-                                     data->flags,
+                                     data.flags,
                                      geometries),
                        ranges,
                        refit);
-
-    structure.noteBuild(instances, refit);
+    return true;
 }
 } // namespace eacp::GPU

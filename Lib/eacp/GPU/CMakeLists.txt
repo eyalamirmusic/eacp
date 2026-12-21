@@ -107,6 +107,7 @@ target_sources(eacp-gpu PRIVATE
         Frame/Frame.cpp
         Frame/IndirectDrawPlan.cpp
         Frame/OcclusionQueries.cpp
+        Frame/PassBinding.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
         RayTracing/AccelerationStructure.cpp
@@ -119,8 +120,10 @@ target_sources(eacp-gpu PRIVATE
         Timing/CommandTimer.cpp
         Timing/FrameTimer.cpp
         Timing/PassShares.cpp
+        Timing/TimestampQueries.cpp
         Texture/MipChain.cpp
         Texture/Sampler.cpp
+        Texture/TextureCommon.cpp
         Texture/TextureShape.cpp
         Upscaling/ComputeTemporalUpscaler.cpp
         Upscaling/TemporalJitter.cpp

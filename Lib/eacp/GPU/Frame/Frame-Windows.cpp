@@ -4,6 +4,7 @@
 
 #include "../CommandBuffer/CopyPlan.h"
 #include "../Device/Device.h"
+#include "../Timing/TimestampQueries.h"
 #include "../Windows/D3D12Types.h"
 
 namespace eacp::GPU
@@ -64,10 +65,12 @@ struct Frame::Native
             return;
 
         commands->list->EndQuery(
-            heap, D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(pass * 2));
+            heap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            static_cast<UINT>(TimestampQueries::passStart(pass)));
 
         encoder.queryHeap = heap;
-        encoder.endQuery = pass * 2 + 1;
+        encoder.endQuery = TimestampQueries::passEnd(pass);
     }
 
     OcclusionQueries*
@@ -513,10 +516,12 @@ ComputePass Frame::beginCompute(std::string_view label, DispatchOrder order)
         if (auto* heap = static_cast<ID3D12QueryHeap*>(timer.nativeSamples()))
         {
             impl->commands->list->EndQuery(
-                heap, D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(pass * 2));
+                heap,
+                D3D12_QUERY_TYPE_TIMESTAMP,
+                static_cast<UINT>(TimestampQueries::passStart(pass)));
 
             encoder->queryHeap = heap;
-            encoder->endQuery = pass * 2 + 1;
+            encoder->endQuery = TimestampQueries::passEnd(pass);
         }
     }
 

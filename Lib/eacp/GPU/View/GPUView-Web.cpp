@@ -61,6 +61,7 @@ struct GPUView::Native
 {
     explicit Native(GPUView& viewToUse)
         : view(viewToUse)
+        , settings(viewToUse.settings)
         , record(Graphics::requestViewSurface(viewToUse))
     {
         record.onAvailable = [this] { surfaceAvailable(); };
@@ -89,7 +90,7 @@ struct GPUView::Native
 
         configured = false;
 
-        if (continuous)
+        if (settings.continuous)
             continuousTick(true);
         else
             render();
@@ -113,7 +114,7 @@ struct GPUView::Native
 
     void frameCallbackArrived()
     {
-        if (continuous)
+        if (settings.continuous)
             continuousTick(false);
     }
 
@@ -125,13 +126,13 @@ struct GPUView::Native
         return Graphics::linuxDefaultBackingScale;
     }
 
-    float effectiveScale() const { return surfaceScale() * renderScale; }
+    float effectiveScale() const { return surfaceScale() * settings.renderScale; }
 
     int scaledSide(int side) const
     {
-        return std::max(
-            1,
-            static_cast<int>(std::lround(static_cast<float>(side) * renderScale)));
+        return std::max(1,
+                        static_cast<int>(std::lround(static_cast<float>(side)
+                                                     * settings.renderScale)));
     }
 
     void notifyScaleChange()
@@ -168,13 +169,13 @@ struct GPUView::Native
 
     bool tickIsDue()
     {
-        if (maxFps <= 0)
+        if (settings.maxFps <= 0)
         {
             pacingStarted = false;
             return true;
         }
 
-        const auto interval = 1.0 / static_cast<double>(maxFps);
+        const auto interval = 1.0 / static_cast<double>(settings.maxFps);
         const auto now = Time::Instant::now();
 
         if (!pacingStarted)
@@ -197,7 +198,7 @@ struct GPUView::Native
 
     void continuousTick(bool force)
     {
-        if (!continuous || surface == nullptr)
+        if (!settings.continuous || surface == nullptr)
             return;
 
         if (!force && !tickIsDue())
@@ -256,7 +257,7 @@ struct GPUView::Native
         configuration.format = format;
         configuration.usage = wgpu::TextureUsage::RenderAttachment;
 
-        if (readableDrawable)
+        if (settings.readableDrawable)
             configuration.usage |= wgpu::TextureUsage::CopySrc;
 
         width = scaledSide(record.pixelWidth);
@@ -264,7 +265,7 @@ struct GPUView::Native
 
         configuration.width = static_cast<std::uint32_t>(width);
         configuration.height = static_cast<std::uint32_t>(height);
-        configuration.alphaMode = transparent
+        configuration.alphaMode = settings.transparent
                                       ? wgpu::CompositeAlphaMode::Premultiplied
                                       : wgpu::CompositeAlphaMode::Opaque;
         surface.Configure(&configuration);
@@ -281,9 +282,10 @@ struct GPUView::Native
         companions = {};
 
         auto& gpu = Device::shared();
-        const auto samples = gpu.supportsSampleCount(sampleCount) ? sampleCount : 1;
+        const auto samples =
+            gpu.supportsSampleCount(settings.sampleCount) ? settings.sampleCount : 1;
 
-        if (samples <= 1 && !depthEnabled)
+        if (samples <= 1 && !settings.depth)
             return;
 
         auto descriptor = TextureDescriptor {};
@@ -292,8 +294,8 @@ struct GPUView::Native
         descriptor.format = textureFormatOf(format);
         descriptor.renderTarget = true;
         descriptor.sampleCount = samples;
-        descriptor.depth = depthEnabled;
-        descriptor.stencil = stencilEnabled;
+        descriptor.depth = settings.depth;
+        descriptor.stencil = settings.stencil;
 
         companionTexture.create(gpu, descriptor, nullptr);
 
@@ -372,17 +374,8 @@ struct GPUView::Native
     }
 
     GPUView& view;
+    GPUViewSettings& settings;
     Graphics::ViewSurface& record;
-
-    int sampleCount = 1;
-    int maxFps = 0;
-    int framesInFlight = 2;
-    bool depthEnabled = false;
-    bool readableDrawable = false;
-    bool stencilEnabled = false;
-    bool continuous = false;
-    bool transparent = false;
-    float renderScale = 1.f;
 
     wgpu::Instance instance;
     wgpu::Surface surface;
@@ -412,109 +405,49 @@ GPUView::GPUView()
 
 GPUView::~GPUView() = default;
 
-int GPUView::sampleCount() const
+GPUViewSettings GPUView::defaultSettings()
 {
-    return impl->sampleCount;
+    auto defaults = GPUViewSettings {};
+    defaults.sampleCount = 1;
+    return defaults;
 }
 
-void GPUView::setSampleCount(int count)
+int GPUView::clampFramesInFlight(int count)
 {
-    impl->sampleCount = count;
-    impl->companionsStale = true;
+    return std::max(count, 1);
 }
 
-void GPUView::setDepth(bool enabled)
+void GPUView::settingChanged(GPUViewSettings::Field field)
 {
-    impl->depthEnabled = enabled;
+    using Field = GPUViewSettings::Field;
 
-    if (!enabled)
-        impl->stencilEnabled = false;
+    switch (field)
+    {
+        case Field::SampleCount:
+        case Field::DepthStencil:
+            impl->companionsStale = true;
+            break;
 
-    impl->companionsStale = true;
-}
+        case Field::Continuous:
+            if (settings.continuous)
+                impl->startContinuous();
+            else
+                impl->stopContinuous();
+            break;
 
-bool GPUView::hasDepth() const
-{
-    return impl->depthEnabled;
-}
+        case Field::MaxFps:
+            impl->pacingStarted = false;
+            break;
 
-void GPUView::setStencil(bool enabled)
-{
-    impl->stencilEnabled = enabled;
+        case Field::ReadableDrawable:
+        case Field::Transparent:
+        case Field::RenderScale:
+            impl->configured = false;
+            break;
 
-    if (enabled)
-        impl->depthEnabled = true;
-
-    impl->companionsStale = true;
-}
-
-bool GPUView::hasStencil() const
-{
-    return impl->stencilEnabled;
-}
-
-void GPUView::setContinuous(bool continuous)
-{
-    if (impl->continuous == continuous)
-        return;
-
-    impl->continuous = continuous;
-
-    if (continuous)
-        impl->startContinuous();
-    else
-        impl->stopContinuous();
-}
-
-bool GPUView::isContinuous() const
-{
-    return impl->continuous;
-}
-
-void GPUView::setReadableDrawable(bool readable)
-{
-    if (impl->readableDrawable == readable)
-        return;
-
-    impl->readableDrawable = readable;
-    impl->configured = false;
-}
-
-bool GPUView::hasReadableDrawable() const
-{
-    return impl->readableDrawable;
-}
-
-void GPUView::setMaxFps(int fps)
-{
-    impl->maxFps = fps;
-    impl->pacingStarted = false;
-}
-
-int GPUView::maxFps() const
-{
-    return impl->maxFps;
-}
-
-void GPUView::setFramesInFlight(int count)
-{
-    impl->framesInFlight = count < 1 ? 1 : count;
-}
-
-int GPUView::framesInFlight() const
-{
-    return impl->framesInFlight;
-}
-
-void GPUView::setTransparent(bool shouldBeTransparent)
-{
-    impl->transparent = shouldBeTransparent;
-    impl->configured = false;
-}
-
-bool GPUView::isTransparent() const
-{
-    return impl->transparent;
+        case Field::FramesInFlight:
+            break;
+    }
 }
 
 void GPUView::resizeStarted()
@@ -530,23 +463,6 @@ float GPUView::backingScale() const
         return snapshotScale;
 
     return impl->effectiveScale();
-}
-
-void GPUView::setRenderScale(float scale)
-{
-    const auto clamped = clampRenderScale(scale);
-
-    if (clamped == impl->renderScale)
-        return;
-
-    impl->renderScale = clamped;
-    impl->configured = false;
-    repaint();
-}
-
-float GPUView::renderScale() const
-{
-    return impl->renderScale;
 }
 
 void GPUView::paint(Graphics::Context&) {}
@@ -587,9 +503,9 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     descriptor.format = TextureFormat::BGRA8Unorm;
     descriptor.renderTarget = true;
     descriptor.sampleCount =
-        device.supportsSampleCount(impl->sampleCount) ? impl->sampleCount : 1;
-    descriptor.depth = impl->depthEnabled;
-    descriptor.stencil = impl->stencilEnabled;
+        device.supportsSampleCount(settings.sampleCount) ? settings.sampleCount : 1;
+    descriptor.depth = settings.depth;
+    descriptor.stencil = settings.stencil;
 
     auto texture = device.makeTexture(descriptor);
 

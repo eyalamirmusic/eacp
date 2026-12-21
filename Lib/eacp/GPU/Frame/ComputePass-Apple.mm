@@ -121,17 +121,6 @@ void bindInputTexture(NSObject<MTLComputeCommandEncoder>* encoder,
     [encoder setSamplerState:metalSampler atIndex:(NSUInteger) slot];
 }
 
-void bindInputTexture(NSObject<MTLComputeCommandEncoder>* encoder,
-                      const Texture& texture,
-                      int slot,
-                      void* nativeSampler)
-{
-    bindInputTexture(encoder,
-                     (__bridge id<MTLTexture>) texture.nativeTexture(),
-                     slot,
-                     nativeSampler);
-}
-
 void bindOutputTexture(NSObject<MTLComputeCommandEncoder>* encoder,
                        const Texture& texture,
                        id<MTLTexture> metalTexture,
@@ -156,23 +145,33 @@ id<MTLTexture> kernelDepthOf(const Texture& renderTarget)
                ? resolved
                : (__bridge id<MTLTexture>) renderTarget.nativeDepthTexture();
 }
+
+id<MTLTexture> kernelPlaneOf(TexturePlane plane, const Texture& texture, int slice)
+{
+    switch (plane)
+    {
+        case TexturePlane::Color:
+            return (__bridge id<MTLTexture>) texture.nativeTexture();
+        case TexturePlane::Depth:
+            return kernelDepthOf(texture);
+        case TexturePlane::DepthSlice:
+            return (__bridge id<MTLTexture>) texture.nativeDepthSliceView(slice);
+    }
+
+    return nil;
+}
 } // namespace
 
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
+void ComputePass::bindNativeInputTexture(TexturePlane plane,
+                                         const Texture& texture,
+                                         int slice,
+                                         int slot,
+                                         const PassSampler& sampler)
 {
     bindInputTexture(impl->encoder.get(),
-                     texture,
+                     kernelPlaneOf(plane, texture, slice),
                      slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    bindInputTexture(impl->encoder.get(), texture, slot, sampler.nativeSampler());
+                     sampler.native());
 }
 
 void ComputePass::setSampler(const Sampler& sampler, int slot)
@@ -230,48 +229,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture, int slot, int 
                       texture,
                       (__bridge id<MTLTexture>) texture.nativeArrayView(level),
                       slot);
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    bindInputTexture(impl->encoder.get(),
-                     kernelDepthOf(renderTarget),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    bindInputTexture(impl->encoder.get(),
-                     kernelDepthOf(renderTarget),
-                     slot,
-                     sampler.nativeSampler());
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    bindInputTexture(impl->encoder.get(),
-                     (__bridge id<MTLTexture>) renderTarget.nativeDepthSliceView(slice),
-                     slot,
-                     Device::shared().nativeSampler(sampling));
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    bindInputTexture(impl->encoder.get(),
-                     (__bridge id<MTLTexture>) renderTarget.nativeDepthSliceView(slice),
-                     slot,
-                     sampler.nativeSampler());
 }
 
 void ComputePass::setBytes(const void* data, std::int64_t bytes, int slot)

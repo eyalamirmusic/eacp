@@ -16,6 +16,11 @@
 
 namespace eacp::GPU
 {
+namespace
+{
+constexpr auto noIndexBuffer = [] { return true; };
+} // namespace
+
 struct RenderPass::Native
 {
     Native(void* encoderHandle, int width, int height)
@@ -258,6 +263,77 @@ struct RenderPass::Native
         }
     }
 
+    template <typename Arguments, typename BindIndices, typename Command>
+    void recordIndirect(const Buffer& arguments,
+                        std::int64_t offset,
+                        int drawCount,
+                        std::int64_t stride,
+                        BindIndices&& bindIndices,
+                        Command command)
+    {
+        withIndirectPlan<Arguments>(
+            arguments,
+            offset,
+            drawCount,
+            stride,
+            [this] { return canRecord(); },
+            [&](const IndirectDrawPlan& plan)
+            {
+                auto* data = noteIndirectRead(arguments);
+
+                if (data == nullptr || !bindIndices() || !bindDescriptors())
+                    return;
+
+                recordIndirectRuns(
+                    plan,
+                    [&](VkDeviceSize first, std::uint32_t count, std::uint32_t step)
+                    { command(commandBuffer(), data->buffer, first, count, step); });
+            });
+    }
+
+    template <typename Arguments, typename BindIndices, typename Command>
+    void recordIndirectCount(const Buffer& arguments,
+                             std::int64_t offset,
+                             const Buffer& count,
+                             std::int64_t countOffset,
+                             int maxDrawCount,
+                             std::int64_t stride,
+                             BindIndices&& bindIndices,
+                             Command command)
+    {
+        if (!getVulkanShared().supportsIndirectCount())
+        {
+            traceIndirectCountUnsupported();
+            return;
+        }
+
+        withIndirectCountPlan<Arguments>(
+            arguments,
+            offset,
+            count,
+            countOffset,
+            maxDrawCount,
+            stride,
+            [this] { return canRecord(); },
+            [&](const IndirectDrawPlan& plan)
+            {
+                auto* data = noteIndirectRead(arguments);
+                auto* countData = noteIndirectRead(count);
+
+                if (data == nullptr || countData == nullptr || !bindIndices()
+                    || !bindDescriptors())
+                    return;
+
+                command(commandBuffer(),
+                        data->buffer,
+                        static_cast<VkDeviceSize>(plan.offset),
+                        countData->buffer,
+                        static_cast<VkDeviceSize>(countOffset),
+                        static_cast<std::uint32_t>(plan.drawCount),
+                        static_cast<std::uint32_t>(plan.stride));
+            });
+    }
+
     void bindStorageBuffer(const BufferRange& range, int slot)
     {
         if (encoder == nullptr || slot < 0 || slot >= maxBufferSlots
@@ -473,88 +549,27 @@ void RenderPass::setVertexBuffer(const BufferRange& range, int index)
                            &offset);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    TextureSampling sampling)
+void RenderPass::bindNativeTexture(ShaderStage,
+                                   TexturePlane plane,
+                                   const Texture& texture,
+                                   int slice,
+                                   int slot,
+                                   const PassSampler& sampler)
 {
-    impl->bindColorTexture(texture, slot, getVulkanShared().getSampler(sampling));
+    const auto vkSampler = reinterpret_cast<VkSampler>(sampler.native());
+
+    if (plane == TexturePlane::Color)
+        impl->bindColorTexture(texture, slot, vkSampler);
+    else
+        impl->bindDepthTexture(texture,
+                               slot,
+                               vkSampler,
+                               plane == TexturePlane::DepthSlice ? slice : -1);
 }
 
-void RenderPass::setFragmentTexture(const Texture& texture,
-                                    int slot,
-                                    const Sampler& sampler)
-{
-    impl->bindColorTexture(texture, slot, toVkSampler(sampler));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         TextureSampling sampling)
-{
-    impl->bindDepthTexture(
-        renderTarget, slot, getVulkanShared().getSampler(sampling));
-}
-
-void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
-                                         int slot,
-                                         const Sampler& sampler)
-{
-    impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler));
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              TextureSampling sampling)
-{
-    impl->bindDepthTexture(
-        renderTarget, slot, getVulkanShared().getSampler(sampling), slice);
-}
-
-void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
-                                              int slice,
-                                              int slot,
-                                              const Sampler& sampler)
-{
-    impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler), slice);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
-{
-    setFragmentTexture(texture, slot, sampling);
-}
-
-void RenderPass::setVertexTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    setFragmentTexture(texture, slot, sampler);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    setFragmentDepthTexture(renderTarget, slot, sampler);
-}
-
-void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
+void RenderPass::bindNativeSampler(ShaderStage, const Sampler& sampler, int slot)
 {
     impl->bindSampler(slot, toVkSampler(sampler));
-}
-
-void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
-{
-    setFragmentSampler(sampler, slot);
 }
 
 void RenderPass::setVertexStorageBuffer(const Buffer& buffer, int slot)
@@ -680,24 +695,8 @@ void RenderPass::drawIndirect(const Buffer& arguments,
                               int drawCount,
                               std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawArguments));
-
-    if (!plan || !impl->canRecord())
-        return;
-
-    auto* data = impl->noteIndirectRead(arguments);
-
-    if (data == nullptr || !impl->bindDescriptors())
-        return;
-
-    impl->recordIndirectRuns(
-        *plan,
-        [&](VkDeviceSize first, std::uint32_t count, std::uint32_t step)
-        {
-            vkCmdDrawIndirect(
-                impl->commandBuffer(), data->buffer, first, count, step);
-        });
+    impl->recordIndirect<DrawArguments>(
+        arguments, offset, drawCount, stride, noIndexBuffer, vkCmdDrawIndirect);
 }
 
 void RenderPass::drawIndirectCount(const Buffer& arguments,
@@ -707,31 +706,14 @@ void RenderPass::drawIndirectCount(const Buffer& arguments,
                                    int maxDrawCount,
                                    std::int64_t stride)
 {
-    if (!getVulkanShared().supportsIndirectCount())
-    {
-        traceIndirectCountUnsupported();
-        return;
-    }
-
-    const auto plan = planIndirectDraws(
-        arguments, offset, maxDrawCount, stride, sizeof(DrawArguments));
-
-    if (!plan || !isValidDrawCountBuffer(count, countOffset) || !impl->canRecord())
-        return;
-
-    auto* data = impl->noteIndirectRead(arguments);
-    auto* countData = impl->noteIndirectRead(count);
-
-    if (data == nullptr || countData == nullptr || !impl->bindDescriptors())
-        return;
-
-    vkCmdDrawIndirectCount(impl->commandBuffer(),
-                           data->buffer,
-                           static_cast<VkDeviceSize>(plan->offset),
-                           countData->buffer,
-                           static_cast<VkDeviceSize>(countOffset),
-                           static_cast<std::uint32_t>(plan->drawCount),
-                           static_cast<std::uint32_t>(plan->stride));
+    impl->recordIndirectCount<DrawArguments>(arguments,
+                                             offset,
+                                             count,
+                                             countOffset,
+                                             maxDrawCount,
+                                             stride,
+                                             noIndexBuffer,
+                                             vkCmdDrawIndirectCount);
 }
 
 void RenderPass::drawIndexedIndirect(const BufferRange& indices,
@@ -741,25 +723,13 @@ void RenderPass::drawIndexedIndirect(const BufferRange& indices,
                                      int drawCount,
                                      std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawIndexedArguments));
-
-    if (!plan || !impl->canRecord())
-        return;
-
-    auto* data = impl->noteIndirectRead(arguments);
-
-    if (data == nullptr || !impl->bindIndexRange(indices, format)
-        || !impl->bindDescriptors())
-        return;
-
-    impl->recordIndirectRuns(
-        *plan,
-        [&](VkDeviceSize first, std::uint32_t count, std::uint32_t step)
-        {
-            vkCmdDrawIndexedIndirect(
-                impl->commandBuffer(), data->buffer, first, count, step);
-        });
+    impl->recordIndirect<DrawIndexedArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&] { return impl->bindIndexRange(indices, format); },
+        vkCmdDrawIndexedIndirect);
 }
 
 void RenderPass::drawIndexedIndirectCount(const BufferRange& indices,
@@ -771,32 +741,15 @@ void RenderPass::drawIndexedIndirectCount(const BufferRange& indices,
                                           int maxDrawCount,
                                           std::int64_t stride)
 {
-    if (!getVulkanShared().supportsIndirectCount())
-    {
-        traceIndirectCountUnsupported();
-        return;
-    }
-
-    const auto plan = planIndirectDraws(
-        arguments, offset, maxDrawCount, stride, sizeof(DrawIndexedArguments));
-
-    if (!plan || !isValidDrawCountBuffer(count, countOffset) || !impl->canRecord())
-        return;
-
-    auto* data = impl->noteIndirectRead(arguments);
-    auto* countData = impl->noteIndirectRead(count);
-
-    if (data == nullptr || countData == nullptr
-        || !impl->bindIndexRange(indices, format) || !impl->bindDescriptors())
-        return;
-
-    vkCmdDrawIndexedIndirectCount(impl->commandBuffer(),
-                                  data->buffer,
-                                  static_cast<VkDeviceSize>(plan->offset),
-                                  countData->buffer,
-                                  static_cast<VkDeviceSize>(countOffset),
-                                  static_cast<std::uint32_t>(plan->drawCount),
-                                  static_cast<std::uint32_t>(plan->stride));
+    impl->recordIndirectCount<DrawIndexedArguments>(
+        arguments,
+        offset,
+        count,
+        countOffset,
+        maxDrawCount,
+        stride,
+        [&] { return impl->bindIndexRange(indices, format); },
+        vkCmdDrawIndexedIndirectCount);
 }
 
 void RenderPass::nativeBeginOcclusionQuery(int index, OcclusionMode mode)
@@ -902,21 +855,5 @@ void RenderPass::end()
     }
 
     impl->encoder.reset();
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampling);
-}
-
-void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    setFragmentDepthTextureSlice(renderTarget, slice, slot, sampler);
 }
 } // namespace eacp::GPU

@@ -1,5 +1,4 @@
-#include "AccelerationStructureRecorder.h"
-#include "ComputeAccelerationStructure.h"
+#include "AccelerationStructure.h"
 
 // WebGPU has no ray tracing: every structure is the compute fallback's
 // (ComputeAccelerationStructure.h), and nothing native ever records.
@@ -14,28 +13,12 @@ struct TopLevelAccelerationStructure::Native
 {
 };
 
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::span<const RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : structureUsage(usage)
+Pimpl<BottomLevelAccelerationStructure::Native>
+    BottomLevelAccelerationStructure::makeNative(
+        Device&, std::span<const RayTracingTriangles>, AccelerationStructureUsage)
 {
-    for (const auto& run: geometry)
-        runs.add(run);
-
-    adoptComputeFallback(device);
+    return {};
 }
-
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::initializer_list<RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : BottomLevelAccelerationStructure(
-          device, std::span {geometry.begin(), geometry.size()}, usage)
-{
-}
-
-BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
 
 bool BottomLevelAccelerationStructure::isNativeValid() const
 {
@@ -52,15 +35,18 @@ std::uint64_t BottomLevelAccelerationStructure::gpuAddress() const
     return 0;
 }
 
-TopLevelAccelerationStructure::TopLevelAccelerationStructure(
-    Device& device, int capacity, AccelerationStructureUsage usage)
-    : instanceCapacity(capacity)
-    , structureUsage(usage)
+bool BottomLevelAccelerationStructure::recordNativeBuild(void*, bool)
 {
-    adoptComputeFallback(device);
+    return false;
 }
 
-TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
+Pimpl<TopLevelAccelerationStructure::Native>
+    TopLevelAccelerationStructure::makeNative(Device&,
+                                              int,
+                                              AccelerationStructureUsage)
+{
+    return {};
+}
 
 bool TopLevelAccelerationStructure::isNativeValid() const
 {
@@ -77,12 +63,9 @@ std::uint64_t TopLevelAccelerationStructure::gpuAddress() const
     return 0;
 }
 
-void recordBuild(void*, BottomLevelAccelerationStructure&, bool) {}
-
-void recordBuild(void*,
-                 TopLevelAccelerationStructure&,
-                 std::span<const AccelerationStructureInstance>,
-                 bool)
+bool TopLevelAccelerationStructure::recordNativeBuild(
+    void*, std::span<const AccelerationStructureInstance>, bool)
 {
+    return false;
 }
 } // namespace eacp::GPU

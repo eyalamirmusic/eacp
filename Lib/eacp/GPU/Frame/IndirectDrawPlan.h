@@ -26,4 +26,40 @@ std::optional<IndirectDrawPlan> planIndirectDraws(const Buffer& arguments,
 bool isValidDrawCountBuffer(const Buffer& count, std::int64_t countOffset);
 
 void traceIndirectCountUnsupported();
+
+// canRecord is asked only after the draws plan, so a refused plan is traced
+// even on a pass that cannot record.
+template <typename Arguments, typename CanRecord, typename Record>
+void withIndirectPlan(const Buffer& arguments,
+                      std::int64_t offset,
+                      int drawCount,
+                      std::int64_t stride,
+                      CanRecord&& canRecord,
+                      Record&& record)
+{
+    const auto plan =
+        planIndirectDraws(arguments, offset, drawCount, stride, sizeof(Arguments));
+
+    if (plan && canRecord())
+        record(*plan);
+}
+
+template <typename Arguments, typename CanRecord, typename Record>
+void withIndirectCountPlan(const Buffer& arguments,
+                           std::int64_t offset,
+                           const Buffer& count,
+                           std::int64_t countOffset,
+                           int maxDrawCount,
+                           std::int64_t stride,
+                           CanRecord&& canRecord,
+                           Record&& record)
+{
+    withIndirectPlan<Arguments>(
+        arguments,
+        offset,
+        maxDrawCount,
+        stride,
+        [&] { return isValidDrawCountBuffer(count, countOffset) && canRecord(); },
+        record);
+}
 } // namespace eacp::GPU

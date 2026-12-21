@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include "PassBinding.h"
+
 #include "../Buffer/Buffer.h"
 #include "../RayTracing/AccelerationStructure.h"
 #include "../Shader/ShaderSource.h"
@@ -192,6 +194,14 @@ private:
     void encodeDispatch(int width, int height, int depth);
     void encodeDispatchIndirect(const Buffer& arguments, std::int64_t offsetInBytes);
     void encodeBarrier();
+
+    // `slice` is read only for TexturePlane::DepthSlice.
+    void bindNativeInputTexture(TexturePlane plane,
+                                const Texture& texture,
+                                int slice,
+                                int slot,
+                                const PassSampler& sampler);
+
     void setNativeAccelerationStructure(
         const TopLevelAccelerationStructure& structure, int slot);
 

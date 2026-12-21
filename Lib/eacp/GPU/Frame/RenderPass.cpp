@@ -6,6 +6,152 @@
 
 namespace eacp::GPU
 {
+void RenderPass::setFragmentTexture(const Texture& texture,
+                                    int slot,
+                                    TextureSampling sampling)
+{
+    bindNativeTexture(
+        ShaderStage::Fragment, TexturePlane::Color, texture, 0, slot, {sampling});
+}
+
+void RenderPass::setFragmentTexture(const Texture& texture,
+                                    int slot,
+                                    const Sampler& sampler)
+{
+    bindNativeTexture(ShaderStage::Fragment,
+                      TexturePlane::Color,
+                      texture,
+                      0,
+                      slot,
+                      {.sampler = &sampler});
+}
+
+void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
+                                         int slot,
+                                         TextureSampling sampling)
+{
+    bindNativeTexture(ShaderStage::Fragment,
+                      TexturePlane::Depth,
+                      renderTarget,
+                      0,
+                      slot,
+                      {sampling});
+}
+
+void RenderPass::setFragmentDepthTexture(const Texture& renderTarget,
+                                         int slot,
+                                         const Sampler& sampler)
+{
+    bindNativeTexture(ShaderStage::Fragment,
+                      TexturePlane::Depth,
+                      renderTarget,
+                      0,
+                      slot,
+                      {.sampler = &sampler});
+}
+
+void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
+                                              int slice,
+                                              int slot,
+                                              TextureSampling sampling)
+{
+    bindNativeTexture(ShaderStage::Fragment,
+                      TexturePlane::DepthSlice,
+                      renderTarget,
+                      slice,
+                      slot,
+                      {sampling});
+}
+
+void RenderPass::setFragmentDepthTextureSlice(const Texture& renderTarget,
+                                              int slice,
+                                              int slot,
+                                              const Sampler& sampler)
+{
+    bindNativeTexture(ShaderStage::Fragment,
+                      TexturePlane::DepthSlice,
+                      renderTarget,
+                      slice,
+                      slot,
+                      {.sampler = &sampler});
+}
+
+void RenderPass::setVertexTexture(const Texture& texture,
+                                  int slot,
+                                  TextureSampling sampling)
+{
+    bindNativeTexture(
+        ShaderStage::Vertex, TexturePlane::Color, texture, 0, slot, {sampling});
+}
+
+void RenderPass::setVertexTexture(const Texture& texture,
+                                  int slot,
+                                  const Sampler& sampler)
+{
+    bindNativeTexture(ShaderStage::Vertex,
+                      TexturePlane::Color,
+                      texture,
+                      0,
+                      slot,
+                      {.sampler = &sampler});
+}
+
+void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
+                                       int slot,
+                                       TextureSampling sampling)
+{
+    bindNativeTexture(
+        ShaderStage::Vertex, TexturePlane::Depth, renderTarget, 0, slot, {sampling});
+}
+
+void RenderPass::setVertexDepthTexture(const Texture& renderTarget,
+                                       int slot,
+                                       const Sampler& sampler)
+{
+    bindNativeTexture(ShaderStage::Vertex,
+                      TexturePlane::Depth,
+                      renderTarget,
+                      0,
+                      slot,
+                      {.sampler = &sampler});
+}
+
+void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
+                                            int slice,
+                                            int slot,
+                                            TextureSampling sampling)
+{
+    bindNativeTexture(ShaderStage::Vertex,
+                      TexturePlane::DepthSlice,
+                      renderTarget,
+                      slice,
+                      slot,
+                      {sampling});
+}
+
+void RenderPass::setVertexDepthTextureSlice(const Texture& renderTarget,
+                                            int slice,
+                                            int slot,
+                                            const Sampler& sampler)
+{
+    bindNativeTexture(ShaderStage::Vertex,
+                      TexturePlane::DepthSlice,
+                      renderTarget,
+                      slice,
+                      slot,
+                      {.sampler = &sampler});
+}
+
+void RenderPass::setFragmentSampler(const Sampler& sampler, int slot)
+{
+    bindNativeSampler(ShaderStage::Fragment, sampler, slot);
+}
+
+void RenderPass::setVertexSampler(const Sampler& sampler, int slot)
+{
+    bindNativeSampler(ShaderStage::Vertex, sampler, slot);
+}
+
 void RenderPass::setVertexAccelerationStructure(
     const TopLevelAccelerationStructure& structure, int slot)
 {

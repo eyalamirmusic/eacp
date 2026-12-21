@@ -318,18 +318,21 @@ void ComputePass::setNativeAccelerationStructure(
     impl->boundStructures |= 1u << slot;
 }
 
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  TextureSampling sampling)
+void ComputePass::bindNativeInputTexture(TexturePlane plane,
+                                         const Texture& texture,
+                                         int slice,
+                                         int slot,
+                                         const PassSampler& sampler)
 {
-    impl->bindInputTexture(texture, slot, getVulkanShared().getSampler(sampling));
-}
+    const auto vkSampler = reinterpret_cast<VkSampler>(sampler.native());
 
-void ComputePass::setInputTexture(const Texture& texture,
-                                  int slot,
-                                  const Sampler& sampler)
-{
-    impl->bindInputTexture(texture, slot, toVkSampler(sampler));
+    if (plane == TexturePlane::Color)
+        impl->bindInputTexture(texture, slot, vkSampler);
+    else
+        impl->bindDepthTexture(texture,
+                               slot,
+                               vkSampler,
+                               plane == TexturePlane::DepthSlice ? slice : -1);
 }
 
 void ComputePass::setSampler(const Sampler& sampler, int slot)
@@ -415,38 +418,6 @@ void ComputePass::setOutputTextureAsArray(const Texture& texture,
     if (kind == TextureType::TwoDArray || kind == TextureType::Cube
         || kind == TextureType::CubeArray)
         setOutputTextureLevel(texture, slot, level);
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       TextureSampling sampling)
-{
-    impl->bindDepthTexture(
-        renderTarget, slot, getVulkanShared().getSampler(sampling));
-}
-
-void ComputePass::setInputDepthTexture(const Texture& renderTarget,
-                                       int slot,
-                                       const Sampler& sampler)
-{
-    impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler));
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            TextureSampling sampling)
-{
-    impl->bindDepthTexture(
-        renderTarget, slot, getVulkanShared().getSampler(sampling), slice);
-}
-
-void ComputePass::setInputDepthTextureSlice(const Texture& renderTarget,
-                                            int slice,
-                                            int slot,
-                                            const Sampler& sampler)
-{
-    impl->bindDepthTexture(renderTarget, slot, toVkSampler(sampler), slice);
 }
 
 void ComputePass::setBytes(const void* data, std::int64_t bytes, int slot)

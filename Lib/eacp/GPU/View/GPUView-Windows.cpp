@@ -49,6 +49,7 @@ struct GPUView::Native : DeviceResourceHolder
 {
     explicit Native(GPUView& viewToUse)
         : view(viewToUse)
+        , settings(viewToUse.settings)
     {
         liveGPUViews().insert(this);
 
@@ -142,14 +143,14 @@ struct GPUView::Native : DeviceResourceHolder
 
     bool composesAlpha() const
     {
-        return transparent
+        return settings.transparent
                || Graphics::isHostWindowTransparent(
                    Graphics::findHostHwndForView(&view));
     }
 
     static float dpiScale() { return static_cast<float>(GetDpiForSystem()) / 96.f; }
 
-    float drawableScale() const { return dpiScale() * renderScale; }
+    float drawableScale() const { return dpiScale() * settings.renderScale; }
 
     // Called from inside render(), the resize waits for the frame to end.
     void updateSize()
@@ -334,13 +335,13 @@ struct GPUView::Native : DeviceResourceHolder
     {
         getD3D12Context(Device::shared()).deferRelease(std::move(msaaTexture));
 
-        if (sampleCount <= 1 || width == 0 || height == 0 || device == nullptr
-            || !rtvHeap)
+        if (settings.sampleCount <= 1 || width == 0 || height == 0
+            || device == nullptr || !rtvHeap)
             return;
 
         D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS levels = {};
         levels.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        levels.SampleCount = static_cast<UINT>(sampleCount);
+        levels.SampleCount = static_cast<UINT>(settings.sampleCount);
 
         if (FAILED(device->CheckFeatureSupport(
                 D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels)))
@@ -357,7 +358,7 @@ struct GPUView::Native : DeviceResourceHolder
         descriptor.DepthOrArraySize = 1;
         descriptor.MipLevels = 1;
         descriptor.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        descriptor.SampleDesc.Count = static_cast<UINT>(sampleCount);
+        descriptor.SampleDesc.Count = static_cast<UINT>(settings.sampleCount);
         descriptor.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
         if (FAILED(
@@ -377,11 +378,11 @@ struct GPUView::Native : DeviceResourceHolder
     {
         getD3D12Context(Device::shared()).deferRelease(std::move(depthTexture));
 
-        if (!depthEnabled || width == 0 || height == 0 || device == nullptr
+        if (!settings.depth || width == 0 || height == 0 || device == nullptr
             || !dsvHeap)
             return;
 
-        auto useMsaa = sampleCount > 1 && msaaTexture != nullptr;
+        auto useMsaa = settings.sampleCount > 1 && msaaTexture != nullptr;
 
         D3D12_HEAP_PROPERTIES heap = {};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -392,12 +393,13 @@ struct GPUView::Native : DeviceResourceHolder
         descriptor.Height = height;
         descriptor.DepthOrArraySize = 1;
         descriptor.MipLevels = 1;
-        descriptor.Format = depthAttachmentFormat(stencilEnabled);
-        descriptor.SampleDesc.Count = useMsaa ? static_cast<UINT>(sampleCount) : 1;
+        descriptor.Format = depthAttachmentFormat(settings.stencil);
+        descriptor.SampleDesc.Count =
+            useMsaa ? static_cast<UINT>(settings.sampleCount) : 1;
         descriptor.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
         D3D12_CLEAR_VALUE clearValue = {};
-        clearValue.Format = depthAttachmentFormat(stencilEnabled);
+        clearValue.Format = depthAttachmentFormat(settings.stencil);
         clearValue.DepthStencil.Depth = 1.0f;
 
         if (FAILED(device->CreateCommittedResource(&heap,
@@ -415,7 +417,8 @@ struct GPUView::Native : DeviceResourceHolder
     void applyFrameLatency()
     {
         if (swapChain)
-            swapChain->SetMaximumFrameLatency(static_cast<UINT>(framesInFlight));
+            swapChain->SetMaximumFrameLatency(
+                static_cast<UINT>(settings.framesInFlight));
     }
 
     void render()
@@ -473,7 +476,7 @@ struct GPUView::Native : DeviceResourceHolder
         drawable.width = width;
         drawable.height = height;
 
-        auto useMsaa = sampleCount > 1 && msaaTexture != nullptr;
+        auto useMsaa = settings.sampleCount > 1 && msaaTexture != nullptr;
 
         D3D12MsaaTarget msaa = {};
         if (useMsaa)
@@ -482,13 +485,13 @@ struct GPUView::Native : DeviceResourceHolder
             msaa.view = msaaViewHandle;
         }
 
-        auto useDepth = depthEnabled && depthTexture != nullptr;
+        auto useDepth = settings.depth && depthTexture != nullptr;
 
         D3D12DepthTarget depth = {};
         if (useDepth)
         {
             depth.view = depthViewHandle;
-            depth.stencil = stencilEnabled;
+            depth.stencil = settings.stencil;
         }
 
         {
@@ -541,33 +544,24 @@ struct GPUView::Native : DeviceResourceHolder
             };
 
             displayLink.create(func);
-            displayLink->setMaxFps(maxFps);
+            displayLink->setMaxFps(settings.maxFps);
         }
     }
 
     void stopContinuous() { displayLink = nullptr; }
 
     GPUView& view;
-    int sampleCount = 4;
-    int maxFps = 0;
+    GPUViewSettings& settings;
 
-    int framesInFlight = 2;
     Windows::UniqueHandle frameLatencyWaitable;
 
-    bool continuous = false;
-
-    bool readableDrawable = false;
     bool rendering = false;
     bool sizePending = false;
-    bool transparent = false;
-    bool depthEnabled = false;
-    bool stencilEnabled = false;
     UINT width = 0;
     UINT height = 0;
 
     // Device pixels per logical point; zero until the first updateSize().
     float backingScale = 0.f;
-    float renderScale = 1.f;
 
     IDCompositionDesktopDevice* compositionDevice = nullptr;
     Microsoft::WRL::ComPtr<IDCompositionVisual2> spriteVisual;
@@ -596,110 +590,59 @@ GPUView::GPUView()
 
 GPUView::~GPUView() = default;
 
-int GPUView::sampleCount() const
+GPUViewSettings GPUView::defaultSettings()
 {
-    return impl->sampleCount;
+    return {};
 }
 
-void GPUView::setSampleCount(int count)
+int GPUView::clampFramesInFlight(int count)
 {
-    impl->sampleCount = count;
-    impl->updateMultisampleTexture();
-    impl->updateDepthTexture();
+    return std::clamp(count, 1, maxFramesInFlight);
 }
 
-void GPUView::setDepth(bool enabled)
+void GPUView::settingChanged(GPUViewSettings::Field field)
 {
-    impl->depthEnabled = enabled;
+    using Field = GPUViewSettings::Field;
 
-    if (!enabled)
-        impl->stencilEnabled = false;
+    switch (field)
+    {
+        case Field::SampleCount:
+            impl->updateMultisampleTexture();
+            impl->updateDepthTexture();
+            break;
 
-    impl->updateDepthTexture();
-}
+        case Field::DepthStencil:
+            impl->updateDepthTexture();
+            break;
 
-bool GPUView::hasDepth() const
-{
-    return impl->depthEnabled;
-}
+        case Field::Continuous:
+            if (settings.continuous)
+                impl->startContinuous();
+            else
+                impl->stopContinuous();
+            break;
 
-void GPUView::setStencil(bool enabled)
-{
-    impl->stencilEnabled = enabled;
+        case Field::Transparent:
+            impl->rebuildSwapChain();
+            break;
 
-    if (enabled)
-        impl->depthEnabled = true;
+        case Field::MaxFps:
+            if (impl->displayLink != nullptr)
+                impl->displayLink->setMaxFps(settings.maxFps);
+            break;
 
-    impl->updateDepthTexture();
-}
+        case Field::FramesInFlight:
+            impl->applyFrameLatency();
+            break;
 
-bool GPUView::hasStencil() const
-{
-    return impl->stencilEnabled;
-}
+        case Field::RenderScale:
+            impl->updateSize();
+            Graphics::commitComposition();
+            break;
 
-void GPUView::setContinuous(bool continuous)
-{
-    impl->continuous = continuous;
-
-    if (continuous)
-        impl->startContinuous();
-    else
-        impl->stopContinuous();
-}
-
-bool GPUView::isContinuous() const
-{
-    return impl->continuous;
-}
-
-void GPUView::setReadableDrawable(bool readable)
-{
-    impl->readableDrawable = readable;
-}
-
-bool GPUView::hasReadableDrawable() const
-{
-    return impl->readableDrawable;
-}
-
-void GPUView::setTransparent(bool shouldBeTransparent)
-{
-    if (impl->transparent == shouldBeTransparent)
-        return;
-
-    impl->transparent = shouldBeTransparent;
-    impl->rebuildSwapChain();
-}
-
-bool GPUView::isTransparent() const
-{
-    return impl->transparent;
-}
-
-void GPUView::setMaxFps(int fps)
-{
-    impl->maxFps = fps;
-
-    if (impl->displayLink != nullptr)
-        impl->displayLink->setMaxFps(fps);
-}
-
-int GPUView::maxFps() const
-{
-    return impl->maxFps;
-}
-
-void GPUView::setFramesInFlight(int count)
-{
-    impl->framesInFlight =
-        count < 1 ? 1 : (count > maxFramesInFlight ? maxFramesInFlight : count);
-    impl->applyFrameLatency();
-}
-
-int GPUView::framesInFlight() const
-{
-    return impl->framesInFlight;
+        case Field::ReadableDrawable:
+            break;
+    }
 }
 
 void GPUView::resizeStarted()
@@ -716,25 +659,6 @@ float GPUView::backingScale() const
         return snapshotScale;
 
     return impl->drawableScale();
-}
-
-void GPUView::setRenderScale(float scale)
-{
-    const auto clamped = clampRenderScale(scale);
-
-    if (clamped == impl->renderScale)
-        return;
-
-    impl->renderScale = clamped;
-    impl->updateSize();
-
-    Graphics::commitComposition();
-    repaint();
-}
-
-float GPUView::renderScale() const
-{
-    return impl->renderScale;
 }
 
 void GPUView::paint(Graphics::Context& context)
@@ -808,9 +732,9 @@ Graphics::Image GPUView::renderNativeContent(float scale)
         return {};
 
     auto* device = context.getDevice();
-    auto samples = static_cast<UINT>(impl->sampleCount);
+    auto samples = static_cast<UINT>(settings.sampleCount);
     auto useMsaa = samples > 1;
-    auto useDepth = impl->depthEnabled;
+    auto useDepth = settings.depth;
 
     constexpr auto colorFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
 
@@ -874,14 +798,14 @@ Graphics::Image GPUView::renderNativeContent(float scale)
                 &dsvHeapDesc, __uuidof(ID3D12DescriptorHeap), dsvHeap.put_void())))
         {
             D3D12_CLEAR_VALUE clearValue = {};
-            clearValue.Format = depthAttachmentFormat(impl->stencilEnabled);
+            clearValue.Format = depthAttachmentFormat(settings.stencil);
             clearValue.DepthStencil.Depth = 1.0f;
 
             depthTexture =
                 makeSnapshotTexture(device,
                                     pixelWidth,
                                     pixelHeight,
-                                    depthAttachmentFormat(impl->stencilEnabled),
+                                    depthAttachmentFormat(settings.stencil),
                                     useMsaa ? samples : 1,
                                     D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
                                     D3D12_RESOURCE_STATE_DEPTH_WRITE,
@@ -914,7 +838,7 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     if (depthTexture)
     {
         depthTarget.view = depthDsv;
-        depthTarget.stencil = impl->stencilEnabled;
+        depthTarget.stencil = settings.stencil;
     }
 
     {

@@ -75,14 +75,23 @@ public:
     ComputeBottomLevel* computeFallback() const;
 
 private:
+    struct Native;
+
+    friend void recordBuild(void* recording,
+                            BottomLevelAccelerationStructure& structure,
+                            bool refit);
+
+    static Pimpl<Native> makeNative(Device& device,
+                                    std::span<const RayTracingTriangles> geometry,
+                                    AccelerationStructureUsage usage);
     bool isNativeValid() const;
+    bool recordNativeBuild(void* recording, bool refit);
     void adoptComputeFallback(Device& device);
 
     Vector<RayTracingTriangles> runs;
     AccelerationStructureUsage structureUsage;
     bool built = false;
 
-    struct Native;
     Pimpl<Native> impl;
     std::unique_ptr<ComputeBottomLevel> fallback;
 };
@@ -133,7 +142,19 @@ public:
     ComputeTopLevel* computeFallback() const;
 
 private:
+    struct Native;
+
+    friend void recordBuild(void* recording,
+                            TopLevelAccelerationStructure& structure,
+                            std::span<const AccelerationStructureInstance> instances,
+                            bool refit);
+
+    static Pimpl<Native>
+        makeNative(Device& device, int capacity, AccelerationStructureUsage usage);
     bool isNativeValid() const;
+    bool recordNativeBuild(void* recording,
+                           std::span<const AccelerationStructureInstance> instances,
+                           bool refit);
     void adoptComputeFallback(Device& device);
 
     int instanceCapacity = 0;
@@ -142,7 +163,6 @@ private:
     int instanceCount = 0;
     bool built = false;
 
-    struct Native;
     Pimpl<Native> impl;
     std::unique_ptr<ComputeTopLevel> fallback;
 };

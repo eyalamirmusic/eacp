@@ -1,4 +1,5 @@
 #include "AccelerationStructure.h"
+#include "AccelerationStructureRecorder.h"
 #include "ComputeAccelerationStructure.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -52,6 +53,70 @@ bool sameGeometry(const TopLevelAccelerationStructure& structure,
 bool isValidGeometry(std::span<const RayTracingTriangles> geometry)
 {
     return !geometry.empty() && std::ranges::all_of(geometry, fitsBuffers);
+}
+
+// The native part is given the geometry only where isValidGeometry accepts it:
+// a run whose buffers are too short describes nothing that can be built.
+BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
+    Device& device,
+    std::span<const RayTracingTriangles> geometry,
+    AccelerationStructureUsage usage)
+    : structureUsage(usage)
+    , impl(makeNative(device,
+                      isValidGeometry(geometry)
+                          ? geometry
+                          : std::span<const RayTracingTriangles> {},
+                      usage))
+{
+    for (const auto& run: geometry)
+        runs.add(run);
+
+    adoptComputeFallback(device);
+}
+
+BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
+    Device& device,
+    std::initializer_list<RayTracingTriangles> geometry,
+    AccelerationStructureUsage usage)
+    : BottomLevelAccelerationStructure(
+          device, std::span {geometry.begin(), geometry.size()}, usage)
+{
+}
+
+BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
+
+TopLevelAccelerationStructure::TopLevelAccelerationStructure(
+    Device& device, int capacity, AccelerationStructureUsage usage)
+    : instanceCapacity(capacity)
+    , structureUsage(usage)
+    , impl(makeNative(device, capacity, usage))
+{
+    adoptComputeFallback(device);
+}
+
+TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
+
+void recordBuild(void* recording,
+                 BottomLevelAccelerationStructure& structure,
+                 bool refit)
+{
+    if (recording == nullptr || !structure.isNativeValid())
+        return;
+
+    if (structure.recordNativeBuild(recording, refit))
+        structure.markBuilt();
+}
+
+void recordBuild(void* recording,
+                 TopLevelAccelerationStructure& structure,
+                 std::span<const AccelerationStructureInstance> instances,
+                 bool refit)
+{
+    if (recording == nullptr || !structure.isNativeValid())
+        return;
+
+    if (structure.recordNativeBuild(recording, instances, refit))
+        structure.noteBuild(instances, refit);
 }
 
 bool BottomLevelAccelerationStructure::isValid() const

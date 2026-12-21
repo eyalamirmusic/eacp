@@ -1,4 +1,5 @@
 #include "Buffer.h"
+#include "BufferBytes.h"
 
 #include "../Device/Device.h"
 #include "../WebGPU/WebGPUContext.h"
@@ -49,28 +50,24 @@ struct Buffer::Native
             context.flushStaged(*staged);
     }
 
-    void writeUnordered(const void* data,
-                        std::int64_t byteCount,
-                        std::int64_t byteOffset)
+    void writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
     {
-        if (staged == nullptr || data == nullptr || byteCount <= 0 || byteOffset < 0)
+        if (staged == nullptr)
         {
-            write(data, byteCount, byteOffset);
+            write(data, offset);
             return;
         }
 
         context.stageWrite(*staged,
-                           data,
-                           static_cast<std::uint64_t>(byteCount),
-                           static_cast<std::uint64_t>(byteOffset));
+                           data.data(),
+                           data.getSize(),
+                           static_cast<std::uint64_t>(offset));
     }
 
-    void writeOrdered(const void* data,
-                      std::int64_t byteCount,
-                      std::int64_t byteOffset)
+    void writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
     {
         flushStaged();
-        write(data, byteCount, byteOffset);
+        write(data, offset);
     }
 
     void create(const void* data, std::int64_t byteCount)
@@ -104,44 +101,38 @@ struct Buffer::Native
         bufferData.buffer.Unmap();
     }
 
-    void write(const void* data, std::int64_t byteCount, std::int64_t byteOffset)
+    void write(Span<const std::uint8_t> data, std::int64_t start)
     {
-        if (bufferData.buffer == nullptr || data == nullptr || byteCount <= 0
-            || byteOffset < 0 || (std::uint64_t) byteOffset >= bufferData.size)
-            return;
-
-        const auto offset = static_cast<std::uint64_t>(byteOffset);
-        const auto available = bufferData.size - offset;
-        const auto count =
-            std::min(static_cast<std::uint64_t>(byteCount), available);
-        const auto end = offset + count;
-        const auto* bytes = static_cast<const std::uint8_t*>(data);
+        const auto offset = static_cast<std::uint64_t>(start);
+        const auto end = offset + data.getSize();
 
         const auto firstWhole = alignTo(offset, 4);
         const auto lastWhole = end / 4 * 4;
 
         if (firstWhole < lastWhole)
-            context.getQueue().WriteBuffer(bufferData.buffer,
-                                           firstWhole,
-                                           bytes + (firstWhole - offset),
-                                           toHostSize(lastWhole - firstWhole));
+        {
+            const auto whole =
+                data.subspan(firstWhole - offset, lastWhole - firstWhole);
+            context.getQueue().WriteBuffer(
+                bufferData.buffer, firstWhole, whole.data(), whole.getSize());
+        }
 
         const auto headWord = offset / 4 * 4;
 
         if (headWord != offset)
             writePartOfWord(
-                headWord, offset, std::min(end, headWord + 4), bytes, offset);
+                headWord, offset, std::min(end, headWord + 4), data, offset);
 
         if (lastWhole != end && (lastWhole != headWord || headWord == offset))
             writePartOfWord(
-                lastWhole, std::max(offset, lastWhole), end, bytes, offset);
+                lastWhole, std::max(offset, lastWhole), end, data, offset);
     }
 
     // Bytes [from, to) of the word at `word`.
     void writePartOfWord(std::uint64_t word,
                          std::uint64_t from,
                          std::uint64_t to,
-                         const std::uint8_t* range,
+                         Span<const std::uint8_t> range,
                          std::uint64_t rangeStart)
     {
         auto mask = std::uint32_t {0};
@@ -157,8 +148,10 @@ struct Buffer::Native
         context.writeWordBytes(bufferData.buffer, word, mask, bits);
     }
 
-    bool readInto(void* dst, std::uint64_t offset, std::uint64_t count) const
+    bool readInto(Span<std::uint8_t> dst, std::uint64_t offset) const
     {
+        const auto count = static_cast<std::uint64_t>(dst.getSize());
+
         if (!webgpuCanWait())
         {
             webgpuLogReadbackRefused();
@@ -202,7 +195,10 @@ struct Buffer::Native
             staging.GetConstMappedRange(0, toHostSize(length)));
 
         if (bytes != nullptr)
-            std::memcpy(dst, bytes + (offset - start), toHostSize(count));
+        {
+            const auto mappedRange = Span {bytes, toHostSize(length)};
+            copyBytes(dst, mappedRange.subspan(offset - start, dst.getSize()));
+        }
 
         staging.Unmap();
         staging.Destroy();
@@ -217,24 +213,19 @@ struct Buffer::Native
     std::unique_ptr<WebGPUStagedBuffer> staged;
 };
 
-Buffer::Buffer(Device& device,
-               const void* data,
-               std::int64_t bytes,
-               BufferUsage,
-               BufferStorage storage)
-    : impl(device, data, bytes, storage)
+Pimpl<Buffer::Native> Buffer::makeNative(Device& device,
+                                         const void* data,
+                                         std::int64_t bytes,
+                                         BufferUsage,
+                                         BufferStorage storage)
 {
-    if (isValid())
-        device.noteBufferCreated();
+    return {device, data, bytes, storage};
 }
 
-Buffer::Buffer(Device& device, ExternalMemory memory, BufferUsage usage)
-    : Buffer(device,
-             isPageAligned(memory) ? memory.bytes : nullptr,
-             isPageAligned(memory) ? memory.byteCount : 0,
-             usage)
+Pimpl<Buffer::Native>
+    Buffer::adoptNative(Device& device, ExternalMemory memory, BufferUsage usage)
 {
-    memory.onReleased();
+    return copyNative(device, std::move(memory), usage);
 }
 
 bool Buffer::canAdoptMemory(const Device&)
@@ -257,40 +248,24 @@ bool Buffer::isValid() const
     return impl->bufferData.buffer != nullptr;
 }
 
-void Buffer::read(void* dst, std::int64_t byteCount, std::int64_t byteOffset) const
+Device* Buffer::owningDevice() const
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
-    if (impl->bufferData.buffer == nullptr || dst == nullptr || byteCount <= 0
-        || byteOffset < 0 || (std::uint64_t) byteOffset >= impl->bufferData.size)
-        return;
-
-    const auto offset = static_cast<std::uint64_t>(byteOffset);
-    const auto available = impl->bufferData.size - offset;
-    const auto count = std::min(static_cast<std::uint64_t>(byteCount), available);
-
-    impl->readInto(dst, offset, count);
+    return impl->owner;
 }
 
-void Buffer::update(const void* data,
-                    std::int64_t byteCount,
-                    std::int64_t byteOffset)
+void Buffer::readNative(Span<std::uint8_t> dst, std::int64_t offset) const
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
-
-    impl->writeOrdered(data, byteCount, byteOffset);
+    impl->readInto(dst, static_cast<std::uint64_t>(offset));
 }
 
-void Buffer::updateUnordered(const void* data,
-                             std::int64_t byteCount,
-                             std::int64_t byteOffset)
+void Buffer::writeOrdered(Span<const std::uint8_t> data, std::int64_t offset)
 {
-    if (impl->owner != nullptr)
-        impl->owner->assertOwningThread();
+    impl->writeOrdered(data, offset);
+}
 
-    impl->writeUnordered(data, byteCount, byteOffset);
+void Buffer::writeUnordered(Span<const std::uint8_t> data, std::int64_t offset)
+{
+    impl->writeUnordered(data, offset);
 }
 
 void* Buffer::nativeBuffer() const
