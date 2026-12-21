@@ -34,46 +34,6 @@ function(eacp_embed_test_shaders target)
             TU_COUNT 8)
 endfunction()
 
-# Labels a NanoTest suite's ctest entries `nightly`, which CI runs only on its
-# nightly schedule: the named GROUPS, or every entry when none is named. Call
-# after the suite's nano_add_executable, in the same directory. On the web the
-# entries eacp_web_discover_tests registers per group or case are labelled
-# instead (Web/DiscoverTests.cmake); other cross builds register none.
-function(eacp_nightly_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "GROUPS")
-
-    if (EMSCRIPTEN)
-        if (NOT ARG_GROUPS)
-            set(ARG_GROUPS "*")
-        endif ()
-
-        set_target_properties(${target} PROPERTIES
-                EACP_WEB_NIGHTLY_GROUPS "${ARG_GROUPS}")
-        return()
-    endif ()
-
-    if (CMAKE_CROSSCOMPILING)
-        return()
-    endif ()
-
-    set(nightly_file "${CMAKE_CURRENT_BINARY_DIR}/${target}Nightly.cmake")
-
-    if (ARG_GROUPS)
-        string(JOIN "\" \"" groups ${ARG_GROUPS})
-        file(WRITE "${nightly_file}"
-                "foreach (name IN ITEMS \"${groups}\")\n"
-                "    if (name IN_LIST ${target}_TESTS)\n"
-                "        set_tests_properties(\"\${name}\" PROPERTIES LABELS nightly)\n"
-                "    endif ()\n"
-                "endforeach ()\n")
-    else ()
-        file(WRITE "${nightly_file}"
-                "set_tests_properties(\${${target}_TESTS} PROPERTIES LABELS nightly)\n")
-    endif ()
-
-    set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${nightly_file}")
-endfunction()
-
 add_subdirectory(Core)
 
 if (APPLE)

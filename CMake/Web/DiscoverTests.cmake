@@ -4,7 +4,7 @@
 # launch command). A group named in case_groups is registered one entry per
 # case instead, `<group>/<case>` running `--test <group>/<case>`, so a CI lane
 # can leave out one case rather than the group. An entry of a group in
-# nightly_groups (eacp_nightly_tests; `*` for every group) is labelled
+# nightly_groups (EACP_WEB_NIGHTLY_GROUPS; `*` for every group) is labelled
 # `nightly`. Included by the script eacp_web_discover_tests generates, which
 # sets target, node, executable, listing, fixture, fixture_groups,
 # browser_fixture (the shared Chrome's, which a page entry requires),

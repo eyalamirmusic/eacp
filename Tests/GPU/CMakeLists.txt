@@ -303,25 +303,30 @@ endif ()
 # rides the same path to pin what the renderer's batching may not reorder.
 # eacp-cpu-compute is the other half of CpuCrossCheck.h: the compute suites
 # run each kernel on the CPU too, with or without a device.
+#
+# The groups labelled `nightly`, which CI runs only on its nightly schedule:
+# the full-size twins of groups every push runs small, i.e. thousands of rays
+# through a crowded scene, the retries that tell a device which never
+# overlaps two submissions from an update that waits for both, the f16
+# built-ins and matrix shapes past one of each width, and the blocked product
+# at a Whisper encoder's width. NanoTest labels them natively; on the web,
+# eacp_web_discover_tests does (EACP_WEB_NIGHTLY_GROUPS below).
+set(gpu_nightly_groups RayQueryPathFull CommandBufferWaitOverlap
+        Float16DeviceFull SimdMatrixFull)
+list(JOIN gpu_nightly_groups "|" gpu_nightly_alternatives)
+
 nano_add_executable(GPUTests
         NO_MAIN
         SOURCES
             ${gpu_test_sources}
-        TARGETS eacp-sprites eacp-gpu eacp-cpu-compute)
+        TARGETS eacp-sprites eacp-gpu eacp-cpu-compute
+        NIGHTLY_MATCHING "^(${gpu_nightly_alternatives})/")
 
 eacp_enable_glsl_compile_checks(GPUTests)
 
 # The hand-written shaders, one file per dialect under Shaders/<suite>/, read
 # through Common.h's shaderTwins.
 eacp_embed_test_shaders(GPUTests)
-
-# The full-size twins of groups every push runs small: thousands of rays
-# through a crowded scene, the retries that tell a device which never
-# overlaps two submissions from an update that waits for both, the f16
-# built-ins and matrix shapes past one of each width, and the blocked product
-# at a Whisper encoder's width.
-eacp_nightly_tests(GPUTests GROUPS RayQueryPathFull CommandBufferWaitOverlap
-        Float16DeviceFull SimdMatrixFull)
 
 if (WIN32)
     target_link_libraries(GPUTests PRIVATE eacp-gpu-dxc eacp-shader-compiler)
@@ -363,7 +368,9 @@ if (EMSCRIPTEN)
     eacp_web_link_options(gpu_web_link_options)
     target_link_options(GPUTests PRIVATE ${gpu_web_link_options})
     target_link_libraries(GPUTests PRIVATE eacp-core-nested-pump)
-    set_target_properties(GPUTests PROPERTIES EACP_WEB_NESTED_PUMP TRUE)
+    set_target_properties(GPUTests PROPERTIES
+            EACP_WEB_NESTED_PUMP TRUE
+            EACP_WEB_NIGHTLY_GROUPS "${gpu_nightly_groups}")
     eacp_web_discover_tests(GPUTests HEADLESS)
 
     # The same backend without the nested pump, as a windowed app links it:

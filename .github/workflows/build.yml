@@ -11,7 +11,7 @@ on:
 # A shader compiler's warning fails the lane: in the build-time shader tool and
 # as a ShaderCompilationError at run time (Lib/eacp/GPU/README.md).
 # Every ctest step leaves out the labels in NIGHTLY_SKIPPED_LABELS: the tests
-# labelled nightly (eacp_nightly_tests, Docs/Build.md) on pushes and pull
+# labelled nightly (NanoTest's NIGHTLY_MATCHING, Docs/Build.md) on pushes and pull
 # requests, nothing ('^$' matches no label) on the schedule and a manual run.
 # EACP_TEST_FULL_STRESS gives the repeated race tests their full size on the
 # schedule and a manual run (eacp::Testing::isFullStress, Docs/Build.md).

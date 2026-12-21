@@ -137,8 +137,8 @@ set(EACP_WEB_DISCOVER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/DiscoverTests.cmake"
 # whole-suite entry NanoTest added is the caller's to ignore
 # (CTEST_CUSTOM_TESTS_IGNORE): this runs ahead of it, so it cannot change it.
 # A group named in EACP_WEB_TEST_CASE_GROUPS gets one entry per case instead.
-# The groups eacp_nightly_tests names for the target (its
-# EACP_WEB_NIGHTLY_GROUPS property, `*` for all) are labelled `nightly`.
+# The groups the target's EACP_WEB_NIGHTLY_GROUPS property names (`*` for
+# all) are labelled `nightly`, as NIGHTLY_MATCHING labels them natively.
 #
 # A target whose EACP_WEB_TEST_FIXTURE property names a ctest fixture has it
 # required by every group matching the regular expression in its

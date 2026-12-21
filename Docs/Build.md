@@ -1043,11 +1043,13 @@ X11/windowComesUpAtItsConfiguredSize`, and one group through `ctest -R '^X11$'`.
 share a display or the clipboard take a `RESOURCE_LOCK` by group name, set in
 the `TEST_INCLUDE_FILES` of their test directories.
 
-A test too slow for every push carries the ctest label `nightly`:
-`eacp_nightly_tests(GPUTests GROUPS Mipmap Formats)` after the suite's
-`nano_add_executable` labels those groups, and `eacp_nightly_tests(GPUTests)`
-every group of the suite; on the web the same call labels the per-group (or
-per-case) entries `eacp_web_discover_tests` registers, and every web demo's
+A test too slow for every push carries the ctest label `nightly`, which
+NanoTest gives it: a `nano::Tags::nightly()` tag on the case, or
+`NIGHTLY_MATCHING "^(Mipmap|Formats)/"` on the suite's `nano_add_executable`,
+a regex on the case name (see `Tests/GPU/CMakeLists.txt`). A cross build gets
+no labels from NanoTest; on the web the suite's `EACP_WEB_NIGHTLY_GROUPS`
+property (`*` for all) labels the per-group (or per-case) entries
+`eacp_web_discover_tests` registers, and every web demo's
 `<demo>Headless` entry is `nightly` unless the demo is in
 `EACP_WEB_SMOKE_DEMOS` (`Tests/CMakeLists.txt`; `Docs/Web.md`). Pushes and pull
 requests run every ctest step with
