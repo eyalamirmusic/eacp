@@ -540,12 +540,24 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   one as a member, post with `async.call([this] { ... })` or
   `async.callAfter(delay, ...)`, and whatever is still queued when the owner is
   destroyed is skipped, with no alive flag or `weak_ptr` in the lambda. The
-  owner is destroyed on the main thread, where the posted work also runs, so
-  the check cannot race. `call` and `callAfter` may be used from any thread
-  while the owner lives; a sink on a thread that can outlive it (a camera or
-  decoder callback) takes `async.wrap(func)`, a callable that holds only the
-  scope's token and posts `func` with copies of its arguments. On the
-  one-thread web build the same calls post to the browser loop
+  owner may be destroyed on any thread: the scope's shared state holds a
+  recursive mutex that a posted callback holds while it checks and runs, and
+  the destructor takes it to mark the scope dead. A destructor on another
+  thread therefore blocks until a running callback returns (so it must not
+  hold anything that callback waits for), while one called from inside the
+  callback, on the main thread, goes straight through. `call` and `callAfter`
+  may be used from any thread while the owner lives;
+  `async.callOnMessageThread(func)` runs `func` at once, under the same lock,
+  when already on the main thread, and is `call` elsewhere. A sink on a thread
+  that can outlive it (a camera or decoder callback) takes `async.wrap(func)`,
+  a callable that holds only a weak reference to the scope's state and posts
+  `func` with copies of its arguments. On the one-thread web build the same
+  calls post to the browser loop
+- `callOnMessageThread(func)`: runs `func` before returning on the main thread,
+  otherwise `callAsync(func)`. `callOnMessageThread(weak_ptr<T>, func)` calls
+  `func(T&)` the same way, only if the target still lives when it runs, and
+  holds a strong reference for the call: for an object shared with other
+  threads, where `AsyncScope` would need the owner's destructor to wait
 - `runFor` (behind `runEventLoopFor`/`runEventLoopUntil`) makes one
   non-blocking pass over what is already queued before it looks at its
   deadline, so a 0 ms pump still runs earlier `callAsync` work; on Windows the
