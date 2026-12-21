@@ -31,6 +31,7 @@ LinuxWindowState::LinuxWindowState(LinuxWindowSurface& surfaceToUse,
                                    WindowEvents& eventsToUse)
     : surface(surfaceToUse)
     , title(options.title)
+    , appId(options.appId.empty() ? linuxDefaultAppId : options.appId)
     , quitCallback(options.effectiveOnQuit())
     , onResize(options.onResize)
     , sizeConstraint(options.effectiveSizeConstraint())

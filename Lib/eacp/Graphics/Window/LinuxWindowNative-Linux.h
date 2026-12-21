@@ -53,6 +53,7 @@ struct LinuxWindowState
     Callback unmap = [] {};
 
     std::string title;
+    std::string appId;
     Callback quitCallback;
     ResizeCallback onResize;
     SizeConstraint sizeConstraint;
