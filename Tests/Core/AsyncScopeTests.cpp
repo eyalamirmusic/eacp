@@ -2,6 +2,10 @@
 
 #include <eacp/Core/Threads/AsyncScope.h>
 
+#include <chrono>
+#include <memory>
+#include <thread>
+
 using namespace nano;
 using eacp::Threads::AsyncScope;
 
@@ -124,4 +128,194 @@ auto tAsyncScopeWrapFromWorkerSkippedAfterDestroy =
 
     check(eacp::Threads::flushMessageThread());
     check(!ran);
+};
+
+auto tCallOnMessageThreadInlineOnMain =
+    test("callOnMessageThread/runsInlineOnMainThread") = []
+{
+    auto ran = false;
+
+    eacp::Threads::callOnMessageThread([&ran] { ran = true; });
+
+    check(ran);
+};
+
+auto tCallOnMessageThreadPostsFromWorker =
+    test("callOnMessageThread/postsFromWorkerThread") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto ran = false;
+    auto ranOnMain = false;
+
+    auto worker = eacp::Threads::Thread(
+        [&]
+        {
+            eacp::Threads::callOnMessageThread(
+                [&]
+                {
+                    ran = true;
+                    ranOnMain = eacp::Threads::isMainThread();
+                });
+        });
+    worker.join();
+
+    check(!ran);
+    check(eacp::Threads::flushMessageThread());
+    check(ranOnMain);
+};
+
+auto tCallOnMessageThreadWeakInline =
+    test("callOnMessageThread/weakTargetRunsInlineWhileAlive") = []
+{
+    auto target = std::make_shared<int>(7);
+    auto seen = 0;
+
+    eacp::Threads::callOnMessageThread(std::weak_ptr {target},
+                                       [&seen](int& value) { seen = value; });
+
+    check(seen == 7);
+};
+
+auto tCallOnMessageThreadWeakSkipped =
+    test("callOnMessageThread/weakTargetSkippedOnceGone") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto target = std::make_shared<int>(7);
+    auto ran = false;
+
+    auto worker = eacp::Threads::Thread(
+        [&]
+        {
+            eacp::Threads::callOnMessageThread(std::weak_ptr {target},
+                                               [&ran](int&) { ran = true; });
+        });
+    worker.join();
+
+    target.reset();
+
+    check(eacp::Threads::flushMessageThread());
+    check(!ran);
+};
+
+auto tAsyncScopeCallOnMessageThreadInline =
+    test("AsyncScope/callOnMessageThread/runsInlineOnMainThread") = []
+{
+    auto scope = AsyncScope();
+    auto ran = false;
+
+    scope.callOnMessageThread([&ran] { ran = true; });
+
+    check(ran);
+};
+
+auto tAsyncScopeCallOnMessageThreadSkipped =
+    test("AsyncScope/callOnMessageThread/fromWorkerSkippedOnceDestroyed") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto ran = false;
+
+    {
+        auto scope = AsyncScope();
+
+        auto worker = eacp::Threads::Thread(
+            [&] { scope.callOnMessageThread([&ran] { ran = true; }); });
+        worker.join();
+    }
+
+    check(eacp::Threads::flushMessageThread());
+    check(!ran);
+};
+
+auto tAsyncScopeDestroyedInsideOwnCallback =
+    test("AsyncScope/call/ownerDestroyedInsideItsCallback") = []
+{
+    auto scope = std::make_unique<AsyncScope>();
+    auto ran = false;
+
+    scope->call(
+        [&]
+        {
+            scope.reset();
+            ran = true;
+        });
+
+    check(eacp::Threads::flushMessageThread());
+    check(ran);
+    check(scope == nullptr);
+};
+
+auto tAsyncScopeDestroyedInsideInlineCall =
+    test("AsyncScope/callOnMessageThread/ownerDestroyedInsideInlineCall") = []
+{
+    auto scope = std::make_unique<AsyncScope>();
+    auto ran = false;
+
+    scope->callOnMessageThread(
+        [&]
+        {
+            scope.reset();
+            ran = true;
+        });
+
+    check(ran);
+    check(scope == nullptr);
+};
+
+auto tAsyncScopeDestroyedOnWorker =
+    test("AsyncScope/call/skippedOnceDestroyedOnWorker") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto scope = std::make_unique<AsyncScope>();
+    auto ran = false;
+
+    scope->call([&ran] { ran = true; });
+
+    auto worker = eacp::Threads::Thread([&scope] { scope.reset(); });
+    worker.join();
+
+    check(eacp::Threads::flushMessageThread());
+    check(!ran);
+};
+
+auto tAsyncScopeWorkerDestroyWaitsForCallback =
+    test("AsyncScope/call/destroyOnWorkerWaitsForRunningCallback") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto scope = std::make_unique<AsyncScope>();
+    auto started = std::atomic<bool> {false};
+    auto finished = std::atomic<bool> {false};
+    auto finishedBeforeDestroyReturned = false;
+
+    scope->call(
+        [&]
+        {
+            started = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds {50});
+            finished = true;
+        });
+
+    auto worker = eacp::Threads::Thread(
+        [&]
+        {
+            while (!started)
+                std::this_thread::yield();
+
+            scope.reset();
+            finishedBeforeDestroyReturned = finished;
+        });
+
+    check(eacp::Threads::flushMessageThread());
+    worker.join();
+
+    check(finishedBeforeDestroyReturned);
 };
