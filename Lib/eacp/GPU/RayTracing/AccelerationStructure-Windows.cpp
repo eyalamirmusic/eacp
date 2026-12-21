@@ -478,34 +478,14 @@ struct TopLevelAccelerationStructure::Native
     StructureStorage storage;
 };
 
-// Only geometry isValidGeometry accepts is asked about: the prebuild info of a
-// run whose buffers are too short would describe nothing that can be built.
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::span<const RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : structureUsage(usage)
-    , impl(device,
-           isValidGeometry(geometry) ? geometry
-                                     : std::span<const RayTracingTriangles> {},
-           usage)
+Pimpl<BottomLevelAccelerationStructure::Native>
+    BottomLevelAccelerationStructure::makeNative(
+        Device& device,
+        std::span<const RayTracingTriangles> geometry,
+        AccelerationStructureUsage usage)
 {
-    for (const auto& run: geometry)
-        runs.add(run);
-
-    adoptComputeFallback(device);
+    return Pimpl<Native> {device, geometry, usage};
 }
-
-BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(
-    Device& device,
-    std::initializer_list<RayTracingTriangles> geometry,
-    AccelerationStructureUsage usage)
-    : BottomLevelAccelerationStructure(
-          device, std::span {geometry.begin(), geometry.size()}, usage)
-{
-}
-
-BottomLevelAccelerationStructure::~BottomLevelAccelerationStructure() = default;
 
 bool BottomLevelAccelerationStructure::isNativeValid() const
 {
@@ -522,16 +502,13 @@ std::uint64_t BottomLevelAccelerationStructure::gpuAddress() const
     return impl->storage.address();
 }
 
-TopLevelAccelerationStructure::TopLevelAccelerationStructure(
-    Device& device, int capacity, AccelerationStructureUsage usage)
-    : instanceCapacity(capacity)
-    , structureUsage(usage)
-    , impl(device, capacity, usage)
+Pimpl<TopLevelAccelerationStructure::Native>
+    TopLevelAccelerationStructure::makeNative(Device& device,
+                                              int capacity,
+                                              AccelerationStructureUsage usage)
 {
-    adoptComputeFallback(device);
+    return Pimpl<Native> {device, capacity, usage};
 }
-
-TopLevelAccelerationStructure::~TopLevelAccelerationStructure() = default;
 
 bool TopLevelAccelerationStructure::isNativeValid() const
 {
@@ -548,47 +525,35 @@ std::uint64_t TopLevelAccelerationStructure::gpuAddress() const
     return impl->storage.address();
 }
 
-void recordBuild(void* recording,
-                 BottomLevelAccelerationStructure& structure,
-                 bool refit)
+bool BottomLevelAccelerationStructure::recordNativeBuild(void* recording, bool refit)
 {
-    auto* commands = static_cast<CommandContext*>(recording);
-    auto* result = static_cast<ID3D12Resource*>(structure.nativeStructure());
-
-    if (commands == nullptr || result == nullptr)
-        return;
-
-    auto list = rayTracingList(*commands);
+    auto& commands = *static_cast<CommandContext*>(recording);
+    auto list = rayTracingList(commands);
 
     if (list == nullptr)
-        return;
+        return false;
 
-    transitionInputs(*commands, structure.geometry());
+    transitionInputs(commands, geometry());
 
-    const auto descs = geometryDescsFor(structure.geometry());
-    if (recordStructureBuild(*commands,
-                             *list,
-                             result->GetGPUVirtualAddress(),
-                             bottomLevelInputs(descs, structure.usage(), refit),
-                             refit))
-        structure.markBuilt();
+    const auto descs = geometryDescsFor(geometry());
+    return recordStructureBuild(commands,
+                                *list,
+                                impl->storage.address(),
+                                bottomLevelInputs(descs, usage(), refit),
+                                refit);
 }
 
-void recordBuild(void* recording,
-                 TopLevelAccelerationStructure& structure,
-                 std::span<const AccelerationStructureInstance> instances,
-                 bool refit)
+bool TopLevelAccelerationStructure::recordNativeBuild(
+    void* recording,
+    std::span<const AccelerationStructureInstance> instances,
+    bool refit)
 {
     auto* commands = static_cast<CommandContext*>(recording);
-    auto* result = static_cast<ID3D12Resource*>(structure.nativeStructure());
-
-    if (commands == nullptr || result == nullptr)
-        return;
-
+    auto& result = *impl->storage.result.get();
     auto list = rayTracingList(*commands);
 
     if (list == nullptr)
-        return;
+        return false;
 
     const auto count = (int) instances.size();
     const auto described = describedInstanceCount(count);
@@ -599,7 +564,7 @@ void recordBuild(void* recording,
     {
         LOG("D3D12: no upload memory for a top-level acceleration "
             "structure's instances; build ignored");
-        return;
+        return false;
     }
 
     for (auto index = 0; index < count; ++index)
@@ -611,21 +576,20 @@ void recordBuild(void* recording,
 
     if (count == 0)
     {
-        const auto standIn = recordStandIn(*commands, *list, structure, *result);
+        const auto standIn = recordStandIn(*commands, *list, *this, result);
 
         if (!standIn)
-            return;
+            return false;
 
         const auto desc = standInInstance(*standIn);
         std::memcpy(descs.mapped, &desc, sizeof(desc));
     }
 
-    if (recordStructureBuild(
-            *commands,
-            *list,
-            result->GetGPUVirtualAddress(),
-            topLevelInputs(described, descs.address, structure.usage(), refit),
-            refit))
-        structure.noteBuild(instances, refit);
+    return recordStructureBuild(
+        *commands,
+        *list,
+        result.GetGPUVirtualAddress(),
+        topLevelInputs(described, descs.address, usage(), refit),
+        refit);
 }
 } // namespace eacp::GPU
