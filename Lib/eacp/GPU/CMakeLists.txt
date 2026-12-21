@@ -121,6 +121,7 @@ target_sources(eacp-gpu PRIVATE
         Timing/PassShares.cpp
         Texture/MipChain.cpp
         Texture/Sampler.cpp
+        Texture/TextureCommon.cpp
         Texture/TextureShape.cpp
         Upscaling/ComputeTemporalUpscaler.cpp
         Upscaling/TemporalJitter.cpp

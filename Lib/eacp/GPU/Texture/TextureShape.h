@@ -95,4 +95,23 @@ std::optional<SubresourceUpload> planRegionRead(const TextureShape& shape,
                                                 TextureFormat format,
                                                 const TextureRegion& region,
                                                 void* dst);
+
+struct TexelRect
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+};
+
+TexelRect roundToTexels(const Graphics::Rect& rect);
+
+// Nullopt for an empty rect, a compressed format or any kind but TwoD.
+std::optional<TextureRegion> levelZeroRegion(TextureType kind,
+                                             TextureFormat format,
+                                             const TexelRect& rect,
+                                             int bytesPerRow);
+
+// Whether a level, slice and slice count name the texture's own whole view.
+bool isLevelZeroOfSliceZero(int level, int slice, int count);
 } // namespace eacp::GPU

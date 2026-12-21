@@ -11,7 +11,6 @@
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
 
-#include <cmath>
 #include <cstring>
 
 namespace eacp::GPU
@@ -607,38 +606,6 @@ struct Texture::Native
                                               (NSUInteger) upload.z)];
     }
 
-    bool takesLevelZeroRegions() const
-    {
-        return shape.kind == TextureType::TwoD && !isCompressedFormat(format);
-    }
-
-    static TextureRegion levelZeroRegion(int x,
-                                         int y,
-                                         int regionWidth,
-                                         int regionHeight,
-                                         int bytesPerRow)
-    {
-        auto region = TextureRegion {};
-        region.origin = {x, y, 0};
-        region.size = {regionWidth, regionHeight, 1};
-        region.bytesPerRow = bytesPerRow;
-        return region;
-    }
-
-    void updateRegion(int x,
-                      int y,
-                      int regionWidth,
-                      int regionHeight,
-                      const void* pixels,
-                      int bytesPerRow)
-    {
-        if (regionWidth <= 0 || regionHeight <= 0 || !takesLevelZeroRegions())
-            return;
-
-        update(levelZeroRegion(x, y, regionWidth, regionHeight, bytesPerRow),
-               pixels);
-    }
-
     void update(const TextureRegion& region, const void* pixels)
     {
         if (texture.get() == nil)
@@ -646,19 +613,6 @@ struct Texture::Native
 
         if (auto upload = planRegionUpload(shape, format, region, pixels))
             this->upload(Vector<SubresourceUpload> {*upload});
-    }
-
-    void readRegion(int x,
-                    int y,
-                    int regionWidth,
-                    int regionHeight,
-                    void* dst,
-                    int bytesPerRow) const
-    {
-        if (regionWidth <= 0 || regionHeight <= 0 || !takesLevelZeroRegions())
-            return;
-
-        read(levelZeroRegion(x, y, regionWidth, regionHeight, bytesPerRow), dst);
     }
 
     void read(const TextureRegion& region, void* dst) const
@@ -953,45 +907,9 @@ void Texture::update(const void* pixels, int bytesPerRow)
     impl->update(pixels, bytesPerRow);
 }
 
-void Texture::update(const Graphics::Rect& region,
-                     const void* pixels,
-                     int bytesPerRow)
-{
-    if (bytesPerRow < 0)
-        return;
-
-    impl->updateRegion((int) std::lround(region.x),
-                       (int) std::lround(region.y),
-                       (int) std::lround(region.w),
-                       (int) std::lround(region.h),
-                       pixels,
-                       bytesPerRow);
-}
-
 void Texture::updateSubresource(const TextureRegion& region, const void* pixels)
 {
     impl->update(region, pixels);
-}
-
-void Texture::read(void* dst, int bytesPerRow) const
-{
-    if (bytesPerRow < 0)
-        return;
-
-    impl->readRegion(0, 0, impl->width, impl->height, dst, bytesPerRow);
-}
-
-void Texture::read(const Graphics::Rect& region, void* dst, int bytesPerRow) const
-{
-    if (bytesPerRow < 0)
-        return;
-
-    impl->readRegion((int) std::lround(region.x),
-                     (int) std::lround(region.y),
-                     (int) std::lround(region.w),
-                     (int) std::lround(region.h),
-                     dst,
-                     bytesPerRow);
 }
 
 void Texture::readSubresource(const TextureRegion& region, void* dst) const
@@ -1065,11 +983,6 @@ bool Texture::isValid() const
 bool Texture::isRenderTarget() const
 {
     return impl->renderTarget && impl->texture.get() != nil;
-}
-
-bool Texture::isCube() const
-{
-    return impl->shape.kind == TextureType::Cube && impl->texture.get() != nil;
 }
 
 int Texture::mipLevels() const

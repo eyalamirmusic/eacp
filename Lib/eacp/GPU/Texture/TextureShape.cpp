@@ -3,6 +3,7 @@
 #include <eacp/Core/Utils/Logging.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace eacp::GPU
 {
@@ -412,5 +413,34 @@ std::optional<SubresourceUpload> planRegionRead(const TextureShape& shape,
         read->pixels = dst;
 
     return read;
+}
+
+TexelRect roundToTexels(const Graphics::Rect& rect)
+{
+    return {static_cast<int>(std::lround(rect.x)),
+            static_cast<int>(std::lround(rect.y)),
+            static_cast<int>(std::lround(rect.w)),
+            static_cast<int>(std::lround(rect.h))};
+}
+
+std::optional<TextureRegion> levelZeroRegion(TextureType kind,
+                                             TextureFormat format,
+                                             const TexelRect& rect,
+                                             int bytesPerRow)
+{
+    if (rect.width <= 0 || rect.height <= 0 || kind != TextureType::TwoD
+        || isCompressedFormat(format))
+        return {};
+
+    auto region = TextureRegion {};
+    region.origin = {rect.x, rect.y, 0};
+    region.size = {rect.width, rect.height, 1};
+    region.bytesPerRow = bytesPerRow;
+    return region;
+}
+
+bool isLevelZeroOfSliceZero(int level, int slice, int count)
+{
+    return level == 0 && slice == 0 && count == 1;
 }
 } // namespace eacp::GPU
