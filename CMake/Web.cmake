@@ -27,6 +27,16 @@ set(EACP_WEB_PTHREAD_POOL_SIZE 4 CACHE STRING
 # the .wasm beside the .js, which a page can fetch only over http.
 option(EACP_WEB_SINGLE_FILE "Embed each web app's wasm in its .js, for file://" ON)
 
+# Debug web executables keep their DWARF, which a browser's debugger maps back
+# to C++ source. OFF links them with function names alone, so a stack trace
+# still names its frames, at an eighth of the size and load time: what the
+# CI's web lane uses, whose headless tests each load the Gallery.
+option(EACP_WEB_DWARF "Keep DWARF in Debug web executables" ON)
+
+if (NOT EACP_WEB_DWARF)
+    add_link_options("$<$<CONFIG:Debug,RelWithDebInfo>:-g0;--profiling-funcs>")
+endif ()
+
 # Node runs the apps (CMAKE_CROSSCOMPILING_EMULATOR), which emcmake names and
 # the toolchain file alone takes from PATH. The test suites link JSPI for their
 # nested pumps (eacp-core-nested-pump), which needs node 25 or later:
@@ -127,6 +137,8 @@ set(EACP_WEB_DISCOVER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/DiscoverTests.cmake"
 # whole-suite entry NanoTest added is the caller's to ignore
 # (CTEST_CUSTOM_TESTS_IGNORE): this runs ahead of it, so it cannot change it.
 # A group named in EACP_WEB_TEST_CASE_GROUPS gets one entry per case instead.
+# The groups the target's EACP_WEB_NIGHTLY_GROUPS property names (`*` for
+# all) are labelled `nightly`, as NIGHTLY_MATCHING labels them natively.
 #
 # A target whose EACP_WEB_TEST_FIXTURE property names a ctest fixture has it
 # required by every group matching the regular expression in its
@@ -135,6 +147,7 @@ set(EACP_WEB_DISCOVER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/DiscoverTests.cmake"
 function(eacp_web_discover_tests target)
     cmake_parse_arguments(DISCOVER "HEADLESS" "" "" ${ARGN})
     set(run_prefix "")
+    set(browser_fixture "")
 
     # HEADLESS runs each group as a page in headless Chrome with WebGPU (the
     # cases are still listed through node), for a suite that needs the GPU.
@@ -144,9 +157,10 @@ function(eacp_web_discover_tests target)
             return()
         endif ()
 
+        eacp_web_shared_chrome(browser_fixture browser_state TRUE)
         set(run_prefix ${EACP_WEB_TEST_NODE} "${EACP_WEB_LAUNCHER}" headless
                 "$<TARGET_FILE:${target}>" --webgpu --chrome "${EACP_WEB_CHROME}"
-                --timeout 300 --)
+                --shared-chrome "${browser_state}" --timeout 300 --)
     endif ()
 
     get_target_property(fixture ${target} EACP_WEB_TEST_FIXTURE)
@@ -160,14 +174,18 @@ function(eacp_web_discover_tests target)
     get_target_property(directory ${target} SOURCE_DIR)
     get_target_property(binary_directory ${target} BINARY_DIR)
     set(script "${binary_directory}/${target}_web_tests.cmake")
+    set(listing "${binary_directory}/${target}_web_tests.txt")
 
     file(GENERATE OUTPUT "${script}" CONTENT
             "set(target [==[${target}]==])
 set(node ${EACP_WEB_TEST_NODE})
 set(executable [==[$<TARGET_FILE:${target}>]==])
+set(listing [==[${listing}]==])
 set(fixture [==[${fixture}]==])
 set(fixture_groups [==[${fixture_groups}]==])
+set(browser_fixture [==[${browser_fixture}]==])
 set(case_groups [==[${EACP_WEB_TEST_CASE_GROUPS}]==])
+set(nightly_groups [==[$<TARGET_PROPERTY:${target},EACP_WEB_NIGHTLY_GROUPS>]==])
 set(run_prefix [==[${run_prefix}]==])
 set(cmake_command [==[${CMAKE_COMMAND}]==])
 set(discover_script [==[${EACP_WEB_DISCOVER_SCRIPT}]==])
@@ -176,10 +194,65 @@ include(\"\${discover_script}\")
 
     set_property(DIRECTORY "${directory}" APPEND PROPERTY
             TEST_INCLUDE_FILES "${script}")
+
+    # The cases are listed once per link rather than on every ctest run.
+    add_custom_command(OUTPUT "${listing}"
+            COMMAND "${CMAKE_COMMAND}" -DEACP_WEB_WRITE_TEST_LIST=ON -P "${script}"
+            DEPENDS ${target} "${EACP_WEB_DISCOVER_SCRIPT}"
+            COMMENT "Listing the cases of ${target}"
+            VERBATIM)
+    add_custom_target(${target}-test-list ALL DEPENDS "${listing}")
 endfunction()
 
 set(EACP_WEB_LAUNCHER "${CMAKE_CURRENT_LIST_DIR}/Web/Launch.mjs"
         CACHE INTERNAL "eacp web app launcher")
+
+# eacp_web_shared_chrome(<fixture_var> <state_var> <webgpu>)
+#
+# The ctest fixture that keeps one headless Chrome up for a whole run, with
+# WebGPU or with the GPU off, and the state file through which a headless
+# entry opens its page there (Launch.mjs start-chrome, --shared-chrome) rather
+# than start a Chrome of its own, which costs seconds. Each page gets a
+# browser context of its own, so no entry sees another's storage. The
+# fixture's start and stop entries are added on first use.
+function(eacp_web_shared_chrome fixture_var state_var webgpu)
+    set(fixture EacpWebChrome)
+    set(gpu_option "")
+
+    if (webgpu)
+        set(fixture EacpWebChromeWebGPU)
+        set(gpu_option --webgpu)
+    endif ()
+
+    set(state "${CMAKE_BINARY_DIR}/${fixture}.json")
+    get_property(added GLOBAL PROPERTY EACP_WEB_SHARED_${fixture})
+
+    if (NOT added)
+        set_property(GLOBAL PROPERTY EACP_WEB_SHARED_${fixture} TRUE)
+        set(launch ${CMAKE_CROSSCOMPILING_EMULATOR} "${EACP_WEB_LAUNCHER}")
+        add_test(NAME ${fixture}Start
+                COMMAND ${launch} start-chrome "${state}" --chrome "${EACP_WEB_CHROME}"
+                ${gpu_option})
+        add_test(NAME ${fixture}Stop COMMAND ${launch} stop-chrome "${state}")
+        set_tests_properties(${fixture}Start PROPERTIES
+                FIXTURES_SETUP ${fixture} TIMEOUT 60)
+        set_tests_properties(${fixture}Stop PROPERTIES
+                FIXTURES_CLEANUP ${fixture} TIMEOUT 60)
+    endif ()
+
+    set(${fixture_var} ${fixture} PARENT_SCOPE)
+    set(${state_var} "${state}" PARENT_SCOPE)
+endfunction()
+
+# eacp_web_require_shared_chrome(<test> <target>)
+#
+# Has the headless entry <test>, made with eacp_web_launch_command for
+# <target>, run inside the fixture of the shared Chrome its command names.
+function(eacp_web_require_shared_chrome test target)
+    eacp_web_links_target(webgpu ${target} eacp-gpu)
+    eacp_web_shared_chrome(fixture state "${webgpu}")
+    set_property(TEST ${test} APPEND PROPERTY FIXTURES_REQUIRED ${fixture})
+endfunction()
 
 # eacp_web_launch_command(<out_var> <target> <node|browser|headless>)
 #
@@ -230,6 +303,11 @@ function(eacp_web_launch_command out_var target mode)
 
     if (mode STREQUAL "headless" AND webgpu)
         list(APPEND command --webgpu)
+    endif ()
+
+    if (mode STREQUAL "headless" AND EACP_WEB_CHROME)
+        eacp_web_shared_chrome(fixture state "${webgpu}")
+        list(APPEND command --shared-chrome "${state}")
     endif ()
 
     get_target_property(threads ${target} EACP_WEB_THREADS)
@@ -379,6 +457,10 @@ function(eacp_web_add_app_tests target)
         set_tests_properties(${name} PROPERTIES
                 FAIL_REGULAR_EXPRESSION "${failures}"
                 TIMEOUT 60)
+
+        if (mode STREQUAL "headless")
+            eacp_web_require_shared_chrome(${name} ${target})
+        endif ()
     endforeach ()
 endfunction()
 

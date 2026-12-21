@@ -2,6 +2,8 @@
 //
 //   node Launch.mjs <node|browser|headless> <app.js> [options] [-- <app arguments>...]
 //   node Launch.mjs open <file>
+//   node Launch.mjs start-chrome <state.json> --chrome <path> [--webgpu]
+//   node Launch.mjs stop-chrome <state.json>
 //
 //   node       runs <app.js> under this node
 //   browser    serves its directory as plain static files on a loopback port
@@ -9,6 +11,11 @@
 //   headless   the same in headless Chrome, for CI and checks, in a bare page
 //   open       opens <file> (an app's page, the gallery's index.html) in the
 //              default browser as a file:// URL and exits: no server
+//   start-chrome   starts one headless Chrome in the background for many
+//                  headless runs to share, writing where it listens to
+//                  <state>-<ctest pid>.json and its log to <state>-<ctest pid>.log;
+//                  stop-chrome stops it and leaves the log as <state>.log (a
+//                  ctest fixture's two ends, so each ctest run has its own)
 //
 // In the browser and headless modes the page relays the app's output and exit
 // code back, so this prints the same lines node would and exits with the
@@ -26,10 +33,20 @@
 //                              pass once it has run that long from its wasm
 //                              being compiled, if with --webgpu
 //                              it presented a frame and a canvas showed more
-//                              than one colour; its exit, if it exits, decides
+//                              than one colour (waiting up to 20 s more for
+//                              that); its exit, if it exits, decides
 //   --isolated                 serve every response cross-origin isolated
 //                              (COOP same-origin, COEP require-corp), which a
 //                              THREADS app needs for SharedArrayBuffer
+//   --shared-chrome <state.json>   headless, open the page in a fresh browser
+//                              context of the Chrome start-chrome left there
+//                              for the ctest running this one, rather than
+//                              start one; a Chrome of its own when there is
+//                              none, it cannot be reached, or it goes away
+//                              before the app exits (then the app runs again)
+//
+// EACP_WEB_CHROME_VERBOSE=1 in the environment has headless Chrome log its
+// GPU, Dawn and WebGPU code verbosely, for the log a failed run prints.
 
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -44,15 +61,16 @@ const headlessTimeoutSeconds = 120;
 
 // A page outlives its program, so whatever calls into the exited runtime soon
 // after is still relayed, and an abort then still fails the run.
-const afterExitMs = 1000;
+const afterExitMs = 100;
 let appExitCode = null;
 let requireFrames = false;
+let runForSeconds = 0;
 const cleanups = [];
 let finishing = false;
 
 // Headless Chrome's own log, printed when a run fails: the last lines naming
 // the GPU stack wherever they fell, then the tail.
-const chromeLog = {tail: [], matches: [], partial: ''};
+const chromeLog = {tail: [], matches: [], partial: '', collect: () => {}};
 const chromeLogTailLines = 400;
 const chromeLogMatchLines = 200;
 const chromeLogPattern = /gpu|dawn|vulkan|swiftshader|lost|crash|fatal|error/i;
@@ -81,6 +99,7 @@ function keepChromeLog(chunk)
 
 function printChromeLog()
 {
+    chromeLog.collect();
     keepChromeLog('\n');
 
     if (chromeLog.tail.length === 0)
@@ -128,7 +147,7 @@ function parseCommandLine(argv)
     const [mode, app, ...rest] = own;
     const options = {mode, app, appArguments, companion: '', chrome: '',
                      webgpu: false, isolated: false, timeout: headlessTimeoutSeconds,
-                     runFor: 0};
+                     runFor: 0, sharedChrome: ''};
 
     for (let i = 0; i < rest.length; i += 2)
     {
@@ -152,6 +171,8 @@ function parseCommandLine(argv)
             options.timeout = Number(value);
         else if (rest[i] === '--run-for')
             options.runFor = Number(value);
+        else if (rest[i] === '--shared-chrome')
+            options.sharedChrome = path.resolve(value);
         else
             throw new Error(`unknown option ${rest[i]}`);
     }
@@ -159,14 +180,17 @@ function parseCommandLine(argv)
     if (options.runFor > 0 && mode !== 'headless')
         throw new Error('--run-for is for headless runs');
 
-    if (!['node', 'browser', 'headless', 'open'].includes(mode) || !app)
+    const modes = ['node', 'browser', 'headless', 'open', 'start-chrome', 'stop-chrome'];
+
+    if (!modes.includes(mode) || !app)
         throw new Error('usage: Launch.mjs <node|browser|headless> <app.js> '
                         + '[--companion <script>] [--chrome <path>] [--isolated] '
-                        + '[-- <app arguments>...], or Launch.mjs open <file>');
+                        + '[-- <app arguments>...], or Launch.mjs open <file>, or '
+                        + 'Launch.mjs <start-chrome|stop-chrome> <state.json>');
 
     options.app = path.resolve(app);
 
-    if (!fs.existsSync(options.app))
+    if (!mode.endsWith('-chrome') && !fs.existsSync(options.app))
         throw new Error(`no app at ${options.app}`);
 
     return options;
@@ -445,14 +469,22 @@ function relayEvent(event)
 }
 
 // The end of a --run-for run the app did not exit within: with WebGPU it must
-// have presented a frame and drawn more than a clear colour.
+// have presented a frame and drawn more than a clear colour, which a slow
+// first frame gets up to frameGraceSeconds past the run's length to do.
+const frameGraceSeconds = 20;
+
 function judgeRun(event)
 {
-    if (appExitCode !== null)
+    if (appExitCode !== null || finishing)
         return;
 
-    console.log(`launch: ran ${event.seconds} s, ${event.frames} frames presented `
-                + `on ${event.canvases} WebGPU canvases, one read back with `
+    const drawn = !requireFrames || (event.frames > 0 && event.colours >= 2);
+
+    if (!drawn && event.seconds < runForSeconds + frameGraceSeconds)
+        return;
+
+    console.log(`launch: ran ${event.seconds.toFixed(1)} s, ${event.frames} frames `
+                + `presented on ${event.canvases} WebGPU canvases, one read back with `
                 + `${event.colours} colours`);
 
     if (requireFrames && event.frames === 0)
@@ -538,17 +570,31 @@ function headlessGpuFlags(webgpu)
                          '--use-webgpu-adapter=swiftshader',
                          '--use-angle=swiftshader']
                       : [];
-    const verbose = ['--vmodule=*/gpu/*=1,*/dawn/*=1,*/webgpu/*=1'];
+    const verbose = process.env.EACP_WEB_CHROME_VERBOSE
+                        ? ['--vmodule=*/gpu/*=1,*/dawn/*=1,*/webgpu/*=1']
+                        : [];
     return ['--enable-unsafe-webgpu', ...linux, ...verbose];
+}
+
+// A shared Chrome runs many pages at once, each in a window of its own, and
+// none of them may be slowed for not being the one in front.
+function chromeArguments(webgpu, profile)
+{
+    return ['--headless=new', '--no-first-run', '--no-default-browser-check',
+            '--enable-logging=stderr', '--disable-background-timer-throttling',
+            '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+            ...headlessGpuFlags(webgpu), `--user-data-dir=${profile}`];
+}
+
+function newChromeProfile()
+{
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'eacp-launch-chrome-'));
 }
 
 function startHeadlessChrome(executable, url, webgpu)
 {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'eacp-launch-chrome-'));
-    const chrome = spawn(executable,
-                         ['--headless=new', '--no-first-run', '--no-default-browser-check',
-                          '--enable-logging=stderr', ...headlessGpuFlags(webgpu),
-                          `--user-data-dir=${profile}`, url],
+    const profile = newChromeProfile();
+    const chrome = spawn(executable, [...chromeArguments(webgpu, profile), url],
                          {stdio: ['ignore', 'pipe', 'pipe'],
                           detached: process.platform !== 'win32'});
     chrome.stdout.setEncoding('utf8');
@@ -576,6 +622,341 @@ function startHeadlessChrome(executable, url, webgpu)
     });
 }
 
+function sleep(ms)
+{
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function withTimeout(promise, ms)
+{
+    return Promise.race([promise, sleep(ms).then(() =>
+    {
+        throw new Error(`no answer within ${ms} ms`);
+    })]);
+}
+
+// A DevTools protocol connection to a browser endpoint (ws://.../devtools/browser/...).
+async function connectToChrome(endpoint)
+{
+    if (!globalThis.WebSocket)
+        throw new Error('this node has no WebSocket');
+
+    const socket = new WebSocket(endpoint);
+    const pending = new Map();
+    const listeners = new Map();
+    let nextId = 0;
+
+    await withTimeout(new Promise((resolve, reject) =>
+    {
+        socket.addEventListener('open', resolve, {once: true});
+        socket.addEventListener('error', () => reject(new Error(`cannot reach ${endpoint}`)),
+                                {once: true});
+    }), 5000);
+
+    socket.addEventListener('message', message =>
+    {
+        const data = JSON.parse(message.data);
+        const call = pending.get(data.id);
+
+        if (call)
+        {
+            pending.delete(data.id);
+
+            if (data.error)
+                call.reject(new Error(`${call.method}: ${data.error.message}`));
+            else
+                call.resolve(data.result);
+        }
+        else if (data.method)
+        {
+            listeners.get(data.method)?.(data.params);
+        }
+    });
+
+    socket.addEventListener('close', () =>
+    {
+        for (const call of pending.values())
+            call.reject(new Error(`${call.method}: the connection closed`));
+
+        pending.clear();
+        listeners.get('closed')?.();
+    });
+
+    return {
+        send: (method, params = {}) => new Promise((resolve, reject) =>
+        {
+            const id = ++nextId;
+            pending.set(id, {method, resolve, reject});
+            socket.send(JSON.stringify({id, method, params}));
+        }),
+        on: (method, listener) => listeners.set(method, listener),
+        close: () => socket.close(),
+    };
+}
+
+function readSharedChromeState(statePath)
+{
+    try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); }
+    catch { return null; }
+}
+
+// One ctest run's shared Chrome, named after that ctest (the parent of the
+// fixture's start and stop entries and of every entry between them), so two
+// runs in one build directory never open pages in, or stop, each other's.
+function sharedChromeFiles(statePath, ctestPid = process.ppid)
+{
+    const base = `${statePath.replace(/\.json$/, '')}-${ctestPid}`;
+    return {state: `${base}.json`, log: `${base}.log`};
+}
+
+// The shared Chromes of ctest runs that are gone without stopping them (a
+// killed run), with their state, log and profile.
+function stopOrphanedSharedChromes(statePath)
+{
+    const directory = path.dirname(statePath);
+    const prefix = `${path.basename(statePath).replace(/\.json$/, '')}-`;
+
+    for (const name of fs.readdirSync(directory))
+    {
+        const match = name.startsWith(prefix)
+                      && /^(\d+)\.json$/.exec(name.slice(prefix.length));
+
+        if (!match || isRunning(Number(match[1])))
+            continue;
+
+        const files = sharedChromeFiles(statePath, match[1]);
+        const state = readSharedChromeState(files.state);
+
+        if (state && isRunning(state.pid))
+            killProcessTree(state.pid);
+
+        if (state?.profile)
+            fs.rmSync(state.profile, {recursive: true, force: true, maxRetries: 5});
+
+        fs.rmSync(files.state, {force: true});
+        fs.rmSync(files.log, {force: true});
+    }
+}
+
+function fileSize(file)
+{
+    return fs.statSync(file, {throwIfNoEntry: false})?.size ?? 0;
+}
+
+// The shared Chrome's log is every page's, so a failed run prints only what
+// it gained while this one ran.
+function collectSharedChromeLog(log, from)
+{
+    chromeLog.collect = () =>
+    {
+        try
+        {
+            const length = fileSize(log) - from;
+
+            if (length <= 0)
+                return;
+
+            const buffer = Buffer.alloc(length);
+            const descriptor = fs.openSync(log, 'r');
+            fs.readSync(descriptor, buffer, 0, length, from);
+            fs.closeSync(descriptor);
+            keepChromeLog(buffer.toString('utf8'));
+        }
+        catch {}
+    };
+}
+
+// Opens the page in a browser context of its own in the shared Chrome: its
+// own storage and cache, gone when this run ends or its connection drops.
+// Resolves to false, with nothing opened, when that Chrome cannot be used.
+// Should that Chrome go away before the app exits, the run starts over, once,
+// in a Chrome of its own (onLost), saying so.
+async function openInSharedChrome(statePath, url, webgpu, onLost)
+{
+    const state = readSharedChromeState(sharedChromeFiles(statePath).state);
+
+    if (!state)
+        return false;
+
+    if (state.webgpu !== webgpu)
+        throw new Error(`the shared Chrome at ${statePath} is not the one `
+                        + `${webgpu ? 'with' : 'without'} --webgpu`);
+
+    let chrome;
+
+    try { chrome = await connectToChrome(state.endpoint); }
+    catch (error)
+    {
+        console.error(`launch: the shared Chrome ${state.pid} cannot be used `
+                      + `(${error.message}); this run starts one of its own`);
+        return false;
+    }
+
+    collectSharedChromeLog(state.log, fileSize(state.log));
+
+    let targetId = '';
+    let lost = false;
+    const loseChrome = reason =>
+    {
+        if (lost || finishing || appExitCode !== null)
+            return;
+
+        lost = true;
+        const alive = isRunning(state.pid) ? 'still running' : 'exited';
+        console.error(`launch: lost the shared Chrome ${state.pid} (${reason}; `
+                      + `its process ${alive}); the app runs again, once, in a `
+                      + 'Chrome of its own');
+        printChromeLog();
+        chromeLog.collect = () => {};
+        chromeLog.tail = [];
+        chromeLog.matches = [];
+        chrome.close();
+        onLost();
+    };
+
+    chrome.on('Target.targetCrashed', target =>
+    {
+        if (target.targetId === targetId)
+            fail(`the page crashed (${target.status})`);
+    });
+    chrome.on('closed', () => loseChrome('its DevTools connection closed'));
+
+    try
+    {
+        const {browserContextId} = await chrome.send('Target.createBrowserContext',
+                                                     {disposeOnDetach: true});
+        cleanups.push(async () =>
+        {
+            if (lost)
+                return;
+
+            try
+            {
+                await withTimeout(chrome.send('Target.disposeBrowserContext',
+                                              {browserContextId}), 3000);
+            }
+            catch {}
+
+            chrome.close();
+        });
+
+        await chrome.send('Target.setDiscoverTargets', {discover: true});
+        ({targetId} = await chrome.send('Target.createTarget',
+                                        {url, browserContextId, newWindow: true}));
+    }
+    catch (error)
+    {
+        loseChrome(error.message);
+    }
+
+    return true;
+}
+
+function killProcessTree(pid)
+{
+    if (process.platform === 'win32')
+        return spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {stdio: 'ignore'});
+
+    try { process.kill(-pid, 'SIGKILL'); }
+    catch {}
+}
+
+function isRunning(pid)
+{
+    try
+    {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch { return false; }
+}
+
+// A GPU process the shared Chrome restarts too often takes the whole browser
+// down ("GPU process isn't usable. Goodbye."), and on a loaded machine its
+// watchdog kills one that is merely slow: either loses every page at once.
+const sharedChromeGpuFlags = ['--disable-gpu-watchdog',
+                              '--disable-gpu-process-crash-limit'];
+
+async function startSharedChrome(requestedStatePath, executable, webgpu)
+{
+    stopOrphanedSharedChromes(requestedStatePath);
+    const {state: statePath, log} = sharedChromeFiles(requestedStatePath);
+    fs.rmSync(statePath, {force: true});
+
+    if (!fs.existsSync(executable))
+        return fail('no Chrome; pass --chrome <path>');
+
+    const profile = newChromeProfile();
+    const logDescriptor = fs.openSync(log, 'w');
+    const chrome = spawn(executable, [...chromeArguments(webgpu, profile),
+                                      ...sharedChromeGpuFlags,
+                                      '--remote-debugging-port=0', 'about:blank'],
+                         {stdio: ['ignore', logDescriptor, logDescriptor],
+                          detached: true});
+    chrome.unref();
+    fs.closeSync(logDescriptor);
+    chrome.on('error', error => fail(`cannot start Chrome: ${error.message}`));
+
+    const portFile = path.join(profile, 'DevToolsActivePort');
+
+    for (let waited = 0; waited < 30000 && chrome.exitCode === null; waited += 50)
+    {
+        const [port, browserPath] = fs.existsSync(portFile)
+                                        ? fs.readFileSync(portFile, 'utf8').split('\n')
+                                        : [];
+
+        if (browserPath)
+        {
+            const state = {pid: chrome.pid, webgpu, profile, log,
+                           endpoint: `ws://127.0.0.1:${port}${browserPath}`};
+            fs.writeFileSync(statePath + '.tmp', JSON.stringify(state));
+            fs.renameSync(statePath + '.tmp', statePath);
+            console.log(`launch: shared Chrome ${chrome.pid} at ${state.endpoint}`);
+            return finish(0);
+        }
+
+        await sleep(50);
+    }
+
+    killProcessTree(chrome.pid);
+    collectSharedChromeLog(log, 0);
+    return fail('the shared Chrome did not come up');
+}
+
+async function stopSharedChrome(requestedStatePath)
+{
+    const statePath = sharedChromeFiles(requestedStatePath).state;
+    const state = readSharedChromeState(statePath);
+    fs.rmSync(statePath, {force: true});
+
+    if (!state)
+        return finish(0);
+
+    try
+    {
+        const chrome = await connectToChrome(state.endpoint);
+        await withTimeout(chrome.send('Browser.close'), 3000).catch(() => {});
+        chrome.close();
+    }
+    catch {}
+
+    for (let waited = 0; waited < 3000 && isRunning(state.pid); waited += 50)
+        await sleep(50);
+
+    if (isRunning(state.pid))
+        await waitForExit(killProcessTree(state.pid) ?? {exitCode: 0}, 2000);
+
+    fs.rmSync(state.profile, {recursive: true, force: true, maxRetries: 5});
+
+    try
+    {
+        fs.renameSync(state.log, requestedStatePath.replace(/\.json$/, '.log'));
+    }
+    catch {}
+
+    return finish(0);
+}
+
 async function runInBrowser(options, args)
 {
     const page = options.app.replace(/\.js$/, '.html');
@@ -598,10 +979,17 @@ async function runInBrowser(options, args)
                     + '--chrome <path>');
 
     requireFrames = options.runFor > 0 && options.webgpu;
+    runForSeconds = options.runFor;
     setTimeout(() => fail(`the app did not exit within ${options.timeout} s`,
                           timeoutExitCode),
                options.timeout * 1000).unref();
-    startHeadlessChrome(options.chrome, url, options.webgpu);
+
+    const ownChrome = () => startHeadlessChrome(options.chrome, url, options.webgpu);
+
+    if (!options.sharedChrome
+        || !await openInSharedChrome(options.sharedChrome, url, options.webgpu,
+                                     ownChrome))
+        ownChrome();
 }
 
 async function main()
@@ -616,6 +1004,12 @@ async function main()
 
     if (options.mode === 'open')
         return openFile(options.app);
+
+    if (options.mode === 'start-chrome')
+        return startSharedChrome(options.app, options.chrome, options.webgpu);
+
+    if (options.mode === 'stop-chrome')
+        return stopSharedChrome(options.app);
 
     const args = [...options.appArguments];
 
@@ -632,4 +1026,4 @@ async function main()
     catch (error) { return fail(error.message); }
 }
 
-main();
+main().catch(error => fail(error.message));

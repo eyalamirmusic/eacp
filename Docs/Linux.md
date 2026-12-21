@@ -942,8 +942,18 @@ hardware Vulkan driver presents to an X server only through it; lavapipe
 presents through shared memory either way (see "Dependencies" above).
 `EACP_REQUIRE_DISPLAY=1` makes those tests fail rather than self-skip
 without a display server, as
-`EACP_REQUIRE_FONTS=1` does for the font tests. Weston's headless backend has
-no seat, so Xvfb is the first place input is exercised on any lane: 19 of the
+`EACP_REQUIRE_FONTS=1` does for the font tests. `with-weston` gives its
+session a seat with a keyboard, so a mapped toplevel takes keyboard focus and
+the four `Wayland/clipboard…` cases, whose `set_selection` needs the serial
+that focus brings, run rather than skip: Weston 15 and later through the
+headless backend's `--fake-seat`; an older Weston, where no render node needs
+the GL renderer's dmabuf, through its X11 backend in a private Xvfb (the
+pixman renderer), whose seat it forwards; an older one with a render node keeps
+the seatless headless backend, and those cases skip.
+`EACP_WESTON_SEAT=fake|x11|none` forces one; an X11 seat that will not come up
+(no Xvfb, no X11 backend in the package) falls back to the seatless one.
+Nothing drives that seat, so Xvfb
+is still the first place input is exercised on any lane: 19 of the
 `X11WindowTests` cases and 2 of the embedded ones drive the server's own
 pointer and keyboard through XTest, and under XWayland — where the compositor
 owns the seat, so neither XTest nor a warp

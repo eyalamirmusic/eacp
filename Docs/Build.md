@@ -459,6 +459,12 @@ cache variables are the target's own:
   `OFF` keeps `<app>.wasm` beside the `.js`, which a page fetches only over
   http, and `<app>-run` then serves the page as it does for an app with a
   companion.
+- `EACP_WEB_DWARF` (default `ON`) — keeps DWARF in Debug (and RelWithDebInfo)
+  web executables, which Chrome's DevTools (with the C/C++ DWARF extension)
+  maps back to C++ source. `OFF` links them `-g0 --profiling-funcs`: function
+  names only, so stack traces still name their frames, and assertions stay
+  on. The Debug `Gallery.js` drops from 108 MB to 29 MB, and each
+  `<app>Headless` entry loads over a second sooner; the web CI lane sets it.
 - `EACP_WEB_DEFAULT_FONTS` (default `ON`) — embeds DejaVu Sans and DejaVu
   Sans Mono (`ThirdParty/DejaVu`) into `eacp-text`, so every app that links
   it has the default families: 2,135,464 bytes of wasm (0.75 MB brotli). `OFF`
@@ -921,7 +927,9 @@ name. It is the one lane built `Debug`: the app entries fail on what
 Emscripten's `ASSERTIONS` print, which an optimised web build leaves out. The
 two Windows ARM64 lanes pass `-DEACP_BUILD_WEBVIEW=OFF`: the WebView example apps
 run their npm installs inside configure, several times slower on the ARM
-runners, and the x64 lanes cover the WebView2 backend. The clang-cl lanes
+runners, and the x64 lanes cover the WebView2 backend; those run the
+`WebViewCall` group once before ctest, so WebView2's first start on a fresh
+runner (about 8 s) lands outside the timed entries. The clang-cl lanes
 compile with the clang-cl inside Visual Studio (`VC\Tools\Llvm`, handed to
 CMake as `CC` and `CXX`), not the image's standalone LLVM on `PATH`: an MSVC
 STL newer than that LLVM refuses to compile (STL1000), and Visual Studio's own
@@ -1034,6 +1042,27 @@ One case runs on its own through its binary, `X11WindowTests --test
 X11/windowComesUpAtItsConfiguredSize`, and one group through `ctest -R '^X11$'`. The groups that
 share a display or the clipboard take a `RESOURCE_LOCK` by group name, set in
 the `TEST_INCLUDE_FILES` of their test directories.
+
+A test too slow for every push carries the ctest label `nightly`, which
+NanoTest gives it: a `nano::Tags::nightly()` tag on the case, or
+`NIGHTLY_MATCHING "^(Mipmap|Formats)/"` on the suite's `nano_add_executable`,
+a regex on the case name (see `Tests/GPU/CMakeLists.txt`). A cross build gets
+no labels from NanoTest; on the web the suite's `EACP_WEB_NIGHTLY_GROUPS`
+property (`*` for all) labels the per-group (or per-case) entries
+`eacp_web_discover_tests` registers, and every web demo's
+`<demo>Headless` entry is `nightly` unless the demo is in
+`EACP_WEB_SMOKE_DEMOS` (`Tests/CMakeLists.txt`; `Docs/Web.md`). Pushes and pull
+requests run every ctest step with
+`-LE nightly`; the nightly schedule (03:00 UTC) and a manual run of the Build
+workflow run everything, the iOS simulator's Video suite among it. `ctest -LE
+nightly` runs what CI runs on a push, `ctest -L nightly` the rest. A stress
+test that repeats to catch a rare race stays in the push run at a short size
+and runs at full size when `EACP_TEST_FULL_STRESS=1`, which the nightly and
+manual runs set: it asks `eacp::Testing::isFullStress()` or picks its count
+with `stressSize(quick, full)` (`<eacp/TestSupport/Stress.h>`). Each lane's
+job summary lists the entries that took over 2 s and over 5 s
+(`Scripts/SlowTests.cmake`, reading `ctest --output-junit ctest-<run>.xml`);
+`FAIL_SLOW_TESTS: 'ON'` in the workflow fails a lane on one over 5 s.
 
 The environment variables those commands set — `EACP_VK_SOFTWARE`,
 `EACP_REQUIRE_GPU`, `EACP_REQUIRE_DISPLAY`, `EACP_REQUIRE_FONTS`,

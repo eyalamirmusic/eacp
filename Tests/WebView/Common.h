@@ -1,5 +1,6 @@
 #pragma once
 
+#include <eacp/Core/App/Shutdown.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/WebView/WebView.h>
 #include <NanoTest/NanoTest.h>
@@ -45,6 +46,15 @@ inline void loadUntilReady(eacp::Graphics::WebView& webView, const std::string& 
     nano::check(eacp::Threads::runEventLoopUntil([ready] { return *ready; },
                                                  firstNavigationTimeout),
                 "the page never posted ready");
+}
+
+// One Fixture for the whole test process, built by the first caller and
+// destroyed at app shutdown. Each case must still load its own page into it.
+template <typename Fixture>
+Fixture& sharedFixture()
+{
+    static auto& fixture = eacp::Apps::createAppScoped<Fixture>();
+    return fixture;
 }
 
 // Runs a script in the live page and waits for its result, as a string.

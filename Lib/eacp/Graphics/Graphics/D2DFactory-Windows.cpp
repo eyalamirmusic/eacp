@@ -62,6 +62,18 @@ InjectedFaults& injectedFaults()
     return faults;
 }
 
+struct RetryDelays
+{
+    Time::MS first {500};
+    Time::MS longest {30000};
+};
+
+RetryDelays& retryDelays()
+{
+    static auto delays = RetryDelays {};
+    return delays;
+}
+
 Time::MS roundUpToMS(Time::Nanoseconds duration)
 {
     constexpr auto nanosecondsPerMS = std::int64_t {1'000'000};
@@ -90,6 +102,11 @@ HRESULT takeInjectedDeviceFault(DeviceFault point)
 
     --fault.remaining;
     return fault.hr;
+}
+
+void setDeviceRecoveryRetryDelays(Time::MS first, Time::MS longest)
+{
+    retryDelays() = {first, longest};
 }
 } // namespace Detail
 
@@ -378,11 +395,12 @@ private:
                  "retrying, from every {} ms up to every {} s.",
                  what,
                  static_cast<unsigned long>(hr),
-                 firstRetryDelay.count,
-                 maxRetryDelay.count / 1000);
+                 retryDelays().first.count,
+                 retryDelays().longest.count / 1000);
 
-        retryDelay = recoveryFailing ? std::min(retryDelay * 2, maxRetryDelay)
-                                     : firstRetryDelay;
+        retryDelay = recoveryFailing
+                         ? std::min(retryDelay * 2, retryDelays().longest)
+                         : retryDelays().first;
         recoveryFailing = true;
 
         if (!d2dFactory)
@@ -436,15 +454,12 @@ private:
         dwriteFactory.Reset();
     }
 
-    static constexpr auto firstRetryDelay = Time::MS {500};
-    static constexpr auto maxRetryDelay = Time::MS {30000};
-
     bool initialized = false;
     uint64_t generation = 1;
 
     bool compositionWanted = false;
     bool recoveryFailing = false;
-    Time::MS retryDelay = firstRetryDelay;
+    Time::MS retryDelay = retryDelays().first;
     std::optional<Time::Instant> retryDue;
     static inline uint64_t retryToken = 0;
 

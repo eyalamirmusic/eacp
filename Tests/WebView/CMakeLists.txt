@@ -12,22 +12,28 @@ if (NOT EACP_HAS_WEBVIEW)
     return ()
 endif ()
 
-set(webview_test_sources
+# No live WebView here, so none of eacp-webview-test-main's one-process-at-a-time
+# lock: under ctest -j these groups would otherwise queue behind every live one.
+set(webview_unit_test_sources
         AsyncBridgeTests.cpp
         FileProviderTests.cpp
         MessageOriginPolicyTests.cpp
+        SnapshotDeadlineTests.cpp
         StreamingRangeTests.cpp)
 
 if (WIN32)
-    list(APPEND webview_test_sources FileDragTests-Windows.cpp)
+    list(APPEND webview_unit_test_sources FileDragTests-Windows.cpp)
 endif ()
 
+nano_add_executable(WebViewUnitTests
+        SOURCES ${webview_unit_test_sources}
+        TARGETS eacp-webview)
+
 if (TARGET eacp-webview-test-main)
-    list(APPEND webview_test_sources
+    set(webview_test_sources
             CommandDispatchTests.cpp
             OffscreenAnimationTests.cpp
             RenderToImageAsyncTests.cpp
-            SnapshotDeadlineTests.cpp
             StreamingPumpTests.cpp
             UserAgentTests.cpp
             WebViewAffordanceTests.cpp
@@ -93,19 +99,21 @@ if (TARGET eacp-webview-test-main)
         find_package(WebView2 REQUIRED)
         target_link_libraries(WebViewTests PRIVATE WebView2::WebView2)
     endif ()
-    nano_discover_tests(WebViewTests)
 
     if (LINUX AND EACP_LINUX_WEBVIEW STREQUAL "gtk")
+        eacp_discover_webview_tests(WebViewTests LOCKS eacp-linux-display)
+
         set(webview_tests_display_file
                 "${CMAKE_CURRENT_BINARY_DIR}/WebViewTestsDisplay.cmake")
 
         file(WRITE "${webview_tests_display_file}"
                 "set_tests_properties(\${WebViewTests_TESTS} PROPERTIES\n"
-                "        LABELS webview-x11\n"
-                "        RESOURCE_LOCK eacp-linux-display)\n")
+                "        LABELS webview-x11)\n")
 
         set_property(DIRECTORY APPEND PROPERTY
                 TEST_INCLUDE_FILES "${webview_tests_display_file}")
+    else ()
+        eacp_discover_webview_tests(WebViewTests)
     endif ()
 
     if (LINUX AND EACP_LINUX_WEBVIEW STREQUAL "gtk" AND NOT CMAKE_CROSSCOMPILING)
@@ -160,8 +168,4 @@ if (TARGET eacp-webview-test-main)
         set_property(DIRECTORY APPEND PROPERTY
                 TEST_INCLUDE_FILES "${webview_present_lock_file}")
     endif ()
-else ()
-    nano_add_executable(WebViewTests
-            SOURCES ${webview_test_sources}
-            TARGETS eacp-webview)
 endif ()

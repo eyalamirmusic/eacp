@@ -1,14 +1,18 @@
-# Configures PlistFixture/ with the Xcode generator for macOS and for iOS and
-# reads the Info.plist template eacp writes for its app back through plutil:
+# Configures PlistFixture/ for macOS and for iOS (with the Xcode generator,
+# whose project it also reads) and reads the Info.plist template eacp writes for its app back through plutil:
 # each eacp_add_plist_entries value has the type it asked for (a one-item
 # ARRAY stays an array, INTEGER is an integer), eacp_add_app's ORIENTATION,
 # IPAD_ORIENTATION and DEVICE_FAMILY give the iOS keys and nothing on macOS,
-# and each malformed call stops the configure with its error.
+# and each malformed call stops the configure with its error. SCENARIO picks
+# one check, so each is a ctest entry of its own: macOS, iOS or a malformed
+# call (NotAnInteger, NoValue, BadOrientation, BadDeviceFamily).
 #
 #   cmake -DEACP_CMAKE_DIR=<eacp>/CMake -DFIXTURE_DIR=<this dir>/PlistFixture
-#         -DWORK_DIR=<scratch dir> -P CheckPlistEntries.cmake
+#         -DWORK_DIR=<scratch dir> -DSCENARIO=<scenario>
+#         [-DHOST_GENERATOR=<generator> [-DHOST_MAKE_PROGRAM=<path>]]
+#         -P CheckPlistEntries.cmake
 
-foreach (var EACP_CMAKE_DIR FIXTURE_DIR WORK_DIR)
+foreach (var EACP_CMAKE_DIR FIXTURE_DIR WORK_DIR SCENARIO)
     if (NOT ${var})
         message(FATAL_ERROR "${var} is required")
     endif ()
@@ -23,13 +27,26 @@ function(fail message)
     set(failures ${failures} PARENT_SCOPE)
 endfunction()
 
-# configure(<name> <rc_var> <output_var> [configure args...])
-function(configure name rc_var output_var)
+# configure(<name> XCODE|HOST <rc_var> <output_var> [configure args...]):
+# HOST is the generator HOST_GENERATOR names (with HOST_MAKE_PROGRAM), for a
+# scenario that reads no Xcode project; under Xcode a macOS configure looks up
+# the SDK, which takes most of a second.
+function(configure name generator rc_var output_var)
     set(build_dir "${WORK_DIR}/${name}")
     file(REMOVE_RECURSE "${build_dir}")
 
+    set(generator_args -G Xcode)
+
+    if (generator STREQUAL "HOST" AND HOST_GENERATOR)
+        set(generator_args -G "${HOST_GENERATOR}")
+
+        if (HOST_MAKE_PROGRAM)
+            list(APPEND generator_args "-DCMAKE_MAKE_PROGRAM=${HOST_MAKE_PROGRAM}")
+        endif ()
+    endif ()
+
     execute_process(
-            COMMAND "${CMAKE_COMMAND}" -G Xcode
+            COMMAND "${CMAKE_COMMAND}" ${generator_args}
             -S "${FIXTURE_DIR}" -B "${build_dir}"
             "-DEACP_CMAKE_DIR=${EACP_CMAKE_DIR}"
             ${ARGN}
@@ -100,22 +117,31 @@ function(expect_entries name plist)
     set(failures ${failures} PARENT_SCOPE)
 endfunction()
 
-configure(macOS rc out)
+set(malformed_errors
+        "NotAnInteger|FixtureBad is INTEGER, and 'two' is not an integer"
+        "NoValue|FixtureBad has no value"
+        "BadOrientation|ORIENTATION is portrait, portrait-upside-down, landscape or all, not 'sideways'"
+        "BadDeviceFamily|DEVICE_FAMILY is iphone or ipad, not 'watch'")
+list(FILTER malformed_errors INCLUDE REGEX "^${SCENARIO}\\|")
 
-if (NOT rc EQUAL 0)
-    fail("macOS: configure failed (${rc})\n${out}")
-else ()
+if (SCENARIO STREQUAL "macOS")
+    configure(macOS HOST rc out)
+
+    if (NOT rc EQUAL 0)
+        message(FATAL_ERROR "macOS: configure failed (${rc})\n${out}")
+    endif ()
+
     set(plist "${WORK_DIR}/macOS/PlistApp-Info.plist.in")
     expect_entries(macOS "${plist}")
     expect(macOS "${plist}" UISupportedInterfaceOrientations ABSENT)
     expect(macOS "${plist}" UIDeviceFamily ABSENT)
-endif ()
+elseif (SCENARIO STREQUAL "iOS")
+    configure(iOS XCODE rc out -DCMAKE_SYSTEM_NAME=iOS)
 
-configure(iOS rc out -DCMAKE_SYSTEM_NAME=iOS)
+    if (NOT rc EQUAL 0)
+        message(FATAL_ERROR "iOS: configure failed (${rc})\n${out}")
+    endif ()
 
-if (NOT rc EQUAL 0)
-    fail("iOS: configure failed (${rc})\n${out}")
-else ()
     set(plist "${WORK_DIR}/iOS/PlistApp-Info.plist.in")
     expect_entries(iOS "${plist}")
     expect(iOS "${plist}" UISupportedInterfaceOrientations
@@ -132,27 +158,21 @@ else ()
     if (NOT pbxproj MATCHES "TARGETED_DEVICE_FAMILY = \"1,2\"")
         fail("iOS: the Xcode project has no TARGETED_DEVICE_FAMILY \"1,2\"")
     endif ()
-endif ()
-
-# Each malformed call: the configure fails, saying why.
-foreach (case_and_error
-        "NotAnInteger|FixtureBad is INTEGER, and 'two' is not an integer"
-        "NoValue|FixtureBad has no value"
-        "BadOrientation|ORIENTATION is portrait, portrait-upside-down, landscape or all, not 'sideways'"
-        "BadDeviceFamily|DEVICE_FAMILY is iphone or ipad, not 'watch'")
-    string(REPLACE "|" ";" case_and_error "${case_and_error}")
-    list(GET case_and_error 0 case)
-    list(GET case_and_error 1 error)
-    configure(${case} rc out -DFIXTURE_CASE=${case})
+elseif (malformed_errors)
+    # A malformed call: the configure fails, saying why.
+    string(REGEX REPLACE "^[^|]*\\|" "" error "${malformed_errors}")
+    configure(${SCENARIO} HOST rc out -DFIXTURE_CASE=${SCENARIO})
     string(REGEX REPLACE "[ \t\r\n]+" " " out "${out}")
     string(FIND "${out}" "${error}" at)
 
     if (rc EQUAL 0 OR at EQUAL -1)
-        fail("${case}: expected the configure to fail with '${error}'\n${out}")
+        fail("${SCENARIO}: expected the configure to fail with '${error}'\n${out}")
     else ()
-        message(STATUS "${case}: fails as it should")
+        message(STATUS "${SCENARIO}: fails as it should")
     endif ()
-endforeach ()
+else ()
+    message(FATAL_ERROR "No plist scenario named '${SCENARIO}'")
+endif ()
 
 if (failures GREATER 0)
     message(FATAL_ERROR "${failures} plist check(s) failed")

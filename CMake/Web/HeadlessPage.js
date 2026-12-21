@@ -102,13 +102,24 @@
             };
         }
 
-        return () => setTimeout(() =>
+        return () =>
         {
-            const counts = [...frames.values()];
-            report({kind: 'ran', seconds, canvases: counts.length,
-                    frames: counts.reduce((sum, count) => sum + count, 0),
-                    colours: Math.max(0, ...colours.values())});
-        }, seconds * 1000);
+            const started = performance.now();
+            const check = () =>
+            {
+                const counts = [...frames.values()];
+                report({kind: 'ran', seconds: (performance.now() - started) / 1000,
+                        canvases: counts.length,
+                        frames: counts.reduce((sum, count) => sum + count, 0),
+                        colours: Math.max(0, ...colours.values())});
+            };
+
+            setTimeout(() =>
+            {
+                check();
+                setInterval(check, 250);
+            }, seconds * 1000);
+        };
     };
 
     // The clock starts once the wasm is compiled, not at page load: a large

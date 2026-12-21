@@ -282,13 +282,15 @@ endif ()
 # an Expose on its presenting child and repaints, which is a frame nobody asked
 # for (Present/continuousModeKeepsPresenting counted them and failed). The
 # display also has exactly one pointer, one keyboard and one focus, which the
-# X11 cases drive through XTest and read back.
+# X11 cases drive through XTest and read back. Under Scripts/with-weston the
+# Wayland group takes it too: a window another group maps there (WebViewPresent's)
+# takes the keyboard focus, and with it the serial a clipboard case copies with.
 if (LINUX AND NOT CMAKE_CROSSCOMPILING)
     set(linux_lock_file "${CMAKE_CURRENT_BINARY_DIR}/LinuxSerialisation.cmake")
 
     file(WRITE "${linux_lock_file}"
             "set_tests_properties(Wayland PROPERTIES\n"
-            "        RESOURCE_LOCK eacp-system-clipboard)\n"
+            "        RESOURCE_LOCK \"eacp-linux-display;eacp-system-clipboard\")\n"
             "set_tests_properties(X11 PROPERTIES\n"
             "        RESOURCE_LOCK \"eacp-linux-display;eacp-system-clipboard\")\n"
             "set_tests_properties(EmbeddedView PROPERTIES\n"

@@ -471,6 +471,9 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
 - `Gate` (`Gate.h`) — a one-shot latch that opens as it is destroyed;
   `threadTestBound` caps every wait so a bug fails rather than hangs
 - `LogCapture` (`LogCapture.h`) — every line logged while it lives, `saw`/`count`
+- `isFullStress()` / `stressSize(quick, full)` (`Stress.h`) — a repeated race
+  test's size: short on pushes, full under `EACP_TEST_FULL_STRESS=1` (nightly
+  CI; [Build.md](Build.md), "nightly")
 - `Pixels.h` (`EACP_HAS_DRAW`) — `isRed`/`isGreen`/`isBlue`/`isBlack`,
   `isOpaque`/`isClear`, `isNearColor`, `isOpaqueNear`, `isNearRgb8`,
   `texelsNear`, `countPixels`, `largestDifference`, `imagesNear`

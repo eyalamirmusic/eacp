@@ -130,6 +130,7 @@ struct Server::Impl
     bool start(int port, RequestHandler h, StreamingRouteFinder finder);
     void stop();
 
+    void acceptPending();
     void onAccept(CFSocketNativeHandle clientFd);
     void onClientReadable(CFSocketRef cf);
     void closeConnection(CFSocketRef cf);
@@ -149,11 +150,10 @@ struct Server::Impl
     void joinFinishedStreamingThreads();
     void stopStreaming();
 
-    static void acceptCallback(CFSocketRef, CFSocketCallBackType, CFDataRef,
-                               const void* data, void* info)
+    static void listenCallback(CFSocketRef, CFSocketCallBackType, CFDataRef,
+                               const void*, void* info)
     {
-        auto self = static_cast<Impl*>(info);
-        self->onAccept(*static_cast<const CFSocketNativeHandle*>(data));
+        static_cast<Impl*>(info)->acceptPending();
     }
 
     static void clientCallback(CFSocketRef cf, CFSocketCallBackType,
@@ -219,12 +219,13 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
     auto context = CFSocketContext{0, this, nullptr, nullptr, nullptr};
     listenSocket.reset(CFSocketCreate(kCFAllocatorDefault,
                                       PF_INET, SOCK_STREAM, IPPROTO_TCP,
-                                      kCFSocketAcceptCallBack,
-                                      &Impl::acceptCallback, &context));
+                                      kCFSocketReadCallBack,
+                                      &Impl::listenCallback, &context));
     if (!listenSocket)
         return false;
 
     auto fd = CFSocketGetNative(listenSocket);
+    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     auto yes = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
 
@@ -280,6 +281,21 @@ void Server::Impl::stop()
         listenSocket.release();
     }
     boundPort = -1;
+}
+
+void Server::Impl::acceptPending()
+{
+    if (!listenSocket)
+        return;
+
+    auto listenFd = CFSocketGetNative(listenSocket);
+
+    for (auto clientFd = ::accept(listenFd, nullptr, nullptr); clientFd >= 0;
+         clientFd = ::accept(listenFd, nullptr, nullptr))
+    {
+        Posix::setNonBlocking(clientFd, false);
+        onAccept(clientFd);
+    }
 }
 
 void Server::Impl::onAccept(CFSocketNativeHandle clientFd)

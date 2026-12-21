@@ -5,8 +5,10 @@
 // the eighteen audio contexts the live path uses, and a key projection with no
 // bias. MLGraphTests builds and compiles it.
 
-#include "TestPrograms.h"
+#include <eacp/ML/MIL/Half.h>
+#include <eacp/ML/ML.h>
 
+#include <cmath>
 #include <string>
 
 namespace WhisperEncoder
@@ -32,6 +34,22 @@ inline Vector<int> audioContexts()
 
     contexts.add(maxContext);
     return contexts;
+}
+
+// Uniform from a linear congruential sequence rather than seeded normals: the
+// suite compiles these eight million weights but never runs them.
+inline Vector<float> patternValues(int count, unsigned seed, float spread)
+{
+    auto values = Vector<float>(count);
+    auto state = seed * 2654435761u + 1u;
+
+    for (auto& value: values)
+    {
+        state = state * 1664525u + 1013904223u;
+        value = spread * (static_cast<float>(state >> 8) / 8388608.0f - 1.0f);
+    }
+
+    return values;
 }
 
 struct Projection
@@ -79,10 +97,10 @@ public:
     {
         auto spread = 1.0f / std::sqrt(static_cast<float>(in));
         auto result = Projection {};
-        result.weight = TestPrograms::seededValues(out * in, nextSeed(), spread);
+        result.weight = patternValues(out * in, nextSeed(), spread);
 
         if (withBias)
-            result.bias = TestPrograms::seededValues(out, nextSeed(), 0.02f);
+            result.bias = patternValues(out, nextSeed(), 0.02f);
 
         return result;
     }
@@ -90,8 +108,8 @@ public:
     Norm norm()
     {
         auto result = Norm {};
-        result.gamma = TestPrograms::seededValues(width, nextSeed(), 0.1f);
-        result.beta = TestPrograms::seededValues(width, nextSeed(), 0.05f);
+        result.gamma = patternValues(width, nextSeed(), 0.1f);
+        result.beta = patternValues(width, nextSeed(), 0.05f);
 
         for (auto& value: result.gamma)
             value = halfToFloat(floatToHalf(value + 1.0f));
@@ -101,7 +119,7 @@ public:
 
     Vector<float> values(int count, float spread)
     {
-        return TestPrograms::seededValues(count, nextSeed(), spread);
+        return patternValues(count, nextSeed(), spread);
     }
 
 private:

@@ -39,7 +39,7 @@ Bytes readBytes(const FilePath& path)
 }
 } // namespace
 
-auto tPackageManifest = test("MLGraph/Package/manifestHasFixedIdentifiers") = []
+auto tPackageManifest = test("MLGraphPackage/manifestHasFixedIdentifiers") = []
 {
     checkText(
         Package::standardManifest(),
@@ -63,7 +63,7 @@ auto tPackageManifest = test("MLGraph/Package/manifestHasFixedIdentifiers") = []
         "}\n");
 };
 
-auto tPackageLayout = test("MLGraph/Package/writeProducesTheDirectoryLayout") = []
+auto tPackageLayout = test("MLGraphPackage/writeProducesTheDirectoryLayout") = []
 {
     auto package = buildChecked(projection(1.f));
     const auto scratch = TemporaryFile {"-Projection.mlpackage"};
@@ -83,7 +83,7 @@ auto tPackageLayout = test("MLGraph/Package/writeProducesTheDirectoryLayout") = 
     check(!exists(stray));
 };
 
-auto tPackageNoWeights = test("MLGraph/Package/noConstantsMeansNoWeightFile") = []
+auto tPackageNoWeights = test("MLGraphPackage/noConstantsMeansNoWeightFile") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3}, DType::float16);
@@ -100,7 +100,7 @@ auto tPackageNoWeights = test("MLGraph/Package/noConstantsMeansNoWeightFile") = 
         !exists(directory / "Data" / "com.apple.CoreML" / "weights" / "weight.bin"));
 };
 
-auto tPackageEmpty = test("MLGraph/Package/anEmptyPackageIsNotWritten") = []
+auto tPackageEmpty = test("MLGraphPackage/anEmptyPackageIsNotWritten") = []
 {
     const auto scratch = TemporaryFile {"-Empty.mlpackage"};
     const auto& directory = scratch.path();
@@ -109,7 +109,7 @@ auto tPackageEmpty = test("MLGraph/Package/anEmptyPackageIsNotWritten") = []
 };
 
 auto tPackageRefusesForeignPath =
-    test("MLGraph/Package/refusesToReplaceAnythingButAnMlpackage") = []
+    test("MLGraphPackage/refusesToReplaceAnythingButAnMlpackage") = []
 {
     auto package = buildChecked(projection(1.f));
     const auto scratch = TemporaryFile {"-NotAPackage"};
@@ -125,7 +125,7 @@ auto tPackageRefusesForeignPath =
     check(exists(directory / "Manifest.json"));
 };
 
-auto tPackageDeterministic = test("MLGraph/Package/bytesAreStable") = []
+auto tPackageDeterministic = test("MLGraphPackage/bytesAreStable") = []
 {
     auto first = projection(1.f).build();
     auto second = projection(1.f).build();
@@ -136,7 +136,7 @@ auto tPackageDeterministic = test("MLGraph/Package/bytesAreStable") = []
 };
 
 auto tPackageUnusedConstant =
-    test("MLGraph/Package/anUnreferencedConstantIsLeftOut") = []
+    test("MLGraphPackage/anUnreferencedConstantIsLeftOut") = []
 {
     auto expected = projection(1.f).build();
     auto actual = buildChecked(projection(1.f, true));

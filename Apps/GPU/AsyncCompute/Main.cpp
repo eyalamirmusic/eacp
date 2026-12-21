@@ -1,5 +1,6 @@
 #include <eacp/GPU/GPU.h>
 
+#include <eacp/Core/App/Args.h>
 #include <eacp/Core/Utils/Console.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Format.h>
@@ -24,16 +25,21 @@ using namespace GPU;
 
 namespace
 {
-// Large enough that the dispatch takes a good few milliseconds - there is
-// nothing to overlap with work that finishes before the CPU gets going - and
-// that a wrong answer shows up as more than one bad element.
-constexpr int elementCount = 1 << 23;
-constexpr auto elementBytes = (int) sizeof(float) * elementCount;
+struct Workload
+{
+    // Large enough that the dispatch takes a good few milliseconds - there is
+    // nothing to overlap with work that finishes before the CPU gets going -
+    // and that a wrong answer shows up as more than one bad element.
+    int elementCount = 1 << 23;
 
-// Iterations of the stand-in CPU work below. Sized so the CPU side outlasts the
-// dispatch in an optimised build as well as a debug one: when the GPU finishes
-// first, the overlap is capped by the CPU work and the saving stops growing.
-constexpr int cpuWorkIterations = 40'000'000;
+    // Iterations of the stand-in CPU work below. Sized so the CPU side
+    // outlasts the dispatch in an optimised build as well as a debug one: when
+    // the GPU finishes first, the overlap is capped by the CPU work and the
+    // saving stops growing.
+    int cpuWorkIterations = 40'000'000;
+
+    int elementBytes() const { return (int) sizeof(float) * elementCount; }
+};
 
 // Deliberately arithmetic-heavy: a handful of transcendentals per element, so
 // the GPU is busy for long enough to be worth not waiting for.
@@ -62,11 +68,11 @@ struct MixKernel final : ComputeProgram
 // Stands in for whatever else the frame has to get done - laying out a list,
 // decoding audio, walking a scene. Every caller keeps the result and report()
 // prints it, so the compiler cannot delete the work being measured.
-double doCpuWork()
+double doCpuWork(const Workload& workload)
 {
     auto total = 0.0;
 
-    for (auto i = 1; i < cpuWorkIterations; ++i)
+    for (auto i = 1; i < workload.cpuWorkIterations; ++i)
         total += 1.0 / (double) i;
 
     return total;
@@ -78,10 +84,12 @@ double doCpuWork()
 //
 // The pass has to end before the commit, which is what returning from here
 // does: the encoder closes with the local.
-void recordDispatch(CommandBuffer& commands, MixKernel& kernel)
+void recordDispatch(CommandBuffer& commands,
+                    MixKernel& kernel,
+                    const Workload& workload)
 {
     auto pass = commands.beginCompute();
-    pass.dispatch(kernel, elementCount);
+    pass.dispatch(kernel, workload.elementCount);
 }
 
 // What one run costs: how long the commit took to hand control back, and how
@@ -97,12 +105,15 @@ struct Timing
 
 // commit() waits for the GPU, so the CPU work below it cannot start until the
 // kernel has landed and the two costs add up.
-Timing runBlocking(Device& device, MixKernel& kernel, const Buffer& output)
+Timing runBlocking(Device& device,
+                   MixKernel& kernel,
+                   const Buffer& output,
+                   const Workload& workload)
 {
     kernel.output = output;
 
     auto commands = device.makeCommandBuffer();
-    recordDispatch(commands, kernel);
+    recordDispatch(commands, kernel, workload);
 
     auto timing = Timing {};
     auto stopwatch = Time::Stopwatch {};
@@ -110,7 +121,7 @@ Timing runBlocking(Device& device, MixKernel& kernel, const Buffer& output)
     commands.commit();
     timing.toReturn = stopwatch.elapsedMilliseconds();
 
-    timing.cpuSum = doCpuWork();
+    timing.cpuSum = doCpuWork(workload);
     timing.total = stopwatch.elapsedMilliseconds();
 
     return timing;
@@ -118,12 +129,15 @@ Timing runBlocking(Device& device, MixKernel& kernel, const Buffer& output)
 
 // commitAsync() returns as soon as the work is submitted, so the CPU work runs
 // while the kernel does and the wall clock is the longer of the two.
-Timing runNonBlocking(Device& device, MixKernel& kernel, const Buffer& output)
+Timing runNonBlocking(Device& device,
+                      MixKernel& kernel,
+                      const Buffer& output,
+                      const Workload& workload)
 {
     kernel.output = output;
 
     auto commands = device.makeCommandBuffer();
-    recordDispatch(commands, kernel);
+    recordDispatch(commands, kernel, workload);
 
     auto timing = Timing {};
     auto stopwatch = Time::Stopwatch {};
@@ -131,7 +145,7 @@ Timing runNonBlocking(Device& device, MixKernel& kernel, const Buffer& output)
     auto finished = commands.commitAsync();
     timing.toReturn = stopwatch.elapsedMilliseconds();
 
-    timing.cpuSum = doCpuWork();
+    timing.cpuSum = doCpuWork(workload);
 
     // Pumps the event loop until the completion callback has arrived. By now
     // the kernel has almost certainly finished, so this is where the overlap is
@@ -144,19 +158,21 @@ Timing runNonBlocking(Device& device, MixKernel& kernel, const Buffer& output)
 
 // How many elements the two runs disagree on. The interesting number is only
 // interesting if the faster path computed the same thing.
-int countMismatches(const Buffer& left, const Buffer& right)
+int countMismatches(const Buffer& left,
+                    const Buffer& right,
+                    const Workload& workload)
 {
     // Parenthesised: Vector's initializer_list constructor would win over the
     // sized one under braces, and make a one-element vector the read overruns.
-    auto fromLeft = Vector<float>(elementCount);
-    auto fromRight = Vector<float>(elementCount);
+    auto fromLeft = Vector<float>(workload.elementCount);
+    auto fromRight = Vector<float>(workload.elementCount);
 
-    left.read(fromLeft.data(), elementBytes);
-    right.read(fromRight.data(), elementBytes);
+    left.read(fromLeft.data(), workload.elementBytes());
+    right.read(fromRight.data(), workload.elementBytes());
 
     auto mismatches = 0;
 
-    for (auto i = 0; i < elementCount; ++i)
+    for (auto i = 0; i < workload.elementCount; ++i)
         if (fromLeft[i] != fromRight[i])
             ++mismatches;
 
@@ -193,7 +209,7 @@ void report(const Timing& blocking,
         async.cpuSum));
 }
 
-void runAsyncCompute()
+void runAsyncCompute(const Workload& workload)
 {
     auto& device = Device::shared();
 
@@ -203,26 +219,30 @@ void runAsyncCompute()
         return;
     }
 
-    auto blockingOutput = device.makeBuffer(elementBytes);
-    auto asyncOutput = device.makeBuffer(elementBytes);
+    auto blockingOutput = device.makeBuffer(workload.elementBytes());
+    auto asyncOutput = device.makeBuffer(workload.elementBytes());
 
     auto kernel = MixKernel {};
     kernel.scale = 0.0001f;
     kernel.gain = 0.9f;
     kernel.prepare();
 
-    Console::print(Strings::format(
-        "AsyncCompute: {} elements, one dispatch each way.\n", elementCount));
+    Console::print(
+        Strings::format("AsyncCompute: {} elements, one dispatch each way.\n",
+                        workload.elementCount));
 
     // Warm-up, so the two measured runs pay the same price for the CPU work.
     // Without it the first one absorbs the cold caches and the comparison
     // flatters whichever went second.
-    auto warmupSum = doCpuWork();
+    auto warmupSum = doCpuWork(workload);
 
-    auto blocking = runBlocking(device, kernel, blockingOutput);
-    auto async = runNonBlocking(device, kernel, asyncOutput);
+    auto blocking = runBlocking(device, kernel, blockingOutput, workload);
+    auto async = runNonBlocking(device, kernel, asyncOutput, workload);
 
-    report(blocking, async, countMismatches(blockingOutput, asyncOutput), warmupSum);
+    report(blocking,
+           async,
+           countMismatches(blockingOutput, asyncOutput, workload),
+           warmupSum);
 
     // read() after commitAsync is still correct on its own: it waits for the
     // same submission the Async resolves on. Waiting first, as runNonBlocking
@@ -234,5 +254,19 @@ void runAsyncCompute()
 
 EACP_DEMO(AsyncCompute)
 {
-    return Apps::run(runAsyncCompute);
+    auto workload = Workload {};
+
+    auto cli = Args::Parser {"AsyncCompute",
+                             "One kernel committed blocking and asynchronously."};
+    cli.option("--elements", workload.elementCount, "elements the kernel writes")
+        .atLeast(1);
+    cli.option("--cpu-iterations",
+               workload.cpuWorkIterations,
+               "iterations of the CPU work beside each dispatch")
+        .atLeast(1);
+
+    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
+        return *code;
+
+    return Apps::run([workload] { runAsyncCompute(workload); });
 }

@@ -4,6 +4,7 @@
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/TestSupport/Stress.h>
 
 #include <poll.h>
 
@@ -14,6 +15,43 @@ using namespace eacp;
 
 namespace
 {
+constexpr auto rootLoopHangTimeout = Time::MS {1000};
+constexpr auto rootLoopPollSlice = Time::MS {1};
+Time::MS rootLoopTurnsAfterUnload()
+{
+    return Testing::stressSize(Time::MS {5}, Time::MS {150});
+}
+
+Time::MS rootLoopTurnsAfterPoolUnload()
+{
+    return Testing::stressSize(Time::MS {5}, Time::MS {50});
+}
+
+int rootLoopTickMs()
+{
+    return Testing::stressSize(2, 5);
+}
+
+int rootLoopPoolWorkMs()
+{
+    return Testing::stressSize(10, 100);
+}
+
+int rootLoopUnloadAttempts()
+{
+    return Testing::stressSize(10, 20);
+}
+
+int rootLoopPoolAttempts()
+{
+    return Testing::stressSize(5, 10);
+}
+
+bool runRootLoopUntil(const std::function<bool()>& ready)
+{
+    return Threads::runEventLoopUntil(ready, rootLoopHangTimeout, rootLoopPollSlice);
+}
+
 int rootLoopPluginLoadCount()
 {
     return Strings::parseIntOr(getEnvValue("EACP_ROOT_LOOP_PLUGIN_LOADS"));
@@ -91,9 +129,8 @@ auto tHostedWorkRunsUnderTheRootLoop =
 
     Threads::callAsync(start);
 
-    check(Threads::runEventLoopUntil(
-        [&] { return asyncCalls > 0 && delayedCalls > 0 && ticks >= 3; },
-        Time::MS {5000}));
+    check(runRootLoopUntil(
+        [&] { return asyncCalls > 0 && delayedCalls > 0 && ticks >= 3; }));
 
     plugin.shutdown();
 };
@@ -110,8 +147,7 @@ auto tFirstCallAsyncFindsTheRootLoop =
 
     Threads::callAsync([&] { plugin.callAsync(&asyncCalls); });
 
-    check(Threads::runEventLoopUntil([&] { return asyncCalls == 1; },
-                                     Time::MS {5000}));
+    check(runRootLoopUntil([&] { return asyncCalls == 1; }));
 
     plugin.shutdown();
 };
@@ -141,8 +177,7 @@ auto tPluginAppConstructsUnderTheRootLoop =
 
     Threads::callAsync([&] { plugin.runApp(&constructed, 0); });
 
-    check(Threads::runEventLoopUntil([&] { return constructed == 1; },
-                                     Time::MS {5000}));
+    check(runRootLoopUntil([&] { return constructed == 1; }));
 
     plugin.shutdown();
 };
@@ -157,8 +192,8 @@ auto tPluginAppQuitStopsTheRootLoop =
 
     auto constructed = 0;
 
-    auto budget = Time::Deadline {Time::MS {5000}};
-    auto stopped = Threads::runEventLoopFor(Time::MS {5000},
+    auto budget = Time::Deadline {rootLoopHangTimeout};
+    auto stopped = Threads::runEventLoopFor(rootLoopHangTimeout,
                                             [&] { plugin.runApp(&constructed, 1); });
 
     check(constructed == 1);
@@ -225,7 +260,7 @@ auto tWithNoRootLoopNothingAttaches =
 // because a stale source is a use-after-unmap the first turn after it.
 auto tUnloadDetachesTheHostedLoop = test("RootLoop/unloadDetachesTheHostedLoop") = []
 {
-    for (auto attempt = 0; attempt < 20; ++attempt)
+    for (auto attempt = 0; attempt < rootLoopUnloadAttempts(); ++attempt)
     {
         setEnv("EACP_ROOT_LOOP_PLUGIN_LOADS", "0");
 
@@ -237,15 +272,14 @@ auto tUnloadDetachesTheHostedLoop = test("RootLoop/unloadDetachesTheHostedLoop")
             [&]
             {
                 plugin.attach();
-                plugin.startTimer(&ticks, 5);
+                plugin.startTimer(&ticks, rootLoopTickMs());
             });
 
-        check(
-            Threads::runEventLoopUntil([&] { return ticks >= 2; }, Time::MS {2000}));
+        check(runRootLoopUntil([&] { return ticks >= 2; }));
 
         auto shutdown = plugin.shutdown;
 
-        Threads::runEventLoopFor(Time::MS {150},
+        Threads::runEventLoopFor(rootLoopTurnsAfterUnload(),
                                  [&]
                                  {
                                      Plugins::unload(std::move(plugin.library),
@@ -254,8 +288,7 @@ auto tUnloadDetachesTheHostedLoop = test("RootLoop/unloadDetachesTheHostedLoop")
 
         auto afterUnload = 0;
         Threads::callAsync([&] { ++afterUnload; });
-        check(Threads::runEventLoopUntil([&] { return afterUnload == 1; },
-                                         Time::MS {1000}));
+        check(runRootLoopUntil([&] { return afterUnload == 1; }));
 
         // Reopening re-runs the plugin's static initializers, which is what
         // proves the deferred close really unmapped it.
@@ -268,7 +301,7 @@ auto tUnloadDetachesTheHostedLoop = test("RootLoop/unloadDetachesTheHostedLoop")
 auto tBareCloseDetachesTheHostedLoop =
     test("RootLoop/bareCloseDetachesTheHostedLoop") = []
 {
-    for (auto attempt = 0; attempt < 20; ++attempt)
+    for (auto attempt = 0; attempt < rootLoopUnloadAttempts(); ++attempt)
     {
         setEnv("EACP_ROOT_LOOP_PLUGIN_LOADS", "0");
 
@@ -280,15 +313,14 @@ auto tBareCloseDetachesTheHostedLoop =
             [&]
             {
                 plugin.attach();
-                plugin.startTimer(&ticks, 5);
+                plugin.startTimer(&ticks, rootLoopTickMs());
             });
 
-        check(
-            Threads::runEventLoopUntil([&] { return ticks >= 2; }, Time::MS {2000}));
+        check(runRootLoopUntil([&] { return ticks >= 2; }));
 
         // dlclose on the spot, from inside a loop turn, which is what
         // PluginHost does.
-        Threads::runEventLoopFor(Time::MS {150},
+        Threads::runEventLoopFor(rootLoopTurnsAfterUnload(),
                                  [&]
                                  {
                                      plugin.shutdown();
@@ -299,8 +331,7 @@ auto tBareCloseDetachesTheHostedLoop =
 
         auto afterUnload = 0;
         Threads::callAsync([&] { ++afterUnload; });
-        check(Threads::runEventLoopUntil([&] { return afterUnload == 1; },
-                                         Time::MS {1000}));
+        check(runRootLoopUntil([&] { return afterUnload == 1; }));
 
         auto reopened = Plugins::DynamicLibrary(EACP_ROOT_LOOP_TEST_PLUGIN);
         check(reopened.isOpen());
@@ -317,7 +348,7 @@ using PoolSubmit = void (*)(std::atomic<int>*, int);
 // destructors.
 void unloadWithPoolWork(bool detachFirst)
 {
-    for (auto attempt = 0; attempt < 10; ++attempt)
+    for (auto attempt = 0; attempt < rootLoopPoolAttempts(); ++attempt)
     {
         setEnv("EACP_ROOT_LOOP_PLUGIN_LOADS", "0");
 
@@ -335,16 +366,15 @@ void unloadWithPoolWork(bool detachFirst)
             [&]
             {
                 plugin.attach();
-                submit(&started, 100);
+                submit(&started, rootLoopPoolWorkMs());
             });
 
-        check(Threads::runEventLoopUntil([&] { return started.load() >= 1; },
-                                         Time::MS {2000}));
+        check(runRootLoopUntil([&] { return started.load() >= 1; }));
 
         auto shutdown = plugin.shutdown;
         auto stopwatch = Time::Stopwatch {};
 
-        Threads::runEventLoopFor(Time::MS {50},
+        Threads::runEventLoopFor(rootLoopTurnsAfterPoolUnload(),
                                  [&]
                                  {
                                      if (detachFirst)
@@ -362,8 +392,7 @@ void unloadWithPoolWork(bool detachFirst)
 
         auto afterUnload = 0;
         Threads::callAsync([&] { ++afterUnload; });
-        check(Threads::runEventLoopUntil([&] { return afterUnload == 1; },
-                                         Time::MS {1000}));
+        check(runRootLoopUntil([&] { return afterUnload == 1; }));
 
         auto reopened = Plugins::DynamicLibrary(EACP_ROOT_LOOP_TEST_PLUGIN);
         check(reopened.isOpen());
@@ -400,21 +429,18 @@ auto tTwoHostedCopiesShareOneAttachment =
             second.callAsync(&asyncCalls);
         });
 
-    check(Threads::runEventLoopUntil([&] { return asyncCalls == 1; },
-                                     Time::MS {2000}));
+    check(runRootLoopUntil([&] { return asyncCalls == 1; }));
 
     first.shutdown();
     first.library.close();
 
     auto afterFirstClose = 0;
     Threads::callAsync([&] { second.callAsync(&afterFirstClose); });
-    check(Threads::runEventLoopUntil([&] { return afterFirstClose == 1; },
-                                     Time::MS {2000}));
+    check(runRootLoopUntil([&] { return afterFirstClose == 1; }));
 
     second.library.close();
 
     auto stillLooping = 0;
     Threads::callAsync([&] { ++stillLooping; });
-    check(Threads::runEventLoopUntil([&] { return stillLooping == 1; },
-                                     Time::MS {1000}));
+    check(runRootLoopUntil([&] { return stillLooping == 1; }));
 };

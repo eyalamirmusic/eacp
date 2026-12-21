@@ -40,9 +40,7 @@ public:
         return isCancelled() || hasBeenIdleTooLong(received + sent);
     }
 
-    bool needsCallback() const { return progress != nullptr || idleLimit.count > 0; }
-
-    bool canBeCancelled() const { return progress != nullptr; }
+    bool needsWatching() const { return progress != nullptr || idleLimit.count > 0; }
 
     bool isCancelled() const
     {
@@ -312,6 +310,8 @@ void applyRedirectPolicy(CURL* curl, const Request& req)
         curl_easy_setopt(curl, CURLOPT_MAXREDIRS, (long) req.maxRedirects);
 }
 
+constexpr auto noExpectContinue = "Expect:";
+
 void applyCommonOptions(CURL* curl, const Request& req, CurlSlist& headers)
 {
     if (req.url.empty())
@@ -342,13 +342,17 @@ void applyCommonOptions(CURL* curl, const Request& req, CurlSlist& headers)
         line.append(": ").append(v);
         headers.list = curl_slist_append(headers.list, line.c_str());
     }
+
+    if (!req.hasHeader("Expect"))
+        headers.list = curl_slist_append(headers.list, noExpectContinue);
+
     if (headers.list)
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers.list);
 }
 
 void watchTransfer(CURL* curl, TransferWatch& watch)
 {
-    if (!watch.needsCallback())
+    if (!watch.needsWatching())
         return;
 
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -393,9 +397,9 @@ CURLcode finishedTransferResult(CURLM* multi)
     return CURLE_OK;
 }
 
-CURLcode performWatchingForCancel(CURL* easy, const TransferWatch& watch)
+CURLcode performWatched(CURL* easy, const TransferWatch& watch)
 {
-    if (!watch.canBeCancelled())
+    if (!watch.needsWatching())
         return curl_easy_perform(easy);
 
     auto multi = CurlMulti(easy);
@@ -455,7 +459,7 @@ Response httpRequestInternal(const Request& req)
     watch.reportNothing();
     watchTransfer(curl.handle, watch);
 
-    auto rc = performWatchingForCancel(curl.handle, watch);
+    auto rc = performWatched(curl.handle, watch);
     if (rc != CURLE_OK)
         throwTransferError(rc, {sink.tooLarge, watch.wentIdle(), false}, req);
 
@@ -607,7 +611,7 @@ Response streamResponseInternal(const Request& req,
     watch.reportNothing();
     watchTransfer(curl.handle, watch);
 
-    auto rc = performWatchingForCancel(curl.handle, watch);
+    auto rc = performWatched(curl.handle, watch);
     if (rc != CURLE_OK)
         throwTransferError(rc, {sink.tooLarge, watch.wentIdle(), false}, req);
 
@@ -652,7 +656,7 @@ Response downloadFileInternal(const Request& req,
     curl_easy_setopt(curl.handle, CURLOPT_WRITEFUNCTION, writeToFile);
     curl_easy_setopt(curl.handle, CURLOPT_WRITEDATA, &sink);
 
-    auto rc = performWatchingForCancel(curl.handle, watch);
+    auto rc = performWatched(curl.handle, watch);
 
     if (rc == CURLE_OK && !sink.decide())
         rc = CURLE_WRITE_ERROR;

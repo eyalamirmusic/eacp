@@ -27,7 +27,7 @@ std::string appliedText(const std::function<Float(const Float&)>& body)
 }
 } // namespace
 
-auto tApplyChain = test("MLGraph/Apply/inputsConstantsAndBinaries") = []
+auto tApplyChain = test("MLGraphApply/inputsConstantsAndBinaries") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {4}, DType::float16);
@@ -45,7 +45,7 @@ auto tApplyChain = test("MLGraph/Apply/inputsConstantsAndBinaries") = []
               "} -> (y);\n");
 };
 
-auto tApplyBinaries = test("MLGraph/Apply/everyArithmeticOperator") = []
+auto tApplyBinaries = test("MLGraphApply/everyArithmeticOperator") = []
 {
     auto graph = Graph {};
     auto a = graph.input("a", {2, 3}, DType::float32);
@@ -62,7 +62,7 @@ auto tApplyBinaries = test("MLGraph/Apply/everyArithmeticOperator") = []
         text, "tensor<fp32, [2, 3]> y = real_div(x = sub_2, y = add_4);"));
 };
 
-auto tApplyNegate = test("MLGraph/Apply/unaryMinusIsAMultiply") = []
+auto tApplyNegate = test("MLGraphApply/unaryMinusIsAMultiply") = []
 {
     auto negate = [](const Float& x) { return -x; };
     auto text = appliedText(negate);
@@ -70,7 +70,7 @@ auto tApplyNegate = test("MLGraph/Apply/unaryMinusIsAMultiply") = []
     check(Strings::contains(text, "y = mul(x = x, y = y_y);"));
 };
 
-auto tApplyCalls = test("MLGraph/Apply/everyLoweredCall") = []
+auto tApplyCalls = test("MLGraphApply/everyLoweredCall") = []
 {
     auto unary = [](const Float& x)
     {
@@ -98,7 +98,7 @@ auto tApplyCalls = test("MLGraph/Apply/everyLoweredCall") = []
     check(Strings::contains(calls, "tensor<fp16, []> pow_4_y = const()[val = 3];"));
 };
 
-auto tApplyClamp = test("MLGraph/Apply/clampIsClipOrAPairOfBounds") = []
+auto tApplyClamp = test("MLGraphApply/clampIsClipOrAPairOfBounds") = []
 {
     auto clampToUnit = [](const Float& x) { return clamp(x, -1.f, 1.f); };
     auto constant = appliedText(clampToUnit);
@@ -118,7 +118,7 @@ auto tApplyClamp = test("MLGraph/Apply/clampIsClipOrAPairOfBounds") = []
     check(Strings::contains(text, "y = minimum(x = maximum_2, y = y_y);"));
 };
 
-auto tApplyCompareSelect = test("MLGraph/Apply/comparisonsAndSelect") = []
+auto tApplyCompareSelect = test("MLGraphApply/comparisonsAndSelect") = []
 {
     auto body = [](const Float& x) { return select(x > 0.f, x, x * 0.1f); };
     auto text = appliedText(body);
@@ -148,7 +148,7 @@ auto tApplyCompareSelect = test("MLGraph/Apply/comparisonsAndSelect") = []
         check(Strings::contains(logic, op));
 };
 
-auto tApplyBroadcast = test("MLGraph/Apply/scalarTensorsBroadcast") = []
+auto tApplyBroadcast = test("MLGraphApply/scalarTensorsBroadcast") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {3, 4}, DType::float16);
@@ -169,7 +169,7 @@ auto tApplyBroadcast = test("MLGraph/Apply/scalarTensorsBroadcast") = []
     check(!Strings::contains(text, "scalar"));
 };
 
-auto tApplyVector = test("MLGraph/Apply/anyNumberOfOperands") = []
+auto tApplyVector = test("MLGraphApply/anyNumberOfOperands") = []
 {
     auto graph = Graph {};
     auto parts = Vector<Tensor> {};
@@ -189,7 +189,7 @@ auto tApplyVector = test("MLGraph/Apply/anyNumberOfOperands") = []
     check(identity == parts[0]);
 };
 
-auto tApplyRefusedCall = test("MLGraph/Apply/refusesACallWithNoLowering") = []
+auto tApplyRefusedCall = test("MLGraphApply/refusesACallWithNoLowering") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {4}, DType::float16);
@@ -200,7 +200,7 @@ auto tApplyRefusedCall = test("MLGraph/Apply/refusesACallWithNoLowering") = []
     check(failedWith(graph, "apply: Call 'sin' has no MIL lowering"));
 };
 
-auto tApplyRefusedKind = test("MLGraph/Apply/refusesVectorsAndSwizzles") = []
+auto tApplyRefusedKind = test("MLGraphApply/refusesVectorsAndSwizzles") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {4}, DType::float16);
@@ -210,7 +210,7 @@ auto tApplyRefusedKind = test("MLGraph/Apply/refusesVectorsAndSwizzles") = []
     check(failedWith(graph, "Swizzle"));
 };
 
-auto tApplyForeignValue = test("MLGraph/Apply/refusesAValueFromAnotherApply") = []
+auto tApplyForeignValue = test("MLGraphApply/refusesAValueFromAnotherApply") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {4}, DType::float16);
@@ -227,7 +227,7 @@ auto tApplyForeignValue = test("MLGraph/Apply/refusesAValueFromAnotherApply") = 
     check(failedWith(graph, "outside this apply"));
 };
 
-auto tApplyRefusedOperands = test("MLGraph/Apply/refusesOperandsThatDoNotFit") = []
+auto tApplyRefusedOperands = test("MLGraphApply/refusesOperandsThatDoNotFit") = []
 {
     auto body = [](const Float& a, const Float& b) { return a + b; };
 

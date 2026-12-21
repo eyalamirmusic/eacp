@@ -122,7 +122,7 @@ Graph encoderLayer(bool fused)
 }
 } // namespace
 
-auto tEncoderUnfused = test("MLGraph/Encoder/layerWithMatmulAttention") = []
+auto tEncoderUnfused = test("MLGraphEncoder/layerWithMatmulAttention") = []
 {
     auto graph = encoderLayer(false);
     buildChecked(graph);
@@ -131,7 +131,7 @@ auto tEncoderUnfused = test("MLGraph/Encoder/layerWithMatmulAttention") = []
           == Vector<std::int64_t> {positions, width});
 };
 
-auto tEncoderFused = test("MLGraph/Encoder/layerWithFusedAttention") = []
+auto tEncoderFused = test("MLGraphEncoder/layerWithFusedAttention") = []
 {
     auto graph = encoderLayer(true);
     buildChecked(graph);
@@ -155,7 +155,7 @@ int countOf(const MIL::Specification& specification, std::string_view type)
 }
 } // namespace
 
-auto tWhisperEncoder = test("MLGraph/Encoder/whisperTinyAtItsRealSizes") = []
+auto tWhisperEncoder = test("MLGraphWhisper/whisperTinyAtItsRealSizes") = []
 {
     auto graph = WhisperEncoder::enumeratedEncoderGraph();
     auto package = buildChecked(graph);
@@ -188,7 +188,7 @@ auto tWhisperEncoder = test("MLGraph/Encoder/whisperTinyAtItsRealSizes") = []
     check(package.weights.size() > 2 * 8'000'000);
 };
 
-auto tWhisperEncoderFixed = test("MLGraph/Encoder/whisperTinyAtOneFixedContext") = []
+auto tWhisperEncoderFixed = test("MLGraphWhisper/whisperTinyAtOneFixedContext") = []
 {
     auto graph = WhisperEncoder::fixedEncoderGraph(448);
     buildChecked(graph);

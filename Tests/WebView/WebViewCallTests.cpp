@@ -22,18 +22,41 @@ std::string callPageHtml()
            + "</body></html>";
 }
 
-// Builds a live WebView + bridge, loads the page, and pumps until the
-// page has registered its exposed functions.
-struct CallFixture
+struct CallView
 {
     WebView webView {};
     Window window {};
     WebViewBridge transport {webView};
+    int pagesReady = 0;
 
-    CallFixture()
+    CallView()
     {
         window.setContentView(webView);
-        loadUntilReady(webView, callPageHtml());
+        webView.addScriptMessageHandler(
+            "ready", [this](const std::string&) { ++pagesReady; });
+    }
+
+    void loadCallPage()
+    {
+        auto expected = pagesReady + 1;
+        webView.loadHTML(callPageHtml());
+
+        check(Threads::runEventLoopUntil([&] { return pagesReady >= expected; },
+                                         firstNavigationTimeout),
+              "the call page never posted ready");
+    }
+};
+
+// The group's one view, on a freshly loaded call page.
+struct CallFixture
+{
+    WebViewBridge& transport = loadFreshPage();
+
+    static WebViewBridge& loadFreshPage()
+    {
+        auto& view = sharedFixture<CallView>();
+        view.loadCallPage();
+        return view.transport;
     }
 };
 } // namespace
