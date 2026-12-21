@@ -9,6 +9,7 @@
 #include "../Texture/Sampler.h"
 #include "../Texture/Texture.h"
 #include "../Timing/FrameTimer.h"
+#include "PowerPreference.h"
 
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Containers.h>

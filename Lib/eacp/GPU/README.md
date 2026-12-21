@@ -28,6 +28,30 @@ State that is only valid on one `Device` — a kernel prepared for it — goes i
 `device.perDevice<T>()`: one `T` per `Device`, made on first use and destroyed
 with it, before the backend device. It is safe to ask for from any thread.
 
+## Choosing a GPU
+
+On a machine with more than one GPU — a laptop whose integrated GPU drives the
+display beside a discrete one — the GPU is chosen once per process, when the
+first `Device` comes up. Call `GPU::setPowerPreference` before that:
+
+```cpp
+GPU::setPowerPreference(GPU::PowerPreference::HighPerformance);
+```
+
+| Preference | Takes |
+| --- | --- |
+| `SystemDefault` (the default) | The first usable GPU in the system's order — on Linux the display GPU, unless `DRI_PRIME` or the driver's offload variables put another first |
+| `HighPerformance` | Discrete, then integrated, then virtual |
+| `LowPower` | Integrated, then discrete, then virtual |
+
+A CPU device (lavapipe) is taken only when no GPU qualifies, and between two
+of the same kind the earlier one wins. A call after the GPU was chosen has no
+effect and logs a warning. `EACP_GPU_POWER=default|low|high` (any case)
+overrides the call, and `EACP_VK_SOFTWARE=1` overrides both.
+`getPowerPreference()` answers what the choice uses, the variable included.
+
+Only Vulkan honours it so far; Metal, D3D12 and WebGPU store it and ignore it.
+
 ## The pieces
 
 | | |
@@ -6313,6 +6337,7 @@ EACP_REQUIRE_GPU=1 EACP_VK_SOFTWARE=1 ctest --test-dir build
 | Variable | What it does |
 | --- | --- |
 | `EACP_VK_SOFTWARE=1` | Prefers a `PHYSICAL_DEVICE_TYPE_CPU` device — Mesa's lavapipe. The mirror of `EACP_D3D12_WARP`, and for the same reason: a conformant reference implementation is how you tell your bug from the driver's. It inverts the preference order rather than filtering, so a machine whose only device is a real GPU still gets one. |
+| `EACP_GPU_POWER=default\|low\|high` | Overrides `GPU::setPowerPreference` ("Choosing a GPU" above): `default` takes the first usable device in the loader's order, `low` an integrated GPU first, `high` a discrete one first. `EACP_VK_SOFTWARE` wins over it. |
 | `EACP_REQUIRE_GPU=1` | Makes `GPUTests` fail when no device came up. Every other GPU test self-skips without one and ctest scores that as a pass, so a lane whose driver was never installed reports a full green suite that ran nothing; `DevicePresenceTests` is the one case that does not skip, and it prints the device's name either way. |
 | `EACP_VK_VALIDATION=1` | Enables `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs warnings and errors through `LOG`. Off by default — the layer costs several times the driver's own time per call. |
 | `EACP_REQUIRE_DISPLAY=1` | The swapchain's sibling of `EACP_REQUIRE_GPU`. `Tests/GPU/PresentTests-Linux.cpp` needs a display server — a compositor, or an X server where `EACP_WINDOW_SYSTEM=x11` — and every case in it self-skips without one, which ctest scores as a pass. This makes those cases fail instead, so a lane whose Weston or Xvfb session did not come up says so. Set it wherever the suite is run under a display server; leave it unset everywhere else. |

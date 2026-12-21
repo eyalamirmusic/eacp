@@ -102,6 +102,7 @@ target_sources(eacp-gpu PRIVATE
         CommandBuffer/CopyPlan.cpp
         Common/FencedPools.h
         Device/Device.cpp
+        Device/PowerPreference.cpp
         Frame/ComputePass.cpp
         Frame/Frame.cpp
         Frame/IndirectDrawPlan.cpp
