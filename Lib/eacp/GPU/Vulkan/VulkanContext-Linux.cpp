@@ -6,6 +6,7 @@
 #include "VulkanTypes.h"
 
 #include "../Codegen/UniformLayout.h"
+#include "../Device/AdapterSelection.h"
 #include "../Spirv/SpirvCompiler.h"
 
 #include <eacp/Core/App/Shutdown.h>
@@ -217,20 +218,20 @@ bool queryDepthResolvesBySampleZero(VkPhysicalDevice physical)
            && (resolve.supportedStencilResolveModes & sampleZero) != 0;
 }
 
-int deviceRank(VkPhysicalDeviceType type)
+AdapterKind adapterKindOf(VkPhysicalDeviceType type)
 {
     switch (type)
     {
         case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
-            return 4;
+            return AdapterKind::Discrete;
         case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
-            return 3;
+            return AdapterKind::Integrated;
         case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
-            return 2;
+            return AdapterKind::Virtual;
         case VK_PHYSICAL_DEVICE_TYPE_CPU:
-            return 1;
+            return AdapterKind::Cpu;
         default:
-            return 0;
+            return AdapterKind::Other;
     }
 }
 
@@ -1031,66 +1032,66 @@ bool VulkanShared::selectPhysicalDevice()
     vkEnumeratePhysicalDevices(instance, &count, candidates.data());
 
     const auto preferSoftware = prefersSoftwareDevice();
+    const auto preference = claimPowerPreference();
 
-    auto best = VkPhysicalDevice {VK_NULL_HANDLE};
-    auto bestRank = -1;
-    auto capabilities = DeviceCapabilities {};
+    auto candidateProperties = Vector<VkPhysicalDeviceProperties> {};
+    auto candidateCapabilities = Vector<DeviceCapabilities> {};
+    auto descriptors = Vector<AdapterCandidate> {};
 
     for (auto candidate: candidates)
     {
-        VkPhysicalDeviceProperties candidateProperties = {};
-        vkGetPhysicalDeviceProperties(candidate, &candidateProperties);
+        VkPhysicalDeviceProperties candidateProperty = {};
+        vkGetPhysicalDeviceProperties(candidate, &candidateProperty);
 
-        if (candidateProperties.apiVersion < VK_API_VERSION_1_1)
+        auto capability = DeviceCapabilities {};
+        auto eligible = false;
+
+        if (candidateProperty.apiVersion < VK_API_VERSION_1_1)
         {
             LOG("Vulkan: ",
-                candidateProperties.deviceName,
+                candidateProperty.deviceName,
                 " offers API ",
-                apiVersionText(candidateProperties.apiVersion),
+                apiVersionText(candidateProperty.apiVersion),
                 "; eacp needs 1.1, so it is skipped");
-            continue;
         }
-
-        const auto candidateCapabilities =
-            probeCapabilities(candidate, candidateProperties.apiVersion);
-
-        if (!candidateCapabilities.meetsFloor())
+        else
         {
-            LOG("Vulkan: ",
-                candidateProperties.deviceName,
-                " (API ",
-                apiVersionText(candidateProperties.apiVersion),
-                ") lacks ",
-                Strings::join(candidateCapabilities.describeMissingFloor(), ", "),
-                ", so it is skipped");
-            continue;
+            capability = probeCapabilities(candidate, candidateProperty.apiVersion);
+
+            if (!capability.meetsFloor())
+            {
+                LOG("Vulkan: ",
+                    candidateProperty.deviceName,
+                    " (API ",
+                    apiVersionText(candidateProperty.apiVersion),
+                    ") lacks ",
+                    Strings::join(capability.describeMissingFloor(), ", "),
+                    ", so it is skipped");
+            }
+            else
+            {
+                eligible = findQueueFamily(candidate) >= 0;
+            }
         }
 
-        if (findQueueFamily(candidate) < 0)
-            continue;
-
-        const auto isSoftware =
-            candidateProperties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
-
-        // Inverts the order rather than filtering, so a real GPU is still found.
-        const auto rank =
-            preferSoftware
-                ? (isSoftware ? 5 : deviceRank(candidateProperties.deviceType))
-                : deviceRank(candidateProperties.deviceType);
-
-        if (rank > bestRank)
-        {
-            bestRank = rank;
-            best = candidate;
-            properties = candidateProperties;
-            capabilities = candidateCapabilities;
-        }
+        candidateProperties.add(candidateProperty);
+        candidateCapabilities.add(capability);
+        descriptors.add(AdapterCandidate {
+            adapterKindOf(candidateProperty.deviceType), eligible});
     }
 
-    if (best == VK_NULL_HANDLE)
+    const auto chosen =
+        chooseAdapter(std::span<const AdapterCandidate> {descriptors.data(),
+                                                         descriptors.getSize()},
+                      preference,
+                      preferSoftware);
+
+    if (!chosen)
         return false;
 
-    physicalDevice = best;
+    physicalDevice = candidates[*chosen];
+    properties = candidateProperties[*chosen];
+    const auto capabilities = candidateCapabilities[*chosen];
     queueFamily = static_cast<std::uint32_t>(findQueueFamily(physicalDevice));
     adapterName = properties.deviceName;
 
@@ -1135,6 +1136,14 @@ bool VulkanShared::selectPhysicalDevice()
         apiVersionText(properties.apiVersion),
         coreFloor ? ", core 1.3" : ", 1.3 features through extensions",
         renderPassPath ? ", render passes)" : ", dynamic rendering)");
+
+    LOG("Vulkan: chose device ",
+        *chosen,
+        " of ",
+        descriptors.getSize(),
+        " for power preference ",
+        describePowerPreference(preference),
+        preferSoftware ? ", with EACP_VK_SOFTWARE preferring a CPU device" : "");
 
     return true;
 }

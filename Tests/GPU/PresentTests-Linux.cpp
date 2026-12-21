@@ -3,10 +3,16 @@
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
+#include <eacp/Core/Utils/Format.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Core/Utils/Time.h>
 
+#include <volk.h>
+
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <string>
 
 // Without a display server these skip, which ctest scores as a pass, so
@@ -127,6 +133,155 @@ bool embeddingIsPossible()
 {
     return getEnvValue("EACP_WINDOW_SYSTEM") == "x11";
 }
+
+// Swaps volk's process-wide vkAcquireNextImageKHR for one that answers its
+// first call with VK_TIMEOUT; main thread only, restored on destruction.
+struct AcquireTimingOutOnce
+{
+    AcquireTimingOutOnce()
+    {
+        attempts = 0;
+        real = vkAcquireNextImageKHR;
+        vkAcquireNextImageKHR = acquire;
+    }
+
+    ~AcquireTimingOutOnce() { vkAcquireNextImageKHR = real; }
+
+    AcquireTimingOutOnce(const AcquireTimingOutOnce&) = delete;
+    AcquireTimingOutOnce& operator=(const AcquireTimingOutOnce&) = delete;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL acquire(VkDevice device,
+                                                  VkSwapchainKHR swapchain,
+                                                  std::uint64_t timeout,
+                                                  VkSemaphore semaphore,
+                                                  VkFence fence,
+                                                  std::uint32_t* index)
+    {
+        if (++attempts == 1)
+            return VK_TIMEOUT;
+
+        return real(device, swapchain, timeout, semaphore, fence, index);
+    }
+
+    static inline PFN_vkAcquireNextImageKHR real = nullptr;
+    static inline int attempts = 0;
+};
+
+struct AcquireResultCount
+{
+    VkResult result;
+    const char* name;
+    int count = 0;
+};
+
+// Wraps volk's process-wide vkAcquireNextImageKHR to time every real call;
+// main thread only, restored on destruction.
+struct AcquireTimings
+{
+    AcquireTimings()
+    {
+        durations = {};
+        stalls = 0;
+        resultCounts = {{
+            {VK_SUCCESS, "VK_SUCCESS"},
+            {VK_SUBOPTIMAL_KHR, "VK_SUBOPTIMAL_KHR"},
+            {VK_TIMEOUT, "VK_TIMEOUT"},
+            {VK_NOT_READY, "VK_NOT_READY"},
+            {VK_ERROR_OUT_OF_DATE_KHR, "VK_ERROR_OUT_OF_DATE_KHR"},
+            {VK_RESULT_MAX_ENUM, "other"},
+        }};
+
+        real = vkAcquireNextImageKHR;
+        vkAcquireNextImageKHR = acquire;
+    }
+
+    ~AcquireTimings() { vkAcquireNextImageKHR = real; }
+
+    AcquireTimings(const AcquireTimings&) = delete;
+    AcquireTimings& operator=(const AcquireTimings&) = delete;
+
+    static constexpr auto stallMilliseconds = 50.0;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL acquire(VkDevice device,
+                                                  VkSwapchainKHR swapchain,
+                                                  std::uint64_t timeout,
+                                                  VkSemaphore semaphore,
+                                                  VkFence fence,
+                                                  std::uint32_t* index)
+    {
+        auto stopwatch = Time::Stopwatch {};
+        const auto result =
+            real(device, swapchain, timeout, semaphore, fence, index);
+        const auto milliseconds = stopwatch.elapsedMilliseconds();
+
+        durations.add(milliseconds);
+        countResult(result);
+
+        if (milliseconds > stallMilliseconds || result == VK_TIMEOUT
+            || result == VK_NOT_READY)
+            ++stalls;
+
+        return result;
+    }
+
+    static void countResult(VkResult result)
+    {
+        for (auto& entry: resultCounts)
+        {
+            if (entry.result == result || entry.result == VK_RESULT_MAX_ENUM)
+            {
+                ++entry.count;
+                return;
+            }
+        }
+    }
+
+    // "VK_SUCCESS x180, VK_TIMEOUT x1"
+    static std::string describeResults()
+    {
+        auto text = std::string {};
+
+        for (const auto& entry: resultCounts)
+        {
+            if (entry.count == 0)
+                continue;
+
+            if (!text.empty())
+                text += ", ";
+
+            text += Strings::format("{} x{}", entry.name, entry.count);
+        }
+
+        return text.empty() ? "none" : text;
+    }
+
+    static std::string summary()
+    {
+        return Strings::format(
+            "{} acquires, {} stalled (>{} ms, VK_TIMEOUT or VK_NOT_READY), "
+            "max {:.2f} ms, p99 {:.2f} ms, results: {}",
+            durations.size(),
+            stalls,
+            stallMilliseconds,
+            durations.maximum(),
+            durations.percentile(0.99),
+            describeResults());
+    }
+
+    static inline PFN_vkAcquireNextImageKHR real = nullptr;
+    static inline Time::Samples durations;
+    static inline int stalls = 0;
+    static inline std::array<AcquireResultCount, 6> resultCounts;
+};
+
+double acquireStallSeconds()
+{
+    constexpr auto defaultSeconds = 3.0;
+    const auto seconds =
+        Strings::parseOr(getEnvValue("EACP_ACQUIRE_STALL_SECONDS"), defaultSeconds);
+
+    return seconds > 0.0 ? seconds : defaultSeconds;
+}
 } // namespace
 
 auto tWindowPresentsAFrame = test("Present/aShownWindowPresentsAFrame") = []
@@ -235,6 +390,104 @@ auto tOnDemandFrames = test("Present/renderNowAndRepaintEachPresentOneFrame") = 
 
     check(view.renders == afterRenderNow + 1,
           "repaint() rendered more than one frame");
+};
+
+// A timed-out acquire leaves nothing on screen and nothing else will ask again,
+// so the view has to retry the repaint itself.
+auto tRepaintSurvivesAcquireTimeout =
+    test("Present/aRepaintRetriesAfterAnAcquireTimeout") = []
+{
+    if (noDeviceOrDisplay())
+        return;
+
+    auto view = CountingView {};
+    auto window = Graphics::Window {windowSized(320, 240)};
+    showWith(window, view);
+
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "no frame was presented within the timeout");
+
+    const auto afterFirst = view.renders;
+    view.repaint();
+    check(Threads::runEventLoopUntil([&] { return view.renders > afterFirst; },
+                                     presentTimeout),
+          "repaint() never reached the view");
+    check(vkAcquireNextImageKHR != nullptr);
+
+    constexpr auto startupSettling = Time::MS {250};
+    Threads::runEventLoopFor(startupSettling);
+
+    const auto beforeTimeout = view.renders;
+    auto timeout = AcquireTimingOutOnce {};
+    view.repaint();
+
+    const auto recovered = Threads::runEventLoopUntil(
+        [&] { return view.renders > beforeTimeout; }, Time::MS {1000});
+
+    check(AcquireTimingOutOnce::attempts > 0, "repaint() never acquired an image");
+    check(recovered,
+          "after an acquire timed out, nothing rendered until the next "
+          "repaint() request");
+};
+
+// Times the driver's real acquires; EACP_ACQUIRE_STALL_SECONDS sets how long
+// it renders (3 s by default).
+auto tSteadyRenderingNeverStallsOnAcquire =
+    test("Present/steadyRenderingNeverStallsOnAcquire") = []
+{
+    if (noDeviceOrDisplay())
+        return;
+
+    auto view = CountingView {};
+    auto window = Graphics::Window {windowSized(320, 240)};
+    showWith(window, view);
+
+    view.setContinuous(true);
+
+    check(
+        Threads::runEventLoopUntil([&] { return view.renders > 0; }, presentTimeout),
+        "continuous mode never presented a frame");
+    check(vkAcquireNextImageKHR != nullptr);
+
+    constexpr auto startupSettling = Time::MS {250};
+    Threads::runEventLoopFor(startupSettling);
+
+    const auto seconds = acquireStallSeconds();
+    const auto rendersBefore = view.renders;
+
+    {
+        auto timings = AcquireTimings {};
+        Threads::runEventLoopFor(
+            Time::MS {static_cast<std::int64_t>(seconds * 1000.0)});
+    }
+
+    view.setContinuous(false);
+
+    const auto rendered = view.renders - rendersBefore;
+    const auto summary = AcquireTimings::summary();
+
+    std::printf("Present/steadyRenderingNeverStallsOnAcquire: %d frames in %.1f s, "
+                "%s\n",
+                rendered,
+                seconds,
+                summary.c_str());
+    std::fflush(stdout);
+
+    constexpr auto minimumFramesPerSecond = 10.0;
+    const auto minimumFrames = static_cast<int>(seconds * minimumFramesPerSecond);
+
+    check(rendered >= minimumFrames
+              && AcquireTimings::durations.size() >= minimumFrames,
+          Strings::format("too few frames to judge acquire timing: {} rendered and "
+                          "{} acquires in {:.1f} s, at least {} wanted",
+                          rendered,
+                          AcquireTimings::durations.size(),
+                          seconds,
+                          minimumFrames));
+
+    check(AcquireTimings::stalls == 0,
+          "vkAcquireNextImageKHR stalled during steady rendering: " + summary);
 };
 
 auto tResizeFollowsTheView = test("Present/resizeReachesTheSwapchain") = []

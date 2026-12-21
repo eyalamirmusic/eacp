@@ -997,6 +997,7 @@ those steps run.
 | `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` | WebKit's own: turns off its bubblewrap sandbox, which cannot start in an unprivileged container. For tests only |
 | `EACP_HEADLESS=1` | Builds every window with no surface and never shows it; the GPU tests still run on lavapipe with no display server |
 | `EACP_VK_SOFTWARE=1` | Prefers a CPU Vulkan device (Mesa's lavapipe), mirroring `EACP_D3D12_WARP` |
+| `EACP_GPU_POWER=default\|low\|high` | Which GPU the Vulkan device takes: the first usable one in the loader's order (the display GPU), an integrated one first, or a discrete one first. Overrides `GPU::setPowerPreference` |
 | `EACP_VK_VALIDATION=1` | Enables `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs |
 | `EACP_VK_RENDER_PASSES=1` | Runs a Vulkan 1.3 device on the render-pass path a 1.1 device takes |
 | `EACP_VK_LEGACY_SYNC=1` | Runs a device with `VK_KHR_synchronization2` on the Vulkan 1.0 barrier and submit path a device without it takes |
