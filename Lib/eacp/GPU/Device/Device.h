@@ -9,6 +9,7 @@
 #include "../Texture/Sampler.h"
 #include "../Texture/Texture.h"
 #include "../Timing/FrameTimer.h"
+#include "PowerPreference.h"
 
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <eacp/Core/Utils/Containers.h>
@@ -160,6 +161,20 @@ public:
     // Not whether the fallback is used: usesRayQueryFallback answers that.
     bool isRayQueryFallbackForced() const;
 
+    // A platform temporal upscaler; where false, TemporalUpscaler runs on the
+    // compute fallback. MetalFX's temporal scaler on Apple (macOS 13, iOS 16);
+    // false elsewhere for now.
+    bool supportsNativeUpscaling() const;
+
+    bool usesUpscalerFallback() const;
+
+    // Applies to upscalers made from now on. Starts as EACP_UPSCALER_FALLBACK
+    // says (1 forces it).
+    void setUpscalerFallback(bool forced);
+
+    // Not whether the fallback is used: usesUpscalerFallback answers that.
+    bool isUpscalerFallbackForced() const;
+
     // Where false, a SampleCount query only answers whether anything passed.
     bool supportsOcclusionSampleCounts() const;
 
@@ -282,6 +297,9 @@ private:
     bool rayQueryFallbackForced = rayQueryFallbackRequested();
 
     bool buildsHardwareRayQueries() const;
+
+    static bool upscalerFallbackRequested();
+    bool upscalerFallbackForced = upscalerFallbackRequested();
 
     struct PerDeviceObjects;
     static std::shared_ptr<PerDeviceObjects> makePerDeviceObjects();

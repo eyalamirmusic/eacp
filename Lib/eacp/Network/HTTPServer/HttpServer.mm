@@ -7,10 +7,10 @@
 #include <eacp/Core/Apple/CFRef.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <CoreFoundation/CoreFoundation.h>
 
-#include <fcntl.h>
 #include <netinet/tcp.h>
 
 #include <atomic>
@@ -95,12 +95,6 @@ std::string receiveFromFd(int fd)
 
     received.resize((std::size_t) n);
     return received;
-}
-
-void makeBlocking(int fd)
-{
-    auto flags = ::fcntl(fd, F_GETFL, 0);
-    ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
 }
 
 void readPeerEndpoint(int fd, std::string& addr, int& port)
@@ -458,7 +452,7 @@ void Server::Impl::startStreamingThread(int fd,
                                         StreamingExchangeHandler streamingHandler)
 {
     joinFinishedStreamingThreads();
-    makeBlocking(fd);
+    Posix::setNonBlocking(fd, false);
 
     auto hasFinished = std::make_shared<std::atomic<bool>>(false);
     auto lock = Threads::ScopedLock(streamingMutex);

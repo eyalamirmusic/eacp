@@ -16,6 +16,14 @@ void callAsync(const Callback& func)
     getEventLoop().call(func);
 }
 
+void callOnMessageThread(const Callback& func)
+{
+    if (isMainThread())
+        func();
+    else
+        callAsync(func);
+}
+
 void runEventLoop(const Callback& func)
 {
     scheduleStartup(func);

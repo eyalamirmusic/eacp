@@ -164,12 +164,21 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Posix::UniqueFd` (`UniqueFd.h`, POSIX sources only) — move-only owner of a
   file descriptor closed with `close`; any negative value is empty; `get`,
   `release`, `reset`. Beside it `openCloseOnExecPipe()` (an `FdPipe` of two
-  close-on-exec ends, both empty on failure) and `retryOnEintr(fn)`
+  close-on-exec ends, both empty on failure), `retryOnEintr(fn)`,
+  `setNonBlocking(fd, enabled = true)` (toggles only `O_NONBLOCK`; false on
+  failure), `wouldBlock(errno)` (`EAGAIN` or `EWOULDBLOCK`) and `WakePipe`, a
+  self-pipe to poll on: `signal()` from any thread leaves `readFd()` readable
+  until `drain()`
 
 ## Time — `Core/Utils/Time.h` (`eacp::Time`)
 
 - `MS` — a millisecond count, the unit every eacp API takes; `MS + MS`, `MS * int64`
 - `sleep(MS)` / `sleepMS(int)` — block the calling thread
+- `Instant` (`Utils/Instant.h`, included by `Time.h`) — a steady-clock point
+  in int64 `nanoseconds`, the same clock as `std::chrono::steady_clock`:
+  `Instant::now()`, `Instant ± MS` (saturating), `Instant - Instant` →
+  `Nanoseconds` (`count`, `milliseconds()`, `seconds()` as double),
+  `secondsSinceClockEpoch()`, ordered; `Instant {}` is the clock's epoch
 - `Deadline(timeout)` — `expired()`, `remaining()`
 - `waitUntil(condition, timeout, poll = 10 ms)` — sleep-poll `condition` off
   the event loop until it holds or `timeout` passes; true if it held. For
@@ -188,6 +197,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   leave the process
 - `formatIso8601(MS)` — UTC as ISO 8601 with milliseconds,
   `2026-10-27T18:48:02.569Z`
+- `formatLocalTimeOfDay(MS)` — local time of day with milliseconds,
+  `18:48:02.569`, as log lines are stamped
 
 ## Encoding and archives — `Core/Utils/Base64.h`, `Core/Utils/Hash.h`, `Core/Utils/Zip.h`
 
@@ -258,14 +269,15 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Apps::commandLineArgs()` / `setCommandLineArgs` (`AppEnvironment.h`)
 - `Apps::getAppEnvironment()` — headless flag and arguments
 - `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
-- `Apps::quit`, `restart`, `openExternalURL`, `setAppBadge`, `setQuitHandler`
+- `Apps::quit`, `restart` (`App.h`); `openExternalURL`, `setAppBadge`
+  (`AppShell.h`); `setQuitHandler` (`AppEvents.h`)
 - `Apps::addShutdownCallback(cb, ShutdownOrder)` / `createAppScoped<T>(args...)`
   (`Shutdown.h`) — run or destroy at app shutdown (and `restart()`),
   last-registered first; `ShutdownOrder::last` runs after every normal one,
   and is where the shared pool's stop and the launched threads' join live
 - `chooseFile` / `chooseFiles` / `chooseSaveFile` / `chooseDirectory` (+
-  `Async`) — pickers; `chooseMediaAsync` — photos and videos (the photo
-  library on iOS, a filtered file chooser elsewhere)
+  `Async`) (`FilePicker.h`) — pickers; `chooseMediaAsync` — photos and
+  videos (the photo library on iOS, a filtered file chooser elsewhere)
 - `Clipboard::copyText`, `copyFiles`, `getText`, `hasText`, `getFiles`,
   `hasFiles` (`Clipboard.h`); `copyImage`, `getImage`, `hasImage` are
   Graphics' (`Graphics/Image/ClipboardImage.h`)
@@ -313,6 +325,15 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `callAsync(func)` — run on the main thread
 - `callAfter(MS, func)` — run on the main thread later
+- `callOnMessageThread(func)` — run inline on the main thread, else
+  `callAsync`; `callOnMessageThread(weak_ptr<T>, func(T&))` does the same only
+  while the target lives, instead of a `weak.lock()` check in the lambda
+- `AsyncScope` (`AsyncScope.h`) — a member that posts work for its owner:
+  `call(func)`, `callAfter(MS, func)`, `callOnMessageThread(func)` (inline on
+  the main thread), and `wrap(func)` for a sink on another thread; what has not
+  started when the owner is destroyed, on any thread, is skipped, and the
+  destructor waits for a callback already running. Use it instead of a
+  `weak_ptr` or `shared_ptr<bool>` alive flag in the lambda
 - `Timer(cb, MS | Hz)` — periodic callback
 - `Thread` — joining thread, `start`, `join`; `ThreadOptions` name
   ("EACP Thread"), priority (`Normal`) and `realtime` (`RealtimeOptions`,
@@ -345,8 +366,7 @@ become U+FFFD, one per maximal subpart) and none failing:
   constant-initialized, so not for a namespace-scope global; use a
   function-local static
 - `ConditionVariable` (`Mutex.h`) — `notifyOne`/`notifyAll`, `wait`,
-  `waitFor(lock, MS[, pred])`, `waitUntil(lock, SteadyDeadline[, pred])`;
-  `SteadyDeadline::now()`/`after(MS)`/`from(steady_clock::time_point)`
+  `waitFor(lock, MS[, pred])`, `waitUntil(lock, Time::Instant[, pred])`
 - `keepWindowsErrorReportingOn()` (`ThreadUtils-Windows.h`) — stop eacp hiding crashes from Windows Error Reporting
 
 ## Plugins — `Core/Plugins/`

@@ -6,12 +6,13 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <d3d11.h>
 #include <dxgi1_2.h>
 
 #include <algorithm>
-#include <chrono>
+#include <cstdint>
 #include <optional>
 
 namespace eacp::Graphics
@@ -63,14 +64,25 @@ InjectedFaults& injectedFaults()
 
 struct RetryDelays
 {
-    std::chrono::milliseconds first {500};
-    std::chrono::milliseconds longest {30000};
+    Time::MS first {500};
+    Time::MS longest {30000};
 };
 
 RetryDelays& retryDelays()
 {
     static auto delays = RetryDelays {};
     return delays;
+}
+
+Time::MS roundUpToMS(Time::Nanoseconds duration)
+{
+    constexpr auto nanosecondsPerMS = std::int64_t {1'000'000};
+    auto wholeMS = duration.count / nanosecondsPerMS;
+
+    if (wholeMS * nanosecondsPerMS < duration.count)
+        ++wholeMS;
+
+    return Time::MS {wholeMS};
 }
 } // namespace
 
@@ -94,8 +106,7 @@ HRESULT takeInjectedDeviceFault(DeviceFault point)
 
 void setDeviceRecoveryRetryDelays(Time::MS first, Time::MS longest)
 {
-    retryDelays() = {std::chrono::milliseconds {first.count},
-                     std::chrono::milliseconds {longest.count}};
+    retryDelays() = {first, longest};
 }
 } // namespace Detail
 
@@ -130,7 +141,7 @@ public:
 
     void retryRecoveryIfDue()
     {
-        if (retryDue && Clock::now() >= *retryDue)
+        if (retryDue && Time::Instant::now() >= *retryDue)
             retryRecovery();
     }
 
@@ -139,12 +150,12 @@ public:
         if (!retryDue)
             return;
 
-        const auto untilDue = *retryDue - Clock::now();
+        const auto untilDue = *retryDue - Time::Instant::now();
 
-        if (untilDue <= Clock::duration::zero())
+        if (untilDue.count <= 0)
             retryRecovery();
         else
-            scheduleRetry(std::chrono::ceil<std::chrono::milliseconds>(untilDue));
+            scheduleRetry(roundUpToMS(untilDue));
     }
 
     bool recoverFromDeviceLoss(HRESULT hr)
@@ -384,8 +395,8 @@ private:
                  "retrying, from every {} ms up to every {} s.",
                  what,
                  static_cast<unsigned long>(hr),
-                 retryDelays().first.count(),
-                 retryDelays().longest.count() / 1000);
+                 retryDelays().first.count,
+                 retryDelays().longest.count / 1000);
 
         retryDelay = recoveryFailing
                          ? std::min(retryDelay * 2, retryDelays().longest)
@@ -395,14 +406,14 @@ private:
         if (!d2dFactory)
             return;
 
-        retryDue = Clock::now() + retryDelay;
+        retryDue = Time::Instant::now() + retryDelay;
         scheduleRetry(retryDelay);
     }
 
-    void scheduleRetry(std::chrono::milliseconds delay)
+    void scheduleRetry(Time::MS delay)
     {
         const auto token = ++retryToken;
-        Threads::callAfter(Time::MS {delay.count()},
+        Threads::callAfter(delay,
                            [this, token]
                            {
                                if (token == retryToken)
@@ -443,15 +454,13 @@ private:
         dwriteFactory.Reset();
     }
 
-    using Clock = std::chrono::steady_clock;
-
     bool initialized = false;
     uint64_t generation = 1;
 
     bool compositionWanted = false;
     bool recoveryFailing = false;
-    std::chrono::milliseconds retryDelay = retryDelays().first;
-    std::optional<Clock::time_point> retryDue;
+    Time::MS retryDelay = retryDelays().first;
+    std::optional<Time::Instant> retryDue;
     static inline uint64_t retryToken = 0;
 
     ComPtr<ID3D11Device> d3dDevice;

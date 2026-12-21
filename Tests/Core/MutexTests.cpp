@@ -3,9 +3,10 @@
 
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <atomic>
-#include <chrono>
+#include <cstdint>
 #include <vector>
 
 using namespace nano;
@@ -373,21 +374,10 @@ auto tWaitUntilPast = test("ConditionVariable/waitUntilAPastDeadlineReturns") = 
     auto mutex = Mutex {};
     auto condition = ConditionVariable {};
     auto lock = ScopedLock(mutex);
-    auto past = SteadyDeadline {SteadyDeadline::now().nanoseconds - 1'000'000};
+    auto past = Time::Instant::now() - Time::MS {1};
 
     check(!condition.waitUntil(lock, past));
-    check(SteadyDeadline::after(Time::MS {1}).nanoseconds
-          > SteadyDeadline::now().nanoseconds);
-};
-
-auto tFromTimePoint = test("ConditionVariable/steadyDeadlineFromATimePoint") = []
-{
-    auto before = SteadyDeadline::now().nanoseconds;
-    auto fromChrono = SteadyDeadline::from(std::chrono::steady_clock::now());
-    auto after = SteadyDeadline::now().nanoseconds;
-
-    check(fromChrono.nanoseconds >= before);
-    check(fromChrono.nanoseconds <= after);
+    check(!condition.waitUntil(lock, Time::Instant {}));
 };
 
 auto tFarDeadline = test("ConditionVariable/waitUntilAFarDeadlineIsSafe") = []
@@ -406,7 +396,7 @@ auto tFarDeadline = test("ConditionVariable/waitUntilAFarDeadlineIsSafe") = []
                               condition.notifyAll();
                           }};
 
-    auto farthest = SteadyDeadline {0x7fffffffffffffffLL};
+    auto farthest = Time::Instant::now() + Time::MS {INT64_MAX};
     auto satisfied = false;
 
     {

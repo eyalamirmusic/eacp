@@ -6,6 +6,7 @@
 #include "Thread.h"
 #include "ThreadUtils-Windows.h"
 #include "../App/App.h"
+#include "../App/AppShell.h"
 #include "../Plugins/ModuleInfo.h"
 #include "../Utils/Environment.h"
 #include "../Utils/Singleton.h"

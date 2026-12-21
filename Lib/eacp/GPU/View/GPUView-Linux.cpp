@@ -6,15 +6,16 @@
 #include "../Vulkan/VulkanSurface.h"
 #include "../Vulkan/VulkanTypes.h"
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/View/View-Linux.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -25,6 +26,8 @@ namespace eacp::GPU
 namespace
 {
 constexpr auto acquireTimeoutNanoseconds = std::uint64_t {100000000};
+constexpr auto firstRepaintRetryDelay = Time::MS {16};
+constexpr auto longestRepaintRetryDelay = Time::MS {1000};
 
 VkCompositeAlphaFlagBitsKHR
     chooseCompositeAlpha(const VkSurfaceCapabilitiesKHR& capabilities,
@@ -76,7 +79,7 @@ struct GPUView::Native
         record.onAvailable = [this] { surfaceAvailable(); };
         record.onLost = [this] { surfaceLost(); };
         record.onResized = [this] { surfaceResized(); };
-        record.onRepaint = [this] { render(); };
+        record.onRepaint = [this] { repaintOnDemand(); };
         record.onFrameDone = [this] { frameCallbackArrived(); };
     }
 
@@ -144,23 +147,21 @@ struct GPUView::Native
             return;
 
         const auto generation = ++skippedTickGeneration;
-        const auto alive = std::weak_ptr<int> {lifetime};
         const auto margin = Time::MS {50};
         const auto interval = Time::MS {1000 / std::max(maxFps, 1)};
 
-        Threads::callAfter(interval + margin,
-                           [this, alive, generation]
-                           {
-                               if (alive.expired()
-                                   || generation != skippedTickGeneration)
-                                   return;
+        async.callAfter(interval + margin,
+                        [this, generation]
+                        {
+                            if (generation != skippedTickGeneration)
+                                return;
 
-                               if (!continuous || !record.frameCallbackPending)
-                                   return;
+                            if (!continuous || !record.frameCallbackPending)
+                                return;
 
-                               watchdogTickUnanswered = true;
-                               continuousTick(false);
-                           });
+                            watchdogTickUnanswered = true;
+                            continuousTick(false);
+                        });
     }
 
     float surfaceScale() const
@@ -208,8 +209,6 @@ struct GPUView::Native
 
     bool tickIsDue()
     {
-        using Clock = std::chrono::steady_clock;
-
         if (maxFps <= 0)
         {
             pacingStarted = false;
@@ -217,7 +216,7 @@ struct GPUView::Native
         }
 
         const auto interval = 1.0 / static_cast<double>(maxFps);
-        const auto now = Clock::now();
+        const auto now = Time::Instant::now();
 
         if (!pacingStarted)
         {
@@ -226,7 +225,7 @@ struct GPUView::Native
             accumulated = interval;
         }
 
-        const auto period = std::chrono::duration<double>(now - lastTick).count();
+        const auto period = (now - lastTick).seconds();
         lastTick = now;
         accumulated += period;
 
@@ -803,9 +802,9 @@ struct GPUView::Native
     }
 
     // Not re-entrant: a repaint() from inside view.render() is dropped.
-    void render()
+    bool render()
     {
-        render([this](Frame& frame) { view.render(frame); });
+        return render([this](Frame& frame) { view.render(frame); });
     }
 
     bool render(const std::function<void(Frame&)>& draw)
@@ -817,7 +816,36 @@ struct GPUView::Native
         const auto rendered = renderOneFrame(draw);
         rendering = false;
 
+        if (rendered)
+            repaintRetryDelay = firstRepaintRetryDelay;
+
         return rendered;
+    }
+
+    void repaintOnDemand()
+    {
+        if (render() || continuous || rendering || !readyToRender())
+            return;
+
+        retryRepaint();
+    }
+
+    void retryRepaint()
+    {
+        if (repaintRetryScheduled)
+            return;
+
+        repaintRetryScheduled = true;
+
+        async.callAfter(repaintRetryDelay,
+                        [this]
+                        {
+                            repaintRetryScheduled = false;
+                            view.repaint();
+                        });
+
+        repaintRetryDelay =
+            std::min(repaintRetryDelay * 2, longestRepaintRetryDelay);
     }
 
     bool renderOneFrame(const std::function<void(Frame&)>& draw)
@@ -968,9 +996,11 @@ struct GPUView::Native
 
     int skippedTickGeneration = 0;
     bool watchdogTickUnanswered = false;
-    std::shared_ptr<int> lifetime = std::make_shared<int>(0);
+    Time::MS repaintRetryDelay = firstRepaintRetryDelay;
+    bool repaintRetryScheduled = false;
+    Threads::AsyncScope async;
 
-    std::chrono::steady_clock::time_point lastTick;
+    Time::Instant lastTick;
     double accumulated = 0.0;
     bool pacingStarted = false;
 };

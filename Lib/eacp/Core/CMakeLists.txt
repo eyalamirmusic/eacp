@@ -17,6 +17,7 @@ endif ()
 target_sources(eacp-core PRIVATE
         App/Alert.cpp
         App/App.cpp
+        App/AppEvents.cpp
         App/Args.cpp
         App/FilePicker.cpp
         App/Haptics.cpp
@@ -95,7 +96,8 @@ if (APPLE)
     if (IOS)
         target_sources(eacp-core PRIVATE
                 App/Alert-iOS.mm
-                App/App-iOS.mm
+                App/AppEvents-Default.cpp
+                App/AppShell-iOS.mm
                 App/Clipboard-iOS.mm
                 App/FilePicker-iOS.mm
                 App/Haptics-iOS.mm
@@ -116,8 +118,10 @@ if (APPLE)
     else ()
         target_sources(eacp-core PRIVATE
                 App/Alert-macOS.mm
-                App/App-macOS.mm
+                App/AppEvents-macOS.mm
+                App/AppShell-macOS.mm
                 App/Clipboard-macOS.mm
+                App/FilePicker-macOS.mm
                 App/Haptics-macOS.mm
                 App/LoginItem-macOS.mm
                 App/MediaPicker-Default.cpp
@@ -137,9 +141,11 @@ if (APPLE)
 elseif (WIN32)
     target_sources(eacp-core PRIVATE
             App/Alert-Windows.cpp
-            App/App-Windows.cpp
+            App/AppEvents-Default.cpp
+            App/AppShell-Windows.cpp
             App/Clipboard-Windows.cpp
             App/CommandLine-Windows.cpp
+            App/FilePicker-Windows.cpp
             App/FilePickerAsync-Default.cpp
             App/Haptics-Default.cpp
             App/LoginItem-Windows.cpp
@@ -164,7 +170,8 @@ elseif (WIN32)
 elseif (EMSCRIPTEN)
     target_sources(eacp-core PRIVATE
             App/Alert-Web.cpp
-            App/App-Web.cpp
+            App/AppEvents-Default.cpp
+            App/AppShell-Web.cpp
             App/Clipboard-Web.cpp
             App/CommandLine-Default.cpp
             App/FilePicker-Web.cpp
@@ -190,7 +197,7 @@ elseif (EMSCRIPTEN)
 
     foreach (eacp_core_web_library IN ITEMS
             "${CMAKE_CURRENT_SOURCE_DIR}/App/Alert-Web.js"
-            "${CMAKE_CURRENT_SOURCE_DIR}/App/App-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/App/AppShell-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/FilePicker-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/ScreenAwake-Web.js"
@@ -235,6 +242,7 @@ elseif (EMSCRIPTEN)
     endif ()
 elseif (UNIX AND NOT APPLE)
     target_sources(eacp-core PRIVATE
+            App/AppEvents-Default.cpp
             App/CommandLine-Default.cpp
             App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
@@ -260,8 +268,9 @@ elseif (UNIX AND NOT APPLE)
                 Android/Jni-Android.cpp
                 Android/Permissions-Android.cpp
                 App/Alert-Android.cpp
-                App/App-Android.cpp
+                App/AppShell-Android.cpp
                 App/Clipboard-Android.cpp
+                App/FilePicker-Android.cpp
                 App/FilePickerAsync-Default.cpp
                 App/ScreenAwake-Android.cpp
                 Threads/EventLoop-Android.cpp
@@ -273,7 +282,7 @@ elseif (UNIX AND NOT APPLE)
     else ()
         target_sources(eacp-core PRIVATE
                 App/Alert-Linux.cpp
-                App/App-Linux.cpp
+                App/AppShell-Linux.cpp
                 App/Clipboard-Linux.cpp
                 App/FilePicker-Linux.cpp
                 App/ScreenAwake-Default.cpp

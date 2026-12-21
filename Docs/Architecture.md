@@ -91,7 +91,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   `utf8Arguments`, which on Windows recovers characters the ANSI code page
   lacks from the process's wide command line.
 - Quitting: `quit()` is unconditional. On macOS, Cmd+Q, the app menu's Quit,
-  Dock ▸ Quit and a quit Apple Event go to `requestQuit()`, which asks
+  Dock ▸ Quit and a quit Apple Event go to `requestQuit()`
+  (`App/AppEvents.h`), which asks
   `setQuitHandler`'s handler (return false to stay running, e.g. a tray app
   hiding its window) unless `isSystemPoweringOff()` says a logout, restart or
   shutdown has been announced. An app with its own `NSApplicationDelegate`
@@ -101,7 +102,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   schedules the app onto the host's loop and returns at once
   (`isRunningAsPlugin()`); its `quit()` stops the process root loop when an
   eacp host runs it, and does nothing under a foreign host.
-- Dock, badge and lifecycle hooks (`App/App.h`): `setDockIconVisible(false)`
+- Dock, badge and lifecycle hooks (`App/AppShell.h`; the reopen and suspend
+  handlers in `App/AppEvents.h`): `setDockIconVisible(false)`
   makes a menu-bar/tray-only app on macOS (set `LSUIElement` in Info.plist for
   a flicker-free launch). `setAppBadge(text)` draws on the macOS Dock tile, and
   on Windows becomes a taskbar overlay icon at the small-icon size (two or
@@ -163,14 +165,14 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   replacing it answers the alert the old one held as unanswered.
   `Apps/UI/AlertDemo` (component tier, so every platform builds it) is the
   hand check of the native dialogs.
-- File choosers (`App/App.h`): `chooseFile`/`chooseFiles`, `chooseSaveFile`
-  and `chooseDirectory`, blocking, and each with an `Async` form answering on
+- File choosers (`App/FilePicker.h`): `chooseFile`/`chooseFiles`,
+  `chooseSaveFile` and `chooseDirectory`, blocking, and each with an `Async` form answering on
   the main thread exactly once. Each platform implements only the multi-file
   `chooseFiles`/`chooseFilesAsync`; `chooseFile` and `chooseFileAsync` are
   them with `allowMultiple` off, taking the first path (`App/FilePicker.cpp`).
   macOS is `NSOpenPanel`/`NSSavePanel` (`allowsMultipleSelection`), the async
   forms modeless; Windows `IFileOpenDialog` (`FOS_ALLOWMULTISELECT`,
-  `GetResults`) and `IFileSaveDialog` behind the `App-Windows-FilePicker.h`
+  `GetResults`) and `IFileSaveDialog` behind the `FilePicker-Windows.h`
   seams, the async forms the blocking ones run from the loop; desktop Linux
   zenity (`--multiple --separator=<newline>`) or kdialog (`--multiple
   --separate-output`) as above. iOS has no blocking chooser: `chooseFilesAsync`
@@ -534,6 +536,28 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 
 - `EventLoop`: CFRunLoop wrapper with `run()`, `quit()`, `call(Callback)`
 - `callAsync(Callback)`: Schedule function on main thread, in posting order
+- `AsyncScope` (`AsyncScope.h`): the way an object posts work for itself. Own
+  one as a member, post with `async.call([this] { ... })` or
+  `async.callAfter(delay, ...)`, and whatever is still queued when the owner is
+  destroyed is skipped, with no alive flag or `weak_ptr` in the lambda. The
+  owner may be destroyed on any thread: the scope's shared state holds a
+  recursive mutex that a posted callback holds while it checks and runs, and
+  the destructor takes it to mark the scope dead. A destructor on another
+  thread therefore blocks until a running callback returns (so it must not
+  hold anything that callback waits for), while one called from inside the
+  callback, on the main thread, goes straight through. `call` and `callAfter`
+  may be used from any thread while the owner lives;
+  `async.callOnMessageThread(func)` runs `func` at once, under the same lock,
+  when already on the main thread, and is `call` elsewhere. A sink on a thread
+  that can outlive it (a camera or decoder callback) takes `async.wrap(func)`,
+  a callable that holds only a weak reference to the scope's state and posts
+  `func` with copies of its arguments. On the one-thread web build the same
+  calls post to the browser loop
+- `callOnMessageThread(func)`: runs `func` before returning on the main thread,
+  otherwise `callAsync(func)`. `callOnMessageThread(weak_ptr<T>, func)` calls
+  `func(T&)` the same way, only if the target still lives when it runs, and
+  holds a strong reference for the call: for an object shared with other
+  threads, where `AsyncScope` would need the owner's destructor to wait
 - `runFor` (behind `runEventLoopFor`/`runEventLoopUntil`) makes one
   non-blocking pass over what is already queued before it looks at its
   deadline, so a 0 ms pump still runs earlier `callAsync` work; on Windows the
@@ -568,9 +592,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (`EventLoop-Web.cpp`)
 - `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz
 - `Mutex`, `RecursiveMutex`, `ScopedLock`, `ScopedRecursiveLock`,
-  `ConditionVariable` and `SteadyDeadline` (`Threads/Mutex.h`, which includes
-  no standard or platform header): public headers use these, never `<mutex>`
-  or `<condition_variable>`, which cost tens of milliseconds per translation
+  `ConditionVariable` (`Threads/Mutex.h`, whose deadlines are `Time::Instant`
+  and which includes only small standard headers and no platform header):
+  public headers use these, never `<mutex>` or `<condition_variable>`, which cost tens of milliseconds per translation
   unit on MSVC and libstdc++. Each holds the standard type
   (`std::mutex`, `std::recursive_mutex`, `std::condition_variable`) inline in a
   `FixedSizeAny` (`Utils/FixedSizeAny.h`, no heap) sized for the largest

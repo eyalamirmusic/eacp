@@ -1,6 +1,8 @@
 #include "DisplayLink.h"
+
+#include <eacp/Core/Utils/Time.h>
+
 #include <algorithm>
-#include <chrono>
 
 namespace eacp::Threads
 {
@@ -22,14 +24,12 @@ int DisplayLink::maxFps() const
 Callback DisplayLink::rateLimited(const std::shared_ptr<RateLimit>& limit,
                                   const Callback& tick)
 {
-    using Clock = std::chrono::steady_clock;
-
-    auto lastTick = std::make_shared<Clock::time_point>(Clock::now());
+    auto lastTick = std::make_shared<Time::Instant>(Time::Instant::now());
 
     return [limit, lastTick, tick]
     {
-        const auto now = Clock::now();
-        const auto period = std::chrono::duration<double>(now - *lastTick).count();
+        const auto now = Time::Instant::now();
+        const auto period = (now - *lastTick).seconds();
         *lastTick = now;
 
         if (limit->advance(period))
@@ -39,12 +39,10 @@ Callback DisplayLink::rateLimited(const std::shared_ptr<RateLimit>& limit,
 
 Callback DisplayLink::timedTick(const FrameCallback& cb)
 {
-    using Clock = std::chrono::steady_clock;
-
     struct TimingState
     {
-        Clock::time_point start;
-        Clock::time_point last;
+        Time::Instant start;
+        Time::Instant last;
         bool started = false;
     };
 
@@ -52,7 +50,7 @@ Callback DisplayLink::timedTick(const FrameCallback& cb)
 
     return [cb, state]
     {
-        auto now = Clock::now();
+        auto now = Time::Instant::now();
 
         if (!state->started)
         {
@@ -64,9 +62,8 @@ Callback DisplayLink::timedTick(const FrameCallback& cb)
         constexpr auto maxDelta = 0.1;
 
         auto frame = FrameTime {};
-        frame.time = std::chrono::duration<double>(now - state->start).count();
-        frame.delta = std::min(
-            std::chrono::duration<double>(now - state->last).count(), maxDelta);
+        frame.time = (now - state->start).seconds();
+        frame.delta = std::min((now - state->last).seconds(), maxDelta);
         state->last = now;
 
         cb(frame);

@@ -21,9 +21,9 @@
 #endif
 
 #if EACP_WEBSOCKET_HAS_CURL_WS
-#include <fcntl.h>
+#include <eacp/Core/Utils/UniqueFd.h>
+
 #include <poll.h>
-#include <unistd.h>
 #endif
 
 namespace eacp::WebSocket
@@ -94,56 +94,6 @@ struct WebSocketCurlHeaders
     }
 
     curl_slist* list = nullptr;
-};
-
-class WebSocketWakePipe
-{
-public:
-    WebSocketWakePipe()
-    {
-        if (::pipe2(fds, O_CLOEXEC | O_NONBLOCK) != 0)
-        {
-            fds[0] = -1;
-            fds[1] = -1;
-        }
-    }
-
-    WebSocketWakePipe(const WebSocketWakePipe&) = delete;
-    WebSocketWakePipe& operator=(const WebSocketWakePipe&) = delete;
-
-    ~WebSocketWakePipe()
-    {
-        for (auto fd: fds)
-            if (fd >= 0)
-                ::close(fd);
-    }
-
-    void signal() const
-    {
-        if (fds[1] < 0)
-            return;
-
-        auto byte = char {1};
-        auto written = ::write(fds[1], &byte, 1);
-        (void) written;
-    }
-
-    void drain() const
-    {
-        if (fds[0] < 0)
-            return;
-
-        char scratch[64];
-
-        while (::read(fds[0], scratch, sizeof(scratch)) > 0)
-        {
-        }
-    }
-
-    int readEnd() const { return fds[0]; }
-
-private:
-    int fds[2] {-1, -1};
 };
 
 struct WebSocketOutbound
@@ -337,10 +287,10 @@ private:
     void pollHandshake()
     {
         auto extra = curl_waitfd {};
-        extra.fd = (curl_socket_t) wake.readEnd();
+        extra.fd = (curl_socket_t) wake.readFd();
         extra.events = CURL_WAIT_POLLIN;
 
-        auto count = wake.readEnd() >= 0 ? 1U : 0U;
+        auto count = wake.readFd() >= 0 ? 1U : 0U;
 
         curl_multi_poll(multi, &extra, count, handshakePollSliceMs, nullptr);
         wake.drain();
@@ -620,9 +570,9 @@ private:
             ++count;
         }
 
-        if (wake.readEnd() >= 0)
+        if (wake.readFd() >= 0)
         {
-            fds[count].fd = wake.readEnd();
+            fds[count].fd = wake.readFd();
             fds[count].events = POLLIN;
             ++count;
         }
@@ -683,7 +633,7 @@ private:
     std::string handshakeError;
     char errorBuffer[CURL_ERROR_SIZE] {};
 
-    WebSocketWakePipe wake;
+    Posix::WakePipe wake;
     Threads::Mutex mutex;
     std::deque<WebSocketOutbound> outbound;
 

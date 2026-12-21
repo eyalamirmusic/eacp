@@ -13,6 +13,8 @@
 #include <eacp/Core/Utils/MemoryMappedFile.h>
 #include <eacp/Core/Utils/StdPath.h>
 #include <eacp/Core/Utils/Strings.h>
+#include <eacp/Core/Utils/Time.h>
+#include <eacp/Core/Utils/UniqueFd.h>
 
 #include <CommonCrypto/CommonDigest.h>
 #include <TargetConditionals.h>
@@ -20,7 +22,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
-#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
@@ -159,11 +161,18 @@ constexpr auto weightsPath = "Data/com.apple.CoreML/weights/weight.bin";
 constexpr auto manifestPath = "Manifest.json";
 constexpr auto compiledSuffix = ".mlmodelc";
 constexpr auto stampSuffix = ".used";
-constexpr auto recentUse = std::chrono::hours {1};
-constexpr auto stampRefreshInterval = std::chrono::minutes {10};
+constexpr auto recentUse = Time::MS {60 * 60 * 1000};
+constexpr auto stampRefreshInterval = Time::MS {10 * 60 * 1000};
 
-using Clock = std::chrono::steady_clock;
 using FileClock = std::filesystem::file_time_type::clock;
+
+Time::MS ageOf(FileClock::time_point time)
+{
+    auto age = FileClock::now() - time;
+    using Period = decltype(age)::period;
+    auto seconds = (double) age.count() * Period::num / Period::den;
+    return Time::MS {(std::int64_t) (seconds * 1000.0)};
+}
 
 std::string osBuild()
 {
@@ -328,7 +337,7 @@ bool isOlderThanAnHour(const FilePath& path)
 {
     auto error = std::error_code {};
     auto modified = std::filesystem::last_write_time(toStdPath(path), error);
-    return !error && FileClock::now() - modified > recentUse;
+    return !error && ageOf(modified) > recentUse;
 }
 
 FilePath compiledPathFor(const FilePath& directory, const std::string& key)
@@ -390,13 +399,11 @@ void discardDamaged(const FilePath& target)
 
 void touchStamp(const FilePath& stamp)
 {
-    auto descriptor = open(stamp.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    auto descriptor =
+        Posix::UniqueFd {open(stamp.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644)};
 
-    if (descriptor < 0)
-        return;
-
-    futimens(descriptor, nullptr);
-    close(descriptor);
+    if (descriptor)
+        futimens(descriptor.get(), nullptr);
 }
 
 class PinnedModels
@@ -453,21 +460,21 @@ public:
     void markUsed()
     {
         touchStamp(stamp);
-        lastMarked = Clock::now().time_since_epoch().count();
+        lastMarked = Time::Instant::now().nanoseconds;
     }
 
     void markUsedIfStale()
     {
-        auto marked = Clock::time_point {Clock::duration {lastMarked.load()}};
+        auto marked = Time::Instant {lastMarked.load()};
 
-        if (Clock::now() - marked > stampRefreshInterval)
+        if (Time::Instant::now() > marked + stampRefreshInterval)
             markUsed();
     }
 
 private:
     FilePath compiled;
     FilePath stamp;
-    std::atomic<Clock::rep> lastMarked {0};
+    std::atomic<std::int64_t> lastMarked {0};
 };
 
 struct CachedModel
@@ -548,7 +555,7 @@ bool evict(const FilePath& directory, const CachedModel& model)
 
     auto renameAside = [&]
     {
-        if (FileClock::now() - lastUseOf(model.path, stamp) < recentUse)
+        if (ageOf(lastUseOf(model.path, stamp)) < recentUse)
             return false;
 
         return renamex_np(model.path.c_str(), trash.c_str(), RENAME_EXCL) == 0;
@@ -1060,9 +1067,9 @@ ComputePlan readPlan(const Loaded& loaded) API_AVAILABLE(macos(14.4), ios(17.4))
     return result;
 }
 
-double secondsSince(Clock::time_point start)
+double secondsSince(Time::Instant start)
 {
-    return std::chrono::duration<double>(Clock::now() - start).count();
+    return (Time::Instant::now() - start).seconds();
 }
 
 Prediction runPrediction(Loaded& loaded, const Inputs& inputs, const Outputs& bound)
@@ -1100,7 +1107,7 @@ Prediction runPrediction(Loaded& loaded, const Inputs& inputs, const Outputs& bo
         if (backings.count > 0)
             options.get().outputBackings = backings;
 
-    auto started = Clock::now();
+    auto started = Time::Instant::now();
     auto result = [loaded.model.get() predictionFromFeatures:provider.get()
                                                      options:options.get()
                                                        error:&error];
@@ -1177,7 +1184,7 @@ struct Shared
 
     Prediction predict(const Inputs& inputs,
                        const Outputs& bound,
-                       Clock::time_point queued)
+                       Time::Instant queued)
     {
         auto model = current();
 
@@ -1373,7 +1380,7 @@ Vector<FeatureInfo> Model::outputs() const
 
 Result Model::predict(const Inputs& inputs, Outputs& outputs)
 {
-    auto prediction = impl->shared->predict(inputs, outputs, Clock::now());
+    auto prediction = impl->shared->predict(inputs, outputs, Time::Instant::now());
 
     for (auto& output: prediction.outputs)
         if (outputs.getValue(output.first) == nullptr)
@@ -1386,7 +1393,7 @@ Threads::Async<Prediction> Model::predictAsync(const Inputs& inputs,
                                                const Outputs& outputs)
 {
     auto shared = impl->shared;
-    auto queued = Clock::now();
+    auto queued = Time::Instant::now();
 
     auto predictOnQueue = [shared, inputs, outputs, queued]
     { return shared->predict(inputs, outputs, queued); };

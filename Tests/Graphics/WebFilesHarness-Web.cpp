@@ -1,4 +1,6 @@
 #include <eacp/Core/App/App.h>
+#include <eacp/Core/App/FilePicker.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Utils/FilePath.h>
 #include <eacp/Core/Utils/Files.h>
 #include <eacp/Graphics/Graphics.h>
@@ -148,7 +150,7 @@ struct WebFilesHarness
         slot.setBounds({200.f, 50.f, 150.f, 150.f});
         slot.suffix = ".txt";
 
-        Threads::callAfter(Time::MS {10000}, [this] { finish("timed out"); });
+        scope.callAfter(Time::MS {10000}, [this] { finish("timed out"); });
 
         if (eacp_test_files_has_dom() == 0)
         {
@@ -380,12 +382,12 @@ struct WebFilesHarness
         check(*answered == 0, "and does so later, not at once");
         check(eacp_test_files_file_inputs() == 0, "leaving no input behind");
 
-        Threads::callAfter(Time::MS {100},
-                           [this, answered]
-                           {
-                               check(*answered == 1, "and exactly once");
-                               finish(nullptr);
-                           });
+        scope.callAfter(Time::MS {100},
+                        [this, answered]
+                        {
+                            check(*answered == 1, "and exactly once");
+                            finish(nullptr);
+                        });
     }
 
     void finish(const char* reason)
@@ -411,6 +413,7 @@ struct WebFilesHarness
     std::string dragFolder;
     int failures = 0;
     bool finished = false;
+    Threads::AsyncScope scope;
 };
 
 int main()

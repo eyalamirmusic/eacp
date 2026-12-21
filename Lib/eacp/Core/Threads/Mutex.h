@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Utils/FixedSizeAny.h"
+#include "../Utils/Instant.h"
 
 namespace eacp::Time
 {
@@ -87,25 +88,6 @@ private:
     bool owns = false;
 };
 
-// Nanoseconds since std::chrono::steady_clock's epoch.
-struct SteadyDeadline
-{
-    long long nanoseconds = 0;
-
-    static SteadyDeadline now();
-    static SteadyDeadline after(const Time::MS& timeout);
-
-    // From a std::chrono::steady_clock::time_point.
-    template <typename TimePoint>
-    static SteadyDeadline from(const TimePoint& point)
-    {
-        using Period = typename TimePoint::duration::period;
-        static_assert(TimePoint::clock::is_steady);
-        static_assert(Period::num == 1 && Period::den == 1'000'000'000);
-        return {static_cast<long long>(point.time_since_epoch().count())};
-    }
-};
-
 // Waits with a ScopedLock that holds its mutex. Wakeups may be spurious.
 class ConditionVariable
 {
@@ -126,10 +108,10 @@ public:
 
     // False when the deadline passed. Any deadline, LLONG_MAX included, is
     // safe; one too far for the platform returns early as a spurious wakeup.
-    bool waitUntil(ScopedLock& lock, SteadyDeadline deadline);
+    bool waitUntil(ScopedLock& lock, Time::Instant deadline);
 
     template <typename Predicate>
-    bool waitUntil(ScopedLock& lock, SteadyDeadline deadline, Predicate pred)
+    bool waitUntil(ScopedLock& lock, Time::Instant deadline, Predicate pred)
     {
         while (!pred())
         {
@@ -147,10 +129,12 @@ public:
     template <typename Predicate>
     bool waitFor(ScopedLock& lock, const Time::MS& timeout, Predicate pred)
     {
-        return waitUntil(lock, SteadyDeadline::after(timeout), pred);
+        return waitUntil(lock, deadlineAfter(timeout), pred);
     }
 
 private:
+    static Time::Instant deadlineAfter(const Time::MS& timeout);
+
     FixedSizeAny<Detail::conditionStorageSize, Detail::mutexStorageAlignment>
         storage;
 };

@@ -2,7 +2,10 @@
 
 #include "App/Alert.h"
 #include "App/App.h"
+#include "App/AppEvents.h"
+#include "App/AppShell.h"
 #include "App/Clipboard.h"
+#include "App/FilePicker.h"
 #include "App/Haptics.h"
 #include "App/LoginItem.h"
 #include "App/ScreenAwake.h"
@@ -17,6 +20,7 @@
 #include "Process/Process.h"
 #include "Sensors/Motion.h"
 #include "Threads/Async.h"
+#include "Threads/AsyncScope.h"
 #include "Threads/EventLoop.h"
 #include "Threads/Thread.h"
 #include "Threads/ThreadPool.h"

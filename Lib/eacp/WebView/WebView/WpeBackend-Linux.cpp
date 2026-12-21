@@ -6,6 +6,7 @@
 #include "WpeFrame-Linux.h"
 #include "WpePlatform-Linux.h"
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Graphics/View/View-Linux.h>
 #include <eacp/Graphics/Window/LinuxWindowSurface-Linux.h>
 
@@ -62,12 +63,7 @@ public:
     {
         waitingSnapshots.push_back(std::move(callback));
 
-        Threads::callAfter(freshFrameWait,
-                           [token = std::weak_ptr<bool> {alive}, this]
-                           {
-                               if (!token.expired())
-                                   deliverSnapshots();
-                           });
+        async.callAfter(freshFrameWait, [this] { deliverSnapshots(); });
     }
 
 private:
@@ -118,7 +114,7 @@ private:
     }
 
     WebView& owner;
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
     std::unique_ptr<WpeViewHost> host;
     WpeFrame lastFrame;
     std::unique_ptr<WebViewSurface> surfaceView;

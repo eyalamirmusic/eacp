@@ -278,8 +278,8 @@ int socketReceive(NativeSocket socket,
             return (int) received;
         }
 
-        auto retry = errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR
-                     || isStalePeerRefusal();
+        auto retry =
+            Posix::wouldBlock(errno) || errno == EINTR || isStalePeerRefusal();
 
         if (!retry)
             throwErrno("receive");
@@ -308,7 +308,7 @@ std::optional<ReceivedDatagram>
                 .truncated = (message.msg_flags & MSG_TRUNC) != 0,
             };
 
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
+        if (Posix::wouldBlock(errno))
             return std::nullopt;
 
         if (errno != EINTR && !isStalePeerRefusal())

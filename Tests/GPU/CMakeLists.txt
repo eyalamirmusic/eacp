@@ -112,6 +112,7 @@ set(gpu_test_sources
         DepthTextureTests.cpp
         DevicePresenceTests.cpp
         Dispatch3DTests.cpp
+        PowerPreferenceTests.cpp
         ExternalGeometryTests.cpp
         Float16DeviceTests.cpp
         FormatTargetTests.cpp
@@ -186,6 +187,7 @@ set(gpu_test_sources
         TextureRegionTests.cpp
         TextureArrayTests.cpp
         TextureSamplingTests.cpp
+        TemporalUpscalerTests.cpp
         TextureSlotTests.cpp
         TextureUpdateTests.cpp
         ThreadGroupSizeTests.cpp

@@ -388,6 +388,11 @@ bool Device::supportsRayQueries() const
     return isValid() && getD3D12Shared().supportsRayQueries();
 }
 
+bool Device::supportsNativeUpscaling() const
+{
+    return false;
+}
+
 bool Device::buildsHardwareRayQueries() const
 {
     return Dxc::load().state == Dxc::State::loaded || Precompiled::embedsDxil();

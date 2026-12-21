@@ -21,12 +21,6 @@ constexpr auto kInvalidFd = -1;
     throw Error(context + ": " + std::strerror(errno));
 }
 
-void setNonBlocking(int fd, bool enabled)
-{
-    auto flags = ::fcntl(fd, F_GETFL, 0);
-    ::fcntl(fd, F_SETFL, enabled ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK));
-}
-
 timeval toTimeval(Time::MS timeout)
 {
     auto tv = timeval {};
@@ -83,7 +77,7 @@ int tryConnect(const addrinfo& candidate,
     }
 
     const auto fd = owned.get();
-    setNonBlocking(fd, true);
+    Posix::setNonBlocking(fd);
     auto result = ::connect(fd, candidate.ai_addr, candidate.ai_addrlen);
 
     if (result != 0)
@@ -107,14 +101,14 @@ int tryConnect(const addrinfo& candidate,
         }
     }
 
-    setNonBlocking(fd, false);
+    Posix::setNonBlocking(fd, false);
     armTimeouts(fd, ioTimeout);
     return owned.release();
 }
 
 bool timedOut()
 {
-    return errno == EAGAIN || errno == EWOULDBLOCK;
+    return Posix::wouldBlock(errno);
 }
 
 int sendFlags()
@@ -242,8 +236,7 @@ AcceptWaker acceptWakerCreate()
     if (!ends.isValid())
         throwErrno("pipe");
 
-    const auto writeEnd = ends.writeEnd.get();
-    ::fcntl(writeEnd, F_SETFL, ::fcntl(writeEnd, F_GETFL, 0) | O_NONBLOCK);
+    Posix::setNonBlocking(ends.writeEnd.get());
     return {(NativeSocket) ends.readEnd.release(),
             (NativeSocket) ends.writeEnd.release()};
 }

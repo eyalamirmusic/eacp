@@ -5,11 +5,11 @@
 #include "ScreenCapture.h"
 
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Graphics/View/View.h>
 
 #include <atomic>
-#include <chrono>
 
 namespace eacp::Video
 {
@@ -22,8 +22,7 @@ int roundDownToEven(int value)
 
 double nowSeconds()
 {
-    auto since = std::chrono::steady_clock::now().time_since_epoch();
-    return std::chrono::duration<double>(since).count();
+    return Time::Instant::now().secondsSinceClockEpoch();
 }
 
 int ringCapacityFor(const AudioSpec& spec)

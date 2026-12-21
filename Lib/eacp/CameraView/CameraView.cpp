@@ -105,8 +105,6 @@ CameraView::CameraView()
 
 CameraView::~CameraView()
 {
-    *alive = false;
-
     if (camera != nullptr)
         camera->setFrameArrivedCallback({});
 }
@@ -161,16 +159,7 @@ void CameraView::applyRenderMode()
         return;
     }
 
-    camera->setFrameArrivedCallback(
-        [this, guard = alive]
-        {
-            Threads::callAsync(
-                [this, guard]
-                {
-                    if (*guard)
-                        arrivalTick();
-                });
-        });
+    camera->setFrameArrivedCallback(async.wrap([this] { arrivalTick(); }));
 }
 
 Graphics::Rect CameraView::computeImageArea(float viewWidth,

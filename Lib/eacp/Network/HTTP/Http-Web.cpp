@@ -8,7 +8,6 @@
 
 #include <emscripten/emscripten.h>
 
-#include <chrono>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -32,8 +31,6 @@ namespace eacp::HTTP
 {
 namespace
 {
-using WebHttpClock = std::chrono::steady_clock;
-
 constexpr auto webHttpCheckInterval = Time::MS {50};
 
 using WebHttpFile = CPtr<std::FILE, fclose>;
@@ -59,8 +56,8 @@ struct WebHttpTransfer
     ResponseSizeLimit limit;
     std::int64_t received = 0;
     bool headReceived = false;
-    WebHttpClock::time_point started = WebHttpClock::now();
-    WebHttpClock::time_point lastActivity = WebHttpClock::now();
+    Time::Instant started = Time::Instant::now();
+    Time::Instant lastActivity = Time::Instant::now();
 };
 
 struct WebHttpTransfers
@@ -114,28 +111,28 @@ void failWebHttp(int id, const std::string& error)
     finishWebHttp(id, webHttpFailure(error));
 }
 
-bool hasWebHttpLimitPassed(WebHttpClock::duration elapsed, Time::MS limit)
+bool hasWebHttpLimitPassed(Time::Instant since, Time::Instant now, Time::MS limit)
 {
-    return limit.count > 0 && elapsed >= std::chrono::milliseconds(limit.count);
+    return limit.count > 0 && now >= since + limit;
 }
 
 std::string webHttpReasonToGiveUp(const WebHttpTransfer& transfer)
 {
-    auto now = WebHttpClock::now();
+    auto now = Time::Instant::now();
     const auto& req = transfer.request;
 
     if (req.progress != nullptr && req.progress->cancel.load())
         return "Download cancelled";
 
-    if (hasWebHttpLimitPassed(now - transfer.started, req.timeout))
+    if (hasWebHttpLimitPassed(transfer.started, now, req.timeout))
         return timedOutError();
 
     if (!transfer.headReceived
-        && hasWebHttpLimitPassed(now - transfer.started, connectLimit(req)))
+        && hasWebHttpLimitPassed(transfer.started, now, connectLimit(req)))
         return timedOutError();
 
     if (transfer.headReceived
-        && hasWebHttpLimitPassed(now - transfer.lastActivity, idleLimit(req)))
+        && hasWebHttpLimitPassed(transfer.lastActivity, now, idleLimit(req)))
         return timedOutError();
 
     return {};
@@ -458,7 +455,7 @@ extern "C"
             return;
 
         transfer->headReceived = true;
-        transfer->lastActivity = WebHttpClock::now();
+        transfer->lastActivity = eacp::Time::Instant::now();
         transfer->response.statusCode = status;
         transfer->response.headers = parseWebHttpHeaderBlock(headers);
 
@@ -480,7 +477,7 @@ extern "C"
         if (transfer == nullptr)
             return;
 
-        transfer->lastActivity = WebHttpClock::now();
+        transfer->lastActivity = eacp::Time::Instant::now();
         auto chunk = std::string_view(data, (std::size_t) length);
 
         if (auto error = acceptWebHttpChunk(*transfer, chunk); !error.empty())

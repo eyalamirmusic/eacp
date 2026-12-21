@@ -102,6 +102,7 @@ target_sources(eacp-gpu PRIVATE
         CommandBuffer/CopyPlan.cpp
         Common/FencedPools.h
         Device/Device.cpp
+        Device/PowerPreference.cpp
         Frame/ComputePass.cpp
         Frame/Frame.cpp
         Frame/IndirectDrawPlan.cpp
@@ -121,6 +122,10 @@ target_sources(eacp-gpu PRIVATE
         Texture/MipChain.cpp
         Texture/Sampler.cpp
         Texture/TextureShape.cpp
+        Upscaling/ComputeTemporalUpscaler.cpp
+        Upscaling/TemporalJitter.cpp
+        Upscaling/TemporalUpscaleKernels.cpp
+        Upscaling/TemporalUpscaler.cpp
         View/ContinuousRenderSwitch.cpp
         View/GPUView.cpp)
 
@@ -144,6 +149,7 @@ if (APPLE)
             Shader/ShaderLibrary-Apple.mm
             Texture/Texture-Apple.mm
             Timing/GpuTimestamps-Apple.mm
+            Upscaling/TemporalUpscalerNative-Apple.mm
             View/GPUView-Apple.mm)
     target_link_libraries(eacp-gpu PRIVATE
             "-framework CoreVideo"
@@ -175,6 +181,7 @@ elseif (WIN32)
             Shader/ShaderLibrary-Windows.cpp
             Texture/Texture-Windows.cpp
             Timing/GpuTimestamps-Windows.cpp
+            Upscaling/TemporalUpscalerNative-Default.cpp
             View/GPUView-Windows.cpp
             Windows/D3D12Context-Windows.cpp
             Windows/D3D12PipelineCache-Windows.cpp
@@ -203,6 +210,7 @@ elseif (EMSCRIPTEN)
             Shader/ShaderLibrary-Web.cpp
             Texture/Texture-Web.cpp
             Timing/GpuTimestamps-Web.cpp
+            Upscaling/TemporalUpscalerNative-Default.cpp
             View/GPUView-Web.cpp
             WebGPU/WebGPUContext-Web.cpp)
 
@@ -244,6 +252,7 @@ else ()
             Shader/ShaderLibrary-Linux.cpp
             Texture/Texture-Linux.cpp
             Timing/GpuTimestamps-Linux.cpp
+            Upscaling/TemporalUpscalerNative-Default.cpp
             View/GPUView-Linux.cpp
             Vulkan/VulkanAccelerationStructures-Linux.cpp
             Vulkan/VulkanContext-Linux.cpp

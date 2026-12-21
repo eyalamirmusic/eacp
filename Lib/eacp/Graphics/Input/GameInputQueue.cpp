@@ -1,9 +1,10 @@
 #include "GameInputQueue.h"
 #include "../View/View.h"
 
+#include <eacp/Core/Utils/Time.h>
+
 #include <algorithm>
 #include <bit>
-#include <chrono>
 
 namespace eacp::Graphics
 {
@@ -80,8 +81,7 @@ GameInputQueue::GameInputQueue(int capacityToUse)
 
 double GameInputQueue::now()
 {
-    const auto sinceEpoch = std::chrono::steady_clock::now().time_since_epoch();
-    return std::chrono::duration<double>(sinceEpoch).count();
+    return Time::Instant::now().secondsSinceClockEpoch();
 }
 
 void GameInputQueue::keyChanged(uint16_t key, bool down, double time)

@@ -28,6 +28,30 @@ State that is only valid on one `Device` — a kernel prepared for it — goes i
 `device.perDevice<T>()`: one `T` per `Device`, made on first use and destroyed
 with it, before the backend device. It is safe to ask for from any thread.
 
+## Choosing a GPU
+
+On a machine with more than one GPU — a laptop whose integrated GPU drives the
+display beside a discrete one — the GPU is chosen once per process, when the
+first `Device` comes up. Call `GPU::setPowerPreference` before that:
+
+```cpp
+GPU::setPowerPreference(GPU::PowerPreference::HighPerformance);
+```
+
+| Preference | Takes |
+| --- | --- |
+| `SystemDefault` (the default) | The first usable GPU in the system's order — on Linux the display GPU, unless `DRI_PRIME` or the driver's offload variables put another first |
+| `HighPerformance` | Discrete, then integrated, then virtual |
+| `LowPower` | Integrated, then discrete, then virtual |
+
+A CPU device (lavapipe) is taken only when no GPU qualifies, and between two
+of the same kind the earlier one wins. A call after the GPU was chosen has no
+effect and logs a warning. `EACP_GPU_POWER=default|low|high` (any case)
+overrides the call, and `EACP_VK_SOFTWARE=1` overrides both.
+`getPowerPreference()` answers what the choice uses, the variable included.
+
+Only Vulkan honours it so far; Metal, D3D12 and WebGPU store it and ignore it.
+
 ## The pieces
 
 | | |
@@ -5611,6 +5635,98 @@ full one. Measured on a Galaxy A40 (Mali-G71, Android 11): HelloGPU's swapchain
 is 1080x2254 at 1, 810x1691 at 0.75 and 540x1127 at 0.5, and SurfaceFlinger
 reports that crop stretched to the full 1080x2254 frame.
 
+## Temporal upscaling
+
+A render scale stretches fewer pixels; a `TemporalUpscaler`
+(`Upscaling/TemporalUpscaler.h`) rebuilds the missing ones. The scene is drawn
+small with a projection jittered by a sub-pixel amount that changes every
+frame, and the upscaler gathers those samples over time, reprojected along
+motion vectors, into an output-sized image: antialiasing and upscaling in one
+step, as TAAU, FSR 2 and DLSS do. It runs MetalFX's temporal scaler where the
+device has one, and eacp's compute kernels everywhere else, the web included.
+
+A `TemporalUpscalerDescriptor` fixes the sizes and formats for the upscaler's
+lifetime (`colour` `RGBA16Float`, `motion` `RG16Float` and `output`
+`RGBA16Float` by default, and `reversedDepth` where near depth is 1). Each
+frame hands `encode` a `TemporalUpscaleInputs`, recorded on the `Frame` with
+no pass open, as a copy is:
+
+```cpp
+auto upscaler = TemporalUpscaler {
+    device, {.inputWidth = 960, .inputHeight = 540,
+             .outputWidth = 1920, .outputHeight = 1080}};
+auto phases = temporalJitterPhaseCount(960, 1920);
+
+// each frame:
+auto jitter = temporalJitter(frameIndex++, phases);
+auto offset = temporalJitterInClipSpace(jitter, 960, 540);
+// add offset to the projection's x and y translation, draw colour, depth and
+// motion at 960x540, close the passes, then:
+upscaler.encode(frame, {.colour = colour, .depth = scene, .motion = motion,
+                        .output = upscaled, .jitter = jitter});
+
+// motion drawn as now minus last frame instead:
+upscaler.encode(frame, {.colour = colour, .depth = scene, .motion = motion,
+                        .output = upscaled, .jitter = jitter,
+                        .motionScale = {-1.f, -1.f}});
+```
+
+The conventions:
+
+- **Jitter** is in input pixels, x right and y down, each in (-0.5, 0.5).
+  `temporalJitter(frameIndex, phaseCount)` walks Halton (2, 3) and repeats
+  every `temporalJitterPhaseCount(inputWidth, outputWidth)` frames: 8 times the
+  square of the upscale ratio, at least 8. `temporalJitterInClipSpace` turns it
+  into the clip-space offset (y up) for an input-sized target. Pass the same
+  jitter to `encode` that moved the projection.
+- **Motion** is in input UV units, from where a pixel's surface is now to
+  where it was last frame, y down, with the jitter left out, once multiplied
+  by `motionScale` (default `{1, 1}`). A renderer whose motion points the
+  other way, from last frame to now, passes `.motionScale = {-1.f, -1.f}`
+  rather than drawing a negated copy.
+- **Colour** is linear, HDR allowed, and already multiplied by `preExposure`;
+  the history is kept divided by it, so a change of exposure does not ghost.
+- **History.** `resetHistory()`, or `resetHistory = true` in the inputs,
+  starts the next frame from itself alone: on a camera cut, or a resize, which
+  needs a new upscaler anyway.
+
+The textures:
+
+| Input | Size | Made with |
+| --- | --- | --- |
+| `colour` | input | sampled; any float-sampled format |
+| `depth` | input | a render target with `sampleableDepth`, its pass ending in `DepthAction::Keep`; the upscaler reads its depth buffer |
+| `motion` | input | sampled; a two-channel float, `RG16Float` (see "Texture formats") |
+| `output` | output | `computeWrite`; `RGBA16Float` on the fallback |
+
+Textures of the wrong size, or an output that is not `computeWrite`, are
+logged and the frame is skipped. MetalFX writes only a private render-target
+texture, so on Apple the upscaler writes one of its own and blits it into
+`output`, unless `output` is already a private texture MetalFX can write.
+
+**Native or fallback.** `Device::supportsNativeUpscaling()` is true where
+MetalFX's temporal scaler supports the device (macOS 13, iOS 16), false
+elsewhere for now, the iOS simulator included, whose SDK has no MetalFX. `Device::usesUpscalerFallback()` says which path upscalers
+made from now on take: the fallback where there is no native one, or where it
+is forced, by `Device::setUpscalerFallback(true)` or `EACP_UPSCALER_FALLBACK=1`
+read when the device is made (`isUpscalerFallbackForced()` says which was last
+asked for). `TemporalUpscaler::isNative()` says which one an upscaler took; one
+MetalFX refuses (a format it does not take) falls back, with a log line, and
+`isValid()` is false only where neither could be made. `eacp-gpu` does not
+link MetalFX: it loads it at run time, so an app still launches on an older
+system and takes the fallback.
+
+The fallback is one compute dispatch per output pixel: it rebuilds the pixel
+from the jittered input samples around it, weighted by how near each landed,
+reprojects the history along the nearest surface's motion, clips it to the
+samples' colour range and blends the two. It is a plain TAAU, not a match for
+MetalFX's quality, and keeps two output-sized `RGBA16Float` histories.
+
+**Limits.** The fallback writes `RGBA16Float` only. Neither path sharpens,
+takes a reactive or transparency mask, or runs auto-exposure (MetalFX's is
+off). `TemporalUpscalerTests` in `GPUTests` checks both paths where the device
+has both.
+
 ## Reading pixels back
 
 `View::renderToImage` renders off-screen and hands back a `Graphics::Image`. It
@@ -6221,6 +6337,7 @@ EACP_REQUIRE_GPU=1 EACP_VK_SOFTWARE=1 ctest --test-dir build
 | Variable | What it does |
 | --- | --- |
 | `EACP_VK_SOFTWARE=1` | Prefers a `PHYSICAL_DEVICE_TYPE_CPU` device — Mesa's lavapipe. The mirror of `EACP_D3D12_WARP`, and for the same reason: a conformant reference implementation is how you tell your bug from the driver's. It inverts the preference order rather than filtering, so a machine whose only device is a real GPU still gets one. |
+| `EACP_GPU_POWER=default\|low\|high` | Overrides `GPU::setPowerPreference` ("Choosing a GPU" above): `default` takes the first usable device in the loader's order, `low` an integrated GPU first, `high` a discrete one first. `EACP_VK_SOFTWARE` wins over it. |
 | `EACP_REQUIRE_GPU=1` | Makes `GPUTests` fail when no device came up. Every other GPU test self-skips without one and ctest scores that as a pass, so a lane whose driver was never installed reports a full green suite that ran nothing; `DevicePresenceTests` is the one case that does not skip, and it prints the device's name either way. |
 | `EACP_VK_VALIDATION=1` | Enables `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs warnings and errors through `LOG`. Off by default — the layer costs several times the driver's own time per call. |
 | `EACP_REQUIRE_DISPLAY=1` | The swapchain's sibling of `EACP_REQUIRE_GPU`. `Tests/GPU/PresentTests-Linux.cpp` needs a display server — a compositor, or an X server where `EACP_WINDOW_SYSTEM=x11` — and every case in it self-skips without one, which ctest scores as a pass. This makes those cases fail instead, so a lane whose Weston or Xvfb session did not come up says so. Set it wherever the suite is run under a display server; leave it unset everywhere else. |

@@ -2,9 +2,11 @@
 
 #include <eacp/Core/Android/Jni.h>
 #include <eacp/Core/Android/Permissions-Android.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
+#include <eacp/Core/Utils/Time.h>
 
 #include <camera/NdkCameraCaptureSession.h>
 #include <camera/NdkCameraDevice.h>
@@ -16,7 +18,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -32,7 +33,7 @@ namespace
 {
 constexpr auto cameraPermission = "android.permission.CAMERA";
 constexpr auto maxReaderImages = 4;
-constexpr auto displayRotationRefresh = std::chrono::seconds {1};
+constexpr auto displayRotationRefresh = Time::MS {1000};
 
 bool succeeded(camera_status_t status, const char* what)
 {
@@ -557,11 +558,7 @@ struct Camera::Native
         { static_cast<Native*>(self)->onImage(source); };
     }
 
-    ~Native()
-    {
-        *alive = false;
-        stop();
-    }
+    ~Native() { stop(); }
 
     bool start(const CameraConfig& config)
     {
@@ -751,23 +748,21 @@ struct Camera::Native
         LOG("Camera: device ", reason, "; stopping");
         running.store(false);
 
-        auto guard = alive;
         auto lostGeneration = generation.load();
-        auto stopOnMain = [this, guard, lostGeneration]
-        {
-            if (*guard && generation.load() == lostGeneration)
-                stop();
-        };
-
-        Threads::callAsync(stopOnMain);
+        async.call(
+            [this, lostGeneration]
+            {
+                if (generation.load() == lostGeneration)
+                    stop();
+            });
     }
 
     int displayRotationDegrees()
     {
-        auto now = std::chrono::steady_clock::now();
+        auto now = Time::Instant::now();
 
-        if (displayReadAt == std::chrono::steady_clock::time_point {}
-            || now - displayReadAt >= displayRotationRefresh)
+        if (displayReadAt == Time::Instant {}
+            || now >= displayReadAt + displayRotationRefresh)
         {
             if (auto degrees = readDisplayRotationDegrees())
                 displayDegrees = *degrees;
@@ -848,7 +843,7 @@ struct Camera::Native
 
     std::atomic<bool> running {false};
     std::atomic<std::uint64_t> generation {0};
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 
     Threads::Mutex deliveryMutex;
     bool delivering = false;
@@ -859,7 +854,7 @@ struct Camera::Native
 
     Vector<std::uint8_t> packed;
     int displayDegrees = 0;
-    std::chrono::steady_clock::time_point displayReadAt {};
+    Time::Instant displayReadAt {};
 };
 
 Camera::Camera()

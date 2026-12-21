@@ -19,7 +19,6 @@
 #include <d3d11_4.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 
 namespace eacp::Video
@@ -56,7 +55,8 @@ double qpcSeconds()
 
 double frameSeconds(const capture::Direct3D11CaptureFrame& frame)
 {
-    return std::chrono::duration<double>(frame.SystemRelativeTime()).count();
+    constexpr auto timeSpanTicksPerSecond = 1e7;
+    return (double) frame.SystemRelativeTime().count() / timeSpanTicksPerSecond;
 }
 
 void ensureWinRtApartment()

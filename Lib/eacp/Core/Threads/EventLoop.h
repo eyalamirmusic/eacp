@@ -2,6 +2,8 @@
 
 #include "../Utils/Common.h"
 
+#include <memory>
+
 namespace eacp::Threads
 {
 struct EventLoop
@@ -17,6 +19,22 @@ EventLoop& getEventLoop();
 void runEventLoop(const Callback& func = [] {});
 bool runEventLoopFor(Time::MS timeout, const Callback& func = [] {});
 void callAsync(const Callback& func);
+
+// Runs func before returning on the main thread; elsewhere it is callAsync(func).
+void callOnMessageThread(const Callback& func);
+
+// func(T&) runs on the main thread, before returning when called there, and
+// only if target still lives then; it holds target for the call.
+template <typename T, typename Func>
+void callOnMessageThread(std::weak_ptr<T> target, Func func)
+{
+    callOnMessageThread(
+        [target = std::move(target), func = std::move(func)]() mutable
+        {
+            if (auto strong = target.lock())
+                func(*strong);
+        });
+}
 
 // Runs func once on the message thread after `delay`. Not cancellable: hold a
 // Timer when the callback must be revocable.
