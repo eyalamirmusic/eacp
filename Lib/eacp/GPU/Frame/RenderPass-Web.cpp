@@ -260,6 +260,32 @@ struct RenderPass::Native
             record(static_cast<std::uint64_t>(plan.offset + draw * plan.stride));
     }
 
+    template <typename Arguments, typename Prepare, typename Draw>
+    void recordIndirect(const Buffer& arguments,
+                        std::int64_t offset,
+                        int drawCount,
+                        std::int64_t stride,
+                        Prepare&& prepare,
+                        Draw&& draw)
+    {
+        withIndirectPlan<Arguments>(
+            arguments,
+            offset,
+            drawCount,
+            stride,
+            [this] { return canRecord(); },
+            [&](const IndirectDrawPlan& plan)
+            {
+                auto* data = bufferDataOf(arguments);
+
+                if (data == nullptr || !prepare())
+                    return;
+
+                recordIndirectRuns(
+                    plan, [&](std::uint64_t at) { draw(data->buffer, at); });
+            });
+    }
+
     OwningPointer<WebGPURenderEncoder> encoder;
     int targetWidth = 0;
     int targetHeight = 0;
@@ -571,17 +597,14 @@ void RenderPass::drawIndirect(const Buffer& arguments,
                               int drawCount,
                               std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawArguments));
-    auto* data = bufferDataOf(arguments);
-
-    if (!plan || data == nullptr || !impl->prepareDraw())
-        return;
-
-    impl->recordIndirectRuns(
-        *plan,
-        [&](std::uint64_t at)
-        { impl->encoder->pass.DrawIndirect(data->buffer, at); });
+    impl->recordIndirect<DrawArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&] { return impl->prepareDraw(); },
+        [&](const auto& buffer, std::uint64_t at)
+        { impl->encoder->pass.DrawIndirect(buffer, at); });
 }
 
 void RenderPass::drawIndirectCount(
@@ -597,19 +620,18 @@ void RenderPass::drawIndexedIndirect(const BufferRange& indices,
                                      int drawCount,
                                      std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawIndexedArguments));
-    auto* data = bufferDataOf(arguments);
-
-    if (!plan || data == nullptr || !impl->canRecord()
-        || !impl->bindIndexRange(indices, format)
-        || !impl->prepareIndexedDraw(format))
-        return;
-
-    impl->recordIndirectRuns(
-        *plan,
-        [&](std::uint64_t at)
-        { impl->encoder->pass.DrawIndexedIndirect(data->buffer, at); });
+    impl->recordIndirect<DrawIndexedArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&]
+        {
+            return impl->bindIndexRange(indices, format)
+                   && impl->prepareIndexedDraw(format);
+        },
+        [&](const auto& buffer, std::uint64_t at)
+        { impl->encoder->pass.DrawIndexedIndirect(buffer, at); });
 }
 
 void RenderPass::drawIndexedIndirectCount(const BufferRange&,

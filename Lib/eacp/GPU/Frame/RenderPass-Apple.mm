@@ -101,6 +101,37 @@ struct RenderPass::Native
     bool ended = false;
 
     bool pipelineBound = false;
+
+    bool canRecord() const { return pipelineBound && encoder.get() != nil; }
+
+    template <typename Arguments, typename Prepare, typename Draw>
+    void recordIndirect(const Buffer& arguments,
+                        std::int64_t offset,
+                        int drawCount,
+                        std::int64_t stride,
+                        Prepare&& prepare,
+                        Draw&& draw)
+    {
+        withIndirectPlan<Arguments>(
+            arguments,
+            offset,
+            drawCount,
+            stride,
+            [this] { return canRecord(); },
+            [&](const IndirectDrawPlan& plan)
+            {
+                auto metalArguments =
+                    (__bridge id<MTLBuffer>) arguments.nativeBuffer();
+
+                if (metalArguments == nil || !prepare())
+                    return;
+
+                for (auto record = 0; record < plan.drawCount; ++record)
+                    draw(encoder.get(),
+                         metalArguments,
+                         (NSUInteger) (plan.offset + record * plan.stride));
+            });
+    }
 };
 
 RenderPass::RenderPass(void* encoder,
@@ -583,20 +614,20 @@ void RenderPass::drawIndirect(const Buffer& arguments,
                               int drawCount,
                               std::int64_t stride)
 {
-    auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawArguments));
-    auto activeEncoder = impl->encoder.get();
-    auto metalArguments = (__bridge id<MTLBuffer>) arguments.nativeBuffer();
-
-    if (!plan || !impl->pipelineBound || activeEncoder == nil
-        || metalArguments == nil)
-        return;
-
-    for (auto draw = 0; draw < plan->drawCount; ++draw)
-        [activeEncoder drawPrimitives:impl->primitiveType
+    impl->recordIndirect<DrawArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [] { return true; },
+        [&](id<MTLRenderCommandEncoder> encoder,
+            id<MTLBuffer> metalArguments,
+            NSUInteger at)
+        {
+            [encoder drawPrimitives:impl->primitiveType
                        indirectBuffer:metalArguments
-                 indirectBufferOffset:(NSUInteger) (plan->offset
-                                                    + draw * plan->stride)];
+                 indirectBufferOffset:at];
+        });
 }
 
 void RenderPass::drawIndirectCount(const Buffer&,
@@ -616,27 +647,27 @@ void RenderPass::drawIndexedIndirect(const BufferRange& indices,
                                      int drawCount,
                                      std::int64_t stride)
 {
-    auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawIndexedArguments));
-    auto activeEncoder = impl->encoder.get();
-    auto metalArguments = (__bridge id<MTLBuffer>) arguments.nativeBuffer();
     auto metalIndices = metalBufferOf(indices);
-
-    if (!plan || !impl->pipelineBound || activeEncoder == nil
-        || metalArguments == nil || metalIndices == nil)
-        return;
-
     auto indexType = format == IndexFormat::UInt16 ? MTLIndexTypeUInt16
                                                    : MTLIndexTypeUInt32;
 
-    for (auto draw = 0; draw < plan->drawCount; ++draw)
-        [activeEncoder drawIndexedPrimitives:impl->primitiveType
-                                   indexType:indexType
-                                 indexBuffer:metalIndices
-                           indexBufferOffset:(NSUInteger) indices.offset
-                              indirectBuffer:metalArguments
-                        indirectBufferOffset:(NSUInteger) (plan->offset
-                                                           + draw * plan->stride)];
+    impl->recordIndirect<DrawIndexedArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&] { return metalIndices != nil; },
+        [&](id<MTLRenderCommandEncoder> encoder,
+            id<MTLBuffer> metalArguments,
+            NSUInteger at)
+        {
+            [encoder drawIndexedPrimitives:impl->primitiveType
+                                 indexType:indexType
+                               indexBuffer:metalIndices
+                         indexBufferOffset:(NSUInteger) indices.offset
+                            indirectBuffer:metalArguments
+                      indirectBufferOffset:at];
+        });
 }
 
 void RenderPass::drawIndexedIndirectCount(const BufferRange&,

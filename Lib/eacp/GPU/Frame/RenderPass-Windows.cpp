@@ -25,6 +25,8 @@ struct RenderPass::Native
     {
     }
 
+    bool canRecord() const { return encoder && pipelineBound; }
+
     std::unique_ptr<D3D12Encoder> encoder;
 
     // In pixels.
@@ -524,14 +526,17 @@ void RenderPass::drawIndirect(const Buffer& arguments,
                               int drawCount,
                               std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawArguments));
-
-    if (!plan || !impl->encoder || !impl->pipelineBound)
-        return;
-
-    executeIndirectDraws(
-        *impl->encoder->commands, false, *plan, arguments, nullptr, 0);
+    withIndirectPlan<DrawArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&] { return impl->canRecord(); },
+        [&](const IndirectDrawPlan& plan)
+        {
+            executeIndirectDraws(
+                *impl->encoder->commands, false, plan, arguments, nullptr, 0);
+        });
 }
 
 void RenderPass::drawIndirectCount(const Buffer& arguments,
@@ -541,15 +546,23 @@ void RenderPass::drawIndirectCount(const Buffer& arguments,
                                    int maxDrawCount,
                                    std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, maxDrawCount, stride, sizeof(DrawArguments));
-
-    if (!plan || !isValidDrawCountBuffer(count, countOffset) || !impl->encoder
-        || !impl->pipelineBound)
-        return;
-
-    executeIndirectDraws(
-        *impl->encoder->commands, false, *plan, arguments, &count, countOffset);
+    withIndirectCountPlan<DrawArguments>(
+        arguments,
+        offset,
+        count,
+        countOffset,
+        maxDrawCount,
+        stride,
+        [&] { return impl->canRecord(); },
+        [&](const IndirectDrawPlan& plan)
+        {
+            executeIndirectDraws(*impl->encoder->commands,
+                                 false,
+                                 plan,
+                                 arguments,
+                                 &count,
+                                 countOffset);
+        });
 }
 
 void RenderPass::drawIndexedIndirect(const BufferRange& indices,
@@ -559,18 +572,19 @@ void RenderPass::drawIndexedIndirect(const BufferRange& indices,
                                      int drawCount,
                                      std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, drawCount, stride, sizeof(DrawIndexedArguments));
+    withIndirectPlan<DrawIndexedArguments>(
+        arguments,
+        offset,
+        drawCount,
+        stride,
+        [&] { return impl->canRecord(); },
+        [&](const IndirectDrawPlan& plan)
+        {
+            auto& commands = *impl->encoder->commands;
 
-    if (!plan || !impl->encoder || !impl->pipelineBound)
-        return;
-
-    auto& commands = *impl->encoder->commands;
-
-    if (!bindIndexRange(commands, indices, format))
-        return;
-
-    executeIndirectDraws(commands, true, *plan, arguments, nullptr, 0);
+            if (bindIndexRange(commands, indices, format))
+                executeIndirectDraws(commands, true, plan, arguments, nullptr, 0);
+        });
 }
 
 void RenderPass::drawIndexedIndirectCount(const BufferRange& indices,
@@ -582,19 +596,22 @@ void RenderPass::drawIndexedIndirectCount(const BufferRange& indices,
                                           int maxDrawCount,
                                           std::int64_t stride)
 {
-    const auto plan = planIndirectDraws(
-        arguments, offset, maxDrawCount, stride, sizeof(DrawIndexedArguments));
+    withIndirectCountPlan<DrawIndexedArguments>(
+        arguments,
+        offset,
+        count,
+        countOffset,
+        maxDrawCount,
+        stride,
+        [&] { return impl->canRecord(); },
+        [&](const IndirectDrawPlan& plan)
+        {
+            auto& commands = *impl->encoder->commands;
 
-    if (!plan || !isValidDrawCountBuffer(count, countOffset) || !impl->encoder
-        || !impl->pipelineBound)
-        return;
-
-    auto& commands = *impl->encoder->commands;
-
-    if (!bindIndexRange(commands, indices, format))
-        return;
-
-    executeIndirectDraws(commands, true, *plan, arguments, &count, countOffset);
+            if (bindIndexRange(commands, indices, format))
+                executeIndirectDraws(
+                    commands, true, plan, arguments, &count, countOffset);
+        });
 }
 
 void RenderPass::drawIndexed(const Buffer& indices,
