@@ -257,6 +257,10 @@ if (WIN32)
     list(APPEND gpu_test_sources TransparentViewTests-Windows.cpp)
 endif ()
 
+if (WIN32)
+    list(APPEND gpu_test_sources GPUSnapshotTests-Windows.cpp)
+endif ()
+
 # A window resized from inside its GPUView's open frame, under the debug layer
 # in debug builds. Self-skips without a device or a compositor.
 if (WIN32)

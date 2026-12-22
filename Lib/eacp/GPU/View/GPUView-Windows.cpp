@@ -899,6 +899,9 @@ Graphics::Image GPUView::renderNativeContent(float scale)
     context.submit(commands);
     context.waitIdle();
 
+    if (FAILED(device->GetDeviceRemovedReason()))
+        return {};
+
     void* mappedPtr = nullptr;
     D3D12_RANGE readRange = {0, static_cast<SIZE_T>(totalBytes)};
     if (FAILED(readback->Map(0, &readRange, &mappedPtr)) || mappedPtr == nullptr)

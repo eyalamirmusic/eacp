@@ -12,6 +12,7 @@
 
 #include <shlobj.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <unordered_set>
@@ -41,9 +42,10 @@ constexpr float radiansToDegrees = 57.29577951308232f;
 class D2DContext final : public Context
 {
 public:
-    explicit D2DContext(BackingSurface& targetToUse)
+    explicit D2DContext(BackingSurface& targetToUse, bool isSnapshotToUse = false)
         : target(&targetToUse)
     {
+        snapshotMode = isSnapshotToUse;
     }
 
     // Draws into a context the caller has opened and will close.
@@ -787,15 +789,80 @@ OffscreenComposite makeOffscreenComposite(const Rect& bounds, float scale)
     auto size = D2D1::SizeU(static_cast<UINT>(composite.pixelWidth),
                             static_cast<UINT>(composite.pixelHeight));
 
-    if (FAILED(composite.dc->CreateBitmap(
-            size, nullptr, 0, &properties, composite.target.GetAddressOf())))
+    hr = composite.dc->CreateBitmap(
+        size, nullptr, 0, &properties, composite.target.GetAddressOf());
+
+    if (FAILED(hr))
+    {
+        handleDeviceLossIfNeeded(hr);
         return {};
+    }
 
     composite.dc->SetTarget(composite.target.Get());
     composite.dc->BeginDraw();
     composite.dc->Clear(D2D1::ColorF(0, 0, 0, 0));
     return composite;
 }
+
+struct LazySnapshotSurface final : BackingSurface
+{
+    LazySnapshotSurface(const Rect& boundsToUse, float scaleToUse)
+        : bounds(boundsToUse)
+        , scale(scaleToUse)
+    {
+    }
+
+    ID2D1DeviceContext* beginDraw(D2D1::Matrix3x2F& baseTransform) override
+    {
+        if (!open())
+            return nullptr;
+
+        baseTransform = transform();
+        return composite.dc.Get();
+    }
+
+    void endDraw() override {}
+    bool hasSurface() const override { return composite.valid(); }
+
+    bool open()
+    {
+        if (!attempted)
+        {
+            attempted = true;
+            composite = makeOffscreenComposite(bounds, scale);
+        }
+
+        return composite.valid();
+    }
+
+    bool failedToOpen() const { return attempted && !composite.valid(); }
+
+    D2D1::Matrix3x2F transform() const
+    {
+        return D2D1::Matrix3x2F::Scale(scale, scale);
+    }
+
+    bool isWholePixels() const
+    {
+        auto width = bounds.w * scale;
+        auto height = bounds.h * scale;
+
+        return width >= 1.0f && height >= 1.0f && width == std::floor(width)
+               && height == std::floor(height);
+    }
+
+    bool isCoveredBy(const Image& image) const
+    {
+        return image.isValid()
+               && static_cast<float>(image.width()) == bounds.w * scale
+               && static_cast<float>(image.height()) == bounds.h * scale;
+    }
+
+    Rect bounds;
+    float scale = 1.0f;
+    OffscreenComposite composite;
+    bool attempted = false;
+};
 
 void drawImageIntoContext(ID2D1DeviceContext* dc,
                           const Image& image,
@@ -857,24 +924,36 @@ void pushOpacityLayer(ID2D1DeviceContext* dc,
 void compositeView(ID2D1DeviceContext* dc,
                    View& view,
                    const D2D1::Matrix3x2F& transform,
-                   float scale)
+                   float scale);
+
+bool isDrawnLayer(Layer* layer)
 {
-    auto grouped = view.getOpacity() < 1.0f;
-    if (grouped)
-        pushOpacityLayer(dc, transform, view.getOpacity());
+    auto* native = static_cast<NativeLayerBase*>(layer->getNativeLayer());
+    return native != nullptr && !native->hidden;
+}
 
-    {
-        auto painter = D2DContext(dc, transform);
-        view.paint(painter);
-        painter.finish();
-    }
+bool hasDrawnLayers(const View& view)
+{
+    return std::ranges::any_of(view.getLayers(), isDrawnLayer);
+}
 
+bool hasVisibleSubviews(const View& view)
+{
+    return std::ranges::any_of(view.getSubviews(),
+                               [](const View* child) { return child->isVisible(); });
+}
+
+void compositeLayers(ID2D1DeviceContext* dc,
+                     View& view,
+                     const D2D1::Matrix3x2F& transform,
+                     float scale)
+{
     for (auto* layer: view.getLayers())
     {
-        auto* native = static_cast<NativeLayerBase*>(layer->getNativeLayer());
-        if (native == nullptr || native->hidden)
+        if (!isDrawnLayer(layer))
             continue;
 
+        auto* native = static_cast<NativeLayerBase*>(layer->getNativeLayer());
         auto layerTransform =
             D2D1::Matrix3x2F::Translation(native->position.x, native->position.y)
             * transform;
@@ -888,10 +967,13 @@ void compositeView(ID2D1DeviceContext* dc,
         if (faded)
             dc->PopLayer();
     }
+}
 
-    drawImageIntoContext(
-        dc, view.renderNativeContent(scale), view.getLocalBounds(), transform, 1.0f);
-
+void compositeSubviews(ID2D1DeviceContext* dc,
+                       View& view,
+                       const D2D1::Matrix3x2F& transform,
+                       float scale)
+{
     for (auto* child: view.getSubviews())
     {
         if (!child->isVisible())
@@ -907,6 +989,29 @@ void compositeView(ID2D1DeviceContext* dc,
         compositeView(dc, *child, childTransform, scale);
         dc->PopAxisAlignedClip();
     }
+}
+
+void compositeView(ID2D1DeviceContext* dc,
+                   View& view,
+                   const D2D1::Matrix3x2F& transform,
+                   float scale)
+{
+    auto grouped = view.getOpacity() < 1.0f;
+    if (grouped)
+        pushOpacityLayer(dc, transform, view.getOpacity());
+
+    {
+        auto painter = D2DContext(dc, transform);
+        view.paint(painter);
+        painter.finish();
+    }
+
+    compositeLayers(dc, view, transform, scale);
+
+    drawImageIntoContext(
+        dc, view.renderNativeContent(scale), view.getLocalBounds(), transform, 1.0f);
+
+    compositeSubviews(dc, view, transform, scale);
 
     if (grouped)
         dc->PopLayer();
@@ -1003,14 +1108,42 @@ Image View::renderToImage(float scale)
 {
     auto resolvedScale = scale > 0.0f ? scale : impl->hostDpiScale();
 
-    auto composite = makeOffscreenComposite(getLocalBounds(), resolvedScale);
-    if (!composite.valid())
+    auto surface = LazySnapshotSurface(getLocalBounds(), resolvedScale);
+    auto transform = surface.transform();
+    auto& composite = surface.composite;
+
+    if (getOpacity() < 1.0f || !surface.isWholePixels())
+    {
+        if (!surface.open())
+            return {};
+
+        compositeView(composite.dc.Get(), *this, transform, resolvedScale);
+        return readbackComposite(composite);
+    }
+
+    {
+        auto painter = D2DContext(surface, true);
+        paint(painter);
+    }
+
+    if (hasDrawnLayers(*this) && surface.open())
+        compositeLayers(composite.dc.Get(), *this, transform, resolvedScale);
+
+    if (surface.failedToOpen())
         return {};
 
-    compositeView(composite.dc.Get(),
-                  *this,
-                  D2D1::Matrix3x2F::Scale(resolvedScale, resolvedScale),
-                  resolvedScale);
+    auto native = renderNativeContent(resolvedScale);
+
+    if (!surface.hasSurface() && surface.isCoveredBy(native)
+        && !hasVisibleSubviews(*this))
+        return native;
+
+    if (!surface.open())
+        return {};
+
+    drawImageIntoContext(
+        composite.dc.Get(), native, getLocalBounds(), transform, 1.0f);
+    compositeSubviews(composite.dc.Get(), *this, transform, resolvedScale);
 
     return readbackComposite(composite);
 }
