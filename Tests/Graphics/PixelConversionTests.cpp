@@ -150,6 +150,38 @@ auto tBgraOrder = test("PixelConversion/bgraBecomesRgba") = []
     check(pixelIs(image, 1, {191, 128, 64, 160}));
 };
 
+auto tEveryPairMatchesTheChannelHelper =
+    test("PixelConversion/everyChannelAndAlphaMatchesTheChannelHelper") = []
+{
+    auto bgra = ImageData {};
+
+    for (auto alpha = 0; alpha < 256; ++alpha)
+        for (auto channel = 0; channel < 256; ++channel)
+            for (auto byte: {channel, 255 - channel, channel / 2, alpha})
+                bgra.add(static_cast<std::uint8_t>(byte));
+
+    auto image = imageFromPremultipliedBgra(bgra.data(), 256, 256, 256 * 4);
+    check(image.isValid());
+
+    auto matches = true;
+
+    for (auto i = 0; i < 256 * 256; ++i)
+    {
+        const auto* source = bgra.data() + i * 4;
+        auto alpha = source[3];
+
+        matches = matches
+                  && pixelIs(image,
+                             i,
+                             {unpremultiplyChannel(source[2], alpha),
+                              unpremultiplyChannel(source[1], alpha),
+                              unpremultiplyChannel(source[0], alpha),
+                              alpha});
+    }
+
+    check(matches);
+};
+
 auto tStrideSkipsPadding = test("PixelConversion/strideSkipsRowPadding") = []
 {
     // Two 1-pixel rows 8 bytes apart, the padding filled with junk.

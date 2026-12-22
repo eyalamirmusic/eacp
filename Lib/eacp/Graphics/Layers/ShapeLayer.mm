@@ -8,18 +8,18 @@ namespace eacp::Graphics
 {
 namespace
 {
-CAShapeLayer* createImmediateShapeLayer()
+ObjC::Ptr<CAShapeLayer> createImmediateShapeLayer()
 {
     static auto cls =
         makeImmediateLayerClass<CAShapeLayer>("EacpImmediateShapeLayer");
-    return [[[cls alloc] init] autorelease];
+    return {[[cls alloc] init]};
 }
 
-CAGradientLayer* createImmediateGradientLayer()
+ObjC::Ptr<CAGradientLayer> createImmediateGradientLayer()
 {
     static auto cls =
         makeImmediateLayerClass<CAGradientLayer>("EacpImmediateGradientLayer");
-    return [[[cls alloc] init] autorelease];
+    return {[[cls alloc] init]};
 }
 } // namespace
 
@@ -108,10 +108,10 @@ struct ShapeLayer::Native : public NativeLayer
             CGAffineTransformMakeTranslation(-cgBounds.origin.x, -cgBounds.origin.y);
         auto translatedPath =
             CGPathCreateCopyByTransformingPath(layer.get().path, &transform);
-        maskLayer.path = translatedPath;
+        maskLayer.get().path = translatedPath;
         CGPathRelease(translatedPath);
 
-        gradientLayer.get().mask = maskLayer;
+        gradientLayer.get().mask = maskLayer.get();
     }
 
     void removeGradientLayer()

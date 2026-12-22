@@ -684,6 +684,20 @@ auto tContextLoss =
     check(inkPixels(view.renderToImage(1.f)) > 0);
 };
 
+auto tEmptySnapshotLoss =
+    test("NoComposition/aSnapshotWithNothingToDrawRecoversALostDevice") = []
+{
+    auto view = Graphics::View {};
+    view.setBounds({0.f, 0.f, 16.f, 16.f});
+    const auto generation = Graphics::getCompositionGeneration();
+    Graphics::Detail::injectDeviceFault(DeviceFault::SnapshotEndDraw,
+                                        D2DERR_RECREATE_TARGET);
+
+    check(!view.renderToImage(1.f).isValid());
+    check(Graphics::getCompositionGeneration() == generation + 1);
+    check(view.renderToImage(1.f).isValid());
+};
+
 auto tSnapshotNonLoss =
     test("NoComposition/aSnapshotFailureThatIsNoLossRecoversNothing") = []
 {
