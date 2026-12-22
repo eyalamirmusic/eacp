@@ -10,11 +10,11 @@ namespace eacp::Graphics
 {
 namespace
 {
-CATextLayer* createImmediateTextLayer()
+ObjC::Ptr<CATextLayer> createImmediateTextLayer()
 {
     static auto cls =
         makeImmediateLayerClass<CATextLayer>("EacpImmediateTextLayer");
-    return [[[cls alloc] init] autorelease];
+    return {[[cls alloc] init]};
 }
 } // namespace
 
