@@ -525,10 +525,11 @@ endfunction()
 # back at runtime. The id, in the JSON only, is MACOSX_BUNDLE_GUI_IDENTIFIER
 # (eacp_add_app's BUNDLE_ID), else empty. The name comes from
 # MACOSX_BUNDLE_BUNDLE_NAME (apps set it before calling us) or the target name;
-# the company from the target's EACP_COMPANY_NAME property, else the EACP_COMPANY_NAME variable, else empty;
-# the version from eacp_add_app's VERSION, else ${PROJECT_VERSION}, else 0.0.0,
-# and the build from its VERSION_CODE, else the version. Name and company
-# are what FilePath::appSupportDirectory() puts the app's own folder under.
+# the company from the target's EACP_COMPANY_NAME property, else the
+# EACP_COMPANY_NAME variable, else empty; the version from eacp_add_app's
+# VERSION, else ${PROJECT_VERSION}, else 0.0.0, and the build from its
+# VERSION_CODE, else the version. Name and company are what
+# FilePath::appSupportDirectory() puts the app's own folder under.
 function(eacp_embed_app_info target)
     get_target_property(app_name ${target} MACOSX_BUNDLE_BUNDLE_NAME)
     if (NOT app_name)
