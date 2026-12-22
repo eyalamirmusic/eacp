@@ -3,6 +3,7 @@
 #include "Engine/RemoteEngine-Linux.h"
 
 #include <eacp/Core/Plugins/ModuleInfo.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <eacp/Core/Utils/Singleton.h>
@@ -329,15 +330,9 @@ private:
 
     void deliverLater(WebEngine::Event event)
     {
-        Threads::callAsync(
-            [token = std::weak_ptr<bool> {alive}, this, event = std::move(event)]
-            {
-                if (!token.expired())
-                    onEvent(event);
-            });
+        async.call([this, event = std::move(event)] { onEvent(event); });
     }
 
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     std::unique_ptr<WebEngine::RemoteEngine> remote;
     pid_t pid = -1;
     std::string launchError;
@@ -345,6 +340,7 @@ private:
     bool viewFailed = false;
     std::unordered_set<WebEngine::RequestId> openScripts;
     std::unordered_set<WebEngine::RequestId> openSnapshots;
+    Threads::AsyncScope async;
 };
 
 void warnAboutWaylandOnce()
@@ -438,26 +434,23 @@ private:
 
         polling = true;
 
-        Threads::callAfter(embedPollInterval,
-                           [token = std::weak_ptr<bool> {alive}, this]
-                           {
-                               if (token.expired())
-                                   return;
-
-                               polling = false;
-                               tryEmbed();
-                           });
+        async.callAfter(embedPollInterval,
+                        [this]
+                        {
+                            polling = false;
+                            tryEmbed();
+                        });
     }
 
     WebView& owner;
     WebEngine::Engine& engine;
     NativeChildSurface container;
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
     WebEngine::SetViewSize sentSize {-1, -1};
     bool viewReady = false;
     bool embedded = false;
     bool polling = false;
     bool gone = false;
+    Threads::AsyncScope async;
 };
 } // namespace
 

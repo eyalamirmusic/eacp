@@ -1,6 +1,6 @@
 #include "WebViewSurface-Linux.h"
 
-#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/GPU/Codegen/ShaderProgram.h>
 #include <eacp/GPU/Device/Device.h>
 #include <eacp/GPU/Frame/Frame.h>
@@ -9,7 +9,6 @@
 #include <eacp/Graphics/View/View-Linux.h>
 
 #include <cstddef>
-#include <memory>
 #include <optional>
 #include <vector>
 
@@ -177,12 +176,9 @@ struct WebViewSurface::Native
 
     void reportAfterPresent(bool presentedNewFrame)
     {
-        Threads::callAsync(
-            [this, weak = std::weak_ptr<bool> {alive}, presentedNewFrame]
+        async.call(
+            [this, presentedNewFrame]
             {
-                if (weak.expired())
-                    return;
-
                 finishReadBack();
 
                 if (presentedNewFrame)
@@ -192,10 +188,10 @@ struct WebViewSurface::Native
 
     void stopWhenStillIdle()
     {
-        Threads::callAsync(
-            [this, weak = std::weak_ptr<bool> {alive}]
+        async.call(
+            [this]
             {
-                if (weak.expired() || fresh || idleTicks < idleTicksBeforeStopping)
+                if (fresh || idleTicks < idleTicksBeforeStopping)
                     return;
 
                 owner.setContinuous(false);
@@ -218,7 +214,7 @@ struct WebViewSurface::Native
     std::optional<GPU::Texture> readBackTexture;
     std::optional<PresentedPixels> readBack;
 
-    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+    Threads::AsyncScope async;
 };
 
 WebViewSurface::WebViewSurface(const WpeFrame& frameToShow)

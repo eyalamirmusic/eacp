@@ -9,6 +9,7 @@
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
+#include <eacp/Graphics/Helpers/FramePacer.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/View/View-Linux.h>
@@ -157,43 +158,23 @@ struct GPUView::Native
                 render();
             });
 
-        pacingStarted = false;
+        pacer.reset();
         continuousTick(true);
     }
 
     void stopContinuous()
     {
         stampedTick = [] {};
-        pacingStarted = false;
+        pacer.reset();
     }
 
     bool tickIsDue()
     {
-        if (settings.maxFps <= 0)
-        {
-            pacingStarted = false;
-            return true;
-        }
-
-        const auto interval = 1.0 / static_cast<double>(settings.maxFps);
         const auto now = Time::Instant::now();
-
-        if (!pacingStarted)
-        {
-            pacingStarted = true;
-            lastTick = now;
-            accumulated = interval;
-        }
-
         const auto period = (now - lastTick).seconds();
         lastTick = now;
-        accumulated += period;
 
-        if (accumulated + period * 0.5 < interval)
-            return false;
-
-        accumulated = std::min(accumulated - interval, interval * 0.5);
-        return true;
+        return pacer.advance(period);
     }
 
     void continuousTick(bool force)
@@ -394,8 +375,7 @@ struct GPUView::Native
     Callback stampedTick = [] {};
 
     Time::Instant lastTick;
-    double accumulated = 0.0;
-    bool pacingStarted = false;
+    Threads::FramePacer pacer;
 };
 
 GPUView::GPUView()
@@ -436,7 +416,8 @@ void GPUView::settingChanged(GPUViewSettings::Field field)
             break;
 
         case Field::MaxFps:
-            impl->pacingStarted = false;
+            impl->pacer.setMaxFps(settings.maxFps);
+            impl->pacer.reset();
             break;
 
         case Field::ReadableDrawable:

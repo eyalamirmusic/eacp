@@ -4,6 +4,8 @@
 
 #include "../View/View.h"
 
+#include <eacp/Core/Threads/AsyncScope.h>
+
 #include <ole2.h>
 
 #include <bitset>
@@ -139,9 +141,6 @@ private:
     bool rawMouseRegistered = false;
     Point rawMouseMovement;
 
-    std::shared_ptr<CompositionHostWindow*> lifetime {
-        std::make_shared<CompositionHostWindow*>(this)};
-
     void ensureAllLayersRendered(const View* view, float dpiScale) const;
     void dispatchKeyEvent(UINT msg, WPARAM wParam, LPARAM lParam);
     void synthesizeMouseUpOnCaptureLoss();
@@ -152,6 +151,8 @@ private:
 
     std::shared_ptr<void> appliedImageCursor;
     bool hostMinimized = false;
+
+    Threads::AsyncScope async;
 };
 
 } // namespace eacp::Graphics

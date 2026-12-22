@@ -6,7 +6,6 @@
 #include "../Layers/NativeLayer-Windows.h"
 #include "../View/Magnify.h"
 
-#include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Utils/Singleton.h>
 
 #include <shellapi.h>
@@ -604,12 +603,7 @@ void CompositionHostWindow::attachContentView(View* view)
                      0.f,
                      static_cast<float>(clientRect.right) / scale,
                      static_cast<float>(clientRect.bottom) / scale});
-    Threads::callAsync(
-        [weak = std::weak_ptr<CompositionHostWindow*>(lifetime)]
-        {
-            if (auto host = weak.lock())
-                (*host)->layOutContentView();
-        });
+    async.call([this] { layOutContentView(); });
 
     auto* viewVisual = static_cast<IDCompositionVisual2*>(view->getHandle());
 

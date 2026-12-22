@@ -2,7 +2,6 @@
 
 #include "../Threads/EventLoop.h"
 #include "../Threads/Mutex.h"
-#include "../Threads/ThreadUtils.h"
 #include "../Utils/Logging.h"
 
 #include <emscripten/emscripten.h>
@@ -54,10 +53,7 @@ bool copyText(std::string_view text)
     auto copy = std::string {text};
     mirror().set(copy);
 
-    if (Threads::isMainThread())
-        writeToPage(copy);
-    else
-        Threads::callAsync([copy] { writeToPage(copy); });
+    Threads::callOnMessageThread([copy] { writeToPage(copy); });
 
     return true;
 }
