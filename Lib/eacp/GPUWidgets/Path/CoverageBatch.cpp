@@ -14,7 +14,7 @@ namespace eacp::GPUWidgets
 namespace
 {
 constexpr auto blockSize = CoverageKernel::blockSize;
-constexpr auto largestExactFloatInteger = 1 << 24;
+[[maybe_unused]] constexpr auto largestExactFloatInteger = 1 << 24;
 
 void uploadTo(std::optional<GPU::Buffer>& buffer,
               const Vector<float>& values,
