@@ -173,9 +173,8 @@ struct WindowOptions
     // Windows only. An invalid Image falls back to applicationIcon.
     std::function<Image()> altTabIcon = [] { return Image {}; };
 
-    // Linux only. Sets the Wayland app_id and X11 WM_CLASS instance/class so
-    // the desktop matches the window to its .desktop file and icon. Empty
-    // keeps linuxDefaultAppId ("eacp").
+    // Linux only. The Wayland app_id and X11 WM_CLASS: the .desktop file's name
+    // without the extension. Empty takes the app's BUNDLE_ID.
     std::string appId {};
 };
 

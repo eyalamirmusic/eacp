@@ -15,8 +15,9 @@ struct AppInfo
     std::string name;
     std::string company;
     std::string version;
+    std::string id;
 
-    MIRO_REFLECT(name, company, version)
+    MIRO_REFLECT(name, company, version, id)
 };
 
 AppInfo loadAppInfo()
@@ -66,5 +67,10 @@ std::string_view getCompanyName()
 std::string_view getAppVersion()
 {
     return appInfo().version;
+}
+
+std::string_view getAppId()
+{
+    return appInfo().id;
 }
 } // namespace eacp::Platform

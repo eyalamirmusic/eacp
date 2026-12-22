@@ -1102,7 +1102,9 @@ sensor.start({.updateInterval = 1.0 / 60.0});
   process (an empty name undoes it, `getAppNameOverride()` reads it):
   `getAppName()`, these folders and the Windows WebView2 data folder follow
   it, which is how each gallery demo keeps folders of its own.
-  The two-argument overloads take the names instead
+  The two-argument overloads take the names instead.
+  `Platform::getAppId()` reads the target's `BUNDLE_ID` from the same file,
+  empty without one; a Linux window with no `appId` of its own uses it
 - `Files::forEachEntry` / `listDirectory` / `listFiles` (`Utils/Files.h`):
   the one directory walk. `forEachEntry` calls a `VisitingFunc` per
   `DirectoryEntry` (path, `EntryKind` of the entry itself so a symlink is a

@@ -10,8 +10,6 @@
 
 namespace eacp::Graphics
 {
-inline constexpr const char* linuxDefaultAppId = "eacp";
-
 inline constexpr Color linuxDefaultWindowBackground = Color::gray(0.f);
 
 class LinuxWindowMenuBar;

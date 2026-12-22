@@ -2,6 +2,8 @@
 
 #include "../Menu/LinuxMenuBar-Linux.h"
 
+#include <eacp/Core/Platform/Platform.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -24,6 +26,17 @@ void linuxNotifyHostVisibility(View* view, bool visible)
     for (auto* child: view->getSubviews())
         linuxNotifyHostVisibility(child, visible);
 }
+
+std::string linuxResolveAppId(const WindowOptions& options)
+{
+    if (!options.appId.empty())
+        return options.appId;
+
+    if (auto embedded = Platform::getAppId(); !embedded.empty())
+        return std::string {embedded};
+
+    return "eacp";
+}
 } // namespace
 
 LinuxWindowState::LinuxWindowState(LinuxWindowSurface& surfaceToUse,
@@ -31,7 +44,7 @@ LinuxWindowState::LinuxWindowState(LinuxWindowSurface& surfaceToUse,
                                    WindowEvents& eventsToUse)
     : surface(surfaceToUse)
     , title(options.title)
-    , appId(options.appId.empty() ? linuxDefaultAppId : options.appId)
+    , appId(linuxResolveAppId(options))
     , quitCallback(options.effectiveOnQuit())
     , onResize(options.onResize)
     , sizeConstraint(options.effectiveSizeConstraint())
