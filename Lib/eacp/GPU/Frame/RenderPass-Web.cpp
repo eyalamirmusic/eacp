@@ -149,8 +149,13 @@ struct RenderPass::Native
         if (layout == activeLayout)
             return true;
 
-        auto native = pipeline->pipelineFor(
+        const auto entry = pipeline->entryFor(
             encoder->depthFormat, unfilterable, activeStripIndexFormat);
+
+        if (entry == nullptr)
+            return false;
+
+        const auto native = entry->usable();
 
         if (native == nullptr)
             return false;
@@ -159,6 +164,13 @@ struct RenderPass::Native
         group = nullptr;
         setNativePipeline(native);
         return true;
+    }
+
+    void leavePipelineToTheDraw()
+    {
+        activeLayout = nullptr;
+        activeStripIndexFormat = wgpu::IndexFormat::Undefined;
+        group = nullptr;
     }
 
     void setNativePipeline(const wgpu::RenderPipeline& native)
@@ -397,12 +409,20 @@ void RenderPass::setPipeline(const RenderPipeline& pipeline)
     if (state == nullptr || !state->valid)
         return;
 
-    auto native = state->pipelineFor(impl->encoder->depthFormat);
+    const auto entry = state->entryFor(impl->encoder->depthFormat);
 
-    if (native == nullptr)
+    if (entry == nullptr || entry->isRefusedForGood())
         return;
 
     impl->pipeline = state;
+
+    const auto native = entry->usable();
+
+    if (native == nullptr)
+    {
+        impl->leavePipelineToTheDraw();
+        return;
+    }
 
     if (state == previous && impl->activeLayout == &state->layout
         && impl->activeStripIndexFormat == wgpu::IndexFormat::Undefined

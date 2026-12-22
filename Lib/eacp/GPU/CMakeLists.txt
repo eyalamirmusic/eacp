@@ -143,6 +143,7 @@ if (APPLE)
             Frame/Frame-Apple.mm
             Frame/OcclusionQueries-Apple.mm
             Frame/RenderPass-Apple.mm
+            Pipeline/AsyncPipelines-Default.cpp
             Pipeline/ComputePipeline-Apple.mm
             Pipeline/MetalFunctions-Apple.mm
             Pipeline/RenderPipeline-Apple.mm
@@ -177,6 +178,7 @@ elseif (WIN32)
             Frame/Frame-Windows.cpp
             Frame/OcclusionQueries-Windows.cpp
             Frame/RenderPass-Windows.cpp
+            Pipeline/AsyncPipelines-Default.cpp
             Pipeline/ComputePipeline-Windows.cpp
             Pipeline/RenderPipeline-Windows.cpp
             RayTracing/AccelerationStructure-Windows.cpp
@@ -205,6 +207,7 @@ elseif (EMSCRIPTEN)
             Frame/Frame-Web.cpp
             Frame/OcclusionQueries-Web.cpp
             Frame/RenderPass-Web.cpp
+            Pipeline/AsyncPipelines-Web.cpp
             Pipeline/ComputePipeline-Web.cpp
             Pipeline/RenderPipeline-Web.cpp
             Pipeline/RenderPipelineCache-Default.cpp
@@ -215,7 +218,8 @@ elseif (EMSCRIPTEN)
             Timing/GpuTimestamps-Web.cpp
             Upscaling/TemporalUpscalerNative-Default.cpp
             View/GPUView-Web.cpp
-            WebGPU/WebGPUContext-Web.cpp)
+            WebGPU/WebGPUContext-Web.cpp
+            WebGPU/WebGPUPipelineCache-Web.cpp)
 
     get_filename_component(webgpu_pre_js
             "${CMAKE_CURRENT_LIST_DIR}/../../../CMake/Web/WebGPU.js" ABSOLUTE)
@@ -247,6 +251,7 @@ else ()
             Frame/Frame-Linux.cpp
             Frame/OcclusionQueries-Linux.cpp
             Frame/RenderPass-Linux.cpp
+            Pipeline/AsyncPipelines-Default.cpp
             Pipeline/ComputePipeline-Linux.cpp
             Pipeline/RenderPipeline-Linux.cpp
             Pipeline/RenderPipelineCache-Default.cpp

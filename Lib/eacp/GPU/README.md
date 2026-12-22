@@ -2018,6 +2018,59 @@ touches that unlocked list. Every state built is kept for the device's
 lifetime, as every library is. `stats()` counts builds, hits, waits and
 entries, which is what the tests and the example read.
 
+### Pipelines behind a loading screen (the web)
+
+A browser builds a pipeline in the background if it is asked to, and WebGPU
+fixes in the pipeline what is only known at a draw: the pass's depth format, a
+strip's index width, a texture that cannot be filtered, a storage texture's
+format. So the way to have everything built before the first real frame is to
+draw the scene once with nobody watching. `AsyncPipelines`
+(`Pipeline/AsyncPipelines.h`) is that mode:
+
+```cpp
+// Once a turn, while the loading screen is up.
+{
+    auto scope = AsyncPipelines::Scope {device};
+    throwaway.renderOffscreen();
+}
+
+const auto stats = AsyncPipelines::stats(device);
+progress = (float) (stats.requested - stats.pending())
+           / (float) std::max(1, stats.requested);
+loaded = stats.pending() == 0 && stats.requested == requestedLastTurn;
+requestedLastTurn = stats.requested;
+```
+
+- **In a `Scope`** a pipeline the device has not built is requested with
+  `createRenderPipelineAsync` or `createComputePipelineAsync`, and each draw or
+  dispatch that needs it is skipped until it is ready. It counts as valid
+  meanwhile. Open the scope around the rendering alone, not across a wait: what
+  the event loop renders in between would skip its draws too.
+- **Outside one** nothing is skipped: a missing pipeline is built at once, and
+  so is one still pending, whose background answer is then ignored.
+- **One pipeline per description.** The `Device` keeps every pipeline it was
+  asked for, so the throwaway renderer can go and the real one, or a second
+  object with the same description, finds them. The key is the WGSL text, the
+  entry points and every field of the descriptor WebGPU is handed, the draw's
+  variant included, compared whole. Entries are held until the `Device` is
+  destroyed, refused ones too; if the page's GPU device is lost they are dropped
+  at the next request or `stats` call, and nothing is kept after that.
+- **A refusal in the background gets one more try**, since it may be the
+  browser's passing trouble: the first draw, dispatch or new object that needs
+  the pipeline outside a scope builds it at once, and objects made earlier use
+  the result too. If that is refused as well, or the first build was already
+  outside a scope, it is not tried again. In a scope a refused one is never
+  requested again, so the loop above ends. `isValid()` stays false until the
+  retry succeeds and does not start it, so do not guard a draw with it.
+- **`stats`** counts distinct pipelines, those built outside a scope included.
+  A refused one is logged and makes `isValid()` false, as any late refusal does
+  (see "The web"), and counts as `failed`, so `pending()` still reaches zero; it
+  moves to `ready` if its retry succeeds.
+
+Elsewhere `isSupported()` is false, a `Scope` changes nothing and `stats` is all
+zeros, so the loop above draws once and is done. Shader libraries are not part of this: `ShaderProgram` and `ComputeProgram` take
+theirs from the library cache above.
+
 ### The warm-up
 
 `add<T>(args...)` constructs `T` — any `ShaderProgram` or `ComputeProgram` —
@@ -6425,6 +6478,9 @@ text on every platform (`WgslCodegenTests.cpp`).
   the one or two it covers in part with a one-invocation kernel
   (`WebGPUContext::writeWordBytes`), which keeps the bytes beside the range
   without reading them back.
+- **Pipelines are cached per `Device`**, and can be built in the background
+  while a loading screen is up: "Pipelines behind a loading screen". A draw or
+  dispatch whose pipeline was refused is skipped.
 - **Bindings are one group.** `@group(0)`: the uniform block at 0, storage
   slot `n` at `1 + n`, texture slot `n` at `17 + n`, its sampler at `33 + n`
   (`Codegen/ShaderBindings.h`). The backend builds each pipeline's layout by

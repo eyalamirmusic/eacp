@@ -4,8 +4,6 @@
 #include "../Shader/ShaderLibrary.h"
 #include "../WebGPU/WebGPUContext.h"
 
-#include <eacp/Core/Utils/Logging.h>
-
 #include <string>
 
 namespace eacp::GPU
@@ -15,7 +13,8 @@ struct ComputePipeline::Native
     struct Variant
     {
         WebGPUComputeVariantKey key;
-        OwningPointer<WebGPUComputePipeline> pipeline;
+        std::string source;
+        WebGPUComputePipeline pipeline;
     };
 
     Native(Device& device,
@@ -32,68 +31,66 @@ struct ComputePipeline::Native
             return;
 
         program = *compiled;
-        build(state, program.module, program.bindings, refusal);
+        prepare(state, program.source, program.bindings, {});
 
         state.variantFor = [this](const WebGPUComputeVariantKey& key)
         { return variantFor(key); };
     }
 
-    bool build(WebGPUComputePipeline& target,
-               const wgpu::ShaderModule& module,
-               const Vector<WebGPUBinding>& bindings,
-               const std::shared_ptr<WebGPURefusal>& refusalToMark = {})
+    // `source` must outlive `target`.
+    void prepare(WebGPUComputePipeline& target,
+                 const std::string& source,
+                 const Vector<WebGPUBinding>& bindings,
+                 const Vector<int>& unfilterable)
     {
         target.layout = context.makeBindingLayout(bindings, true);
+        target.cache = &context.pipelines();
+        target.acquire = [this,
+                          &source,
+                          layout = target.layout.pipeline,
+                          identity =
+                              WebGPUPipelineIdentity {
+                                  .source = context.pipelines().sourceId(source),
+                                  .unfilterable = unfilterable}]
+        { return acquire(source, layout, identity); };
+        target.entry = target.acquire();
+    }
 
+    WebGPUComputePipelineEntry acquire(const std::string& source,
+                                       const wgpu::PipelineLayout& layout,
+                                       const WebGPUPipelineIdentity& identity)
+    {
         const auto overrides = WebGPUConstantEntries {constants};
+        const auto module = source == program.source
+                                ? program.module
+                                : context.pipelines().moduleFor(context, source);
 
         auto descriptor = wgpu::ComputePipelineDescriptor {};
-        descriptor.layout = target.layout.pipeline;
+        descriptor.layout = layout;
         descriptor.compute.module = module;
         descriptor.compute.entryPoint =
             wgpu::StringView {entry.data(), entry.size()};
         descriptor.compute.constantCount = overrides.entries.getSize();
         descriptor.compute.constants = overrides.entries.data();
 
-        auto message = std::string {};
-        auto pipeline = wgpu::ComputePipeline {};
-
-        const auto built = context.succeeds(
-            [&]
-            { pipeline = context.getDevice().CreateComputePipeline(&descriptor); },
-            &message,
-            refusalToMark);
-
-        if (!built)
-        {
-            LOG("WebGPU: a compute pipeline was refused: ", message);
-            return false;
-        }
-
-        target.pipeline = pipeline;
-        return true;
+        return context.pipelines().acquire(context, descriptor, identity);
     }
 
     const WebGPUComputePipeline* variantFor(const WebGPUComputeVariantKey& key)
     {
         for (const auto& variant: variants)
-            if (variant.key == key)
-                return variant.pipeline.get();
+            if (variant->key == key)
+                return &variant->pipeline;
 
-        auto* variant = variants.create(Variant {key, {}}).pipeline.create();
-        const auto rewritten = !key.storageFormats.empty();
-        const auto source =
-            rewritten ? withStorageFormats(program.source, key.storageFormats)
-                      : program.source;
-        const auto module =
-            rewritten ? makeWgslModule(context.getDevice(), source) : program.module;
+        auto& variant = *variants.create(makeOwned<Variant>());
+        variant.key = key;
+        variant.source = withStorageFormats(program.source, key.storageFormats);
+
         const auto bindings = withUnfilterableTextures(
-            scanWgslBindings(source), key.unfilterable, source);
+            scanWgslBindings(variant.source), key.unfilterable, variant.source);
+        prepare(variant.pipeline, variant.source, bindings, key.unfilterable);
 
-        if (!build(*variant, module, bindings))
-            variant->pipeline = nullptr;
-
-        return variant;
+        return &variant.pipeline;
     }
 
     WebGPUContext& context;
@@ -101,9 +98,7 @@ struct ComputePipeline::Native
     std::string entry;
     WebGPUShaderProgram program;
     WebGPUComputePipeline state;
-    Vector<Variant> variants;
-    std::shared_ptr<WebGPURefusal> refusal =
-        std::make_shared<WebGPURefusal>(WebGPURefusal {"a compute pipeline"});
+    Vector<OwningPointer<Variant>> variants;
 };
 
 ComputePipeline::ComputePipeline(Device& device, const ShaderLibrary& library)
@@ -121,7 +116,7 @@ ComputePipeline::ComputePipeline(Device& device,
 
 bool ComputePipeline::isValid() const
 {
-    return impl->state.pipeline != nullptr && !impl->refusal->refused;
+    return impl->state.entry != nullptr && !impl->state.entry->refused;
 }
 
 int ComputePipeline::threadExecutionWidth() const
