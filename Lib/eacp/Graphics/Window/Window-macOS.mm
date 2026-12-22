@@ -8,11 +8,10 @@
 #include <eacp/Core/App/AppEnvironment.h>
 #include <eacp/Core/ObjC/RuntimeClass.h>
 #include <eacp/Core/ObjC/Strings.h>
-#include <eacp/Core/Threads/EventLoop.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop-macOS.h>
 #import <Cocoa/Cocoa.h>
 #include <algorithm>
-#include <memory>
 
 namespace
 {
@@ -719,12 +718,8 @@ struct Window::Native
         if (eacp::Apps::getAppEnvironment().headless || !takesFullScreen())
             return;
 
-        Threads::callAsync(
-            [weak = std::weak_ptr<Native*>(lifetime), shouldBeFullScreen]
-            {
-                if (auto native = weak.lock())
-                    (*native)->applyFullScreen(shouldBeFullScreen);
-            });
+        async.call([this, shouldBeFullScreen]
+                   { applyFullScreen(shouldBeFullScreen); });
     }
 
     void applyFullScreen(bool shouldBeFullScreen)
@@ -837,7 +832,7 @@ struct Window::Native
     View* contentView = nullptr;
     bool mouseLockIntent = false;
     bool mouseLockEngaged = false;
-    std::shared_ptr<Native*> lifetime = std::make_shared<Native*>(this);
+    Threads::AsyncScope async;
 };
 
 Window::Window(const WindowOptions& optionsToUse)

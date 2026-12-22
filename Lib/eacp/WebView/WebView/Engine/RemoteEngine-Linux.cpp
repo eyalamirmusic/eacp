@@ -1,5 +1,6 @@
 #include "RemoteEngine-Linux.h"
 
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Core/Threads/EventLoop-Linux.h>
 #include <eacp/Core/Utils/UniqueFd.h>
 
@@ -143,12 +144,7 @@ struct RemoteEngine::Impl
         stopWatchingWritable();
         watcher.reset();
 
-        Threads::callAsync(
-            [token = std::weak_ptr<bool> {alive}, this]
-            {
-                if (!token.expired())
-                    owner.onDisconnected();
-            });
+        async.call([this] { owner.onDisconnected(); });
     }
 
     void watchWritable()
@@ -179,6 +175,7 @@ struct RemoteEngine::Impl
     std::size_t writeOffset = 0;
     std::string readBuffer;
     FrameReader reader;
+    Threads::AsyncScope async;
 };
 
 RemoteEngine::RemoteEngine(int socket)

@@ -1,7 +1,6 @@
 #include "ScreenAwake.h"
 #include "../Threads/EventLoop.h"
 #include "../Threads/Mutex.h"
-#include "../Threads/ThreadUtils.h"
 
 namespace eacp::Apps
 {
@@ -42,10 +41,7 @@ void addHolders(int delta)
         state.count += delta;
     }
 
-    if (Threads::isMainThread())
-        applyOnMainThread();
-    else
-        Threads::callAsync(applyOnMainThread);
+    Threads::callOnMessageThread(applyOnMainThread);
 }
 } // namespace
 

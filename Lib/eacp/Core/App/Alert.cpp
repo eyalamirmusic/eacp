@@ -3,7 +3,6 @@
 #include "../Platform/Platform.h"
 #include "../Threads/EventLoop.h"
 #include "../Threads/Mutex.h"
-#include "../Threads/ThreadUtils.h"
 
 #include <atomic>
 #include <deque>
@@ -43,14 +42,6 @@ bool isButton(const AlertOptions& options, long index)
     return index >= 0 && index < (long) options.buttons.size();
 }
 
-void runOnMainThread(const Callback& func)
-{
-    if (Threads::isMainThread())
-        func();
-    else
-        Threads::callAsync(func);
-}
-
 void finishAlert(const AlertCallback& onDismissed, int button);
 
 struct AnswerState
@@ -78,8 +69,8 @@ struct AnswerState
         if (answered.exchange(true))
             return;
 
-        runOnMainThread([callback = onDismissed, button]
-                        { finishAlert(callback, button); });
+        Threads::callOnMessageThread([callback = onDismissed, button]
+                                     { finishAlert(callback, button); });
     }
 
     AlertCallback onDismissed;
@@ -544,7 +535,7 @@ void setAlertPresenter(AlertPresenter presenter)
         replaced = slot.generation++;
     }
 
-    runOnMainThread(
+    Threads::callOnMessageThread(
         [replaced]
         {
             auto& queue = alertQueue();

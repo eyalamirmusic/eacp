@@ -1,7 +1,6 @@
 #include "Haptics.h"
 #include "../Threads/EventLoop.h"
 #include "../Threads/Mutex.h"
-#include "../Threads/ThreadUtils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,14 +26,6 @@ Player currentPlayer()
     auto& slot = playerSlot();
     auto lock = Threads::ScopedLock {slot.mutex};
     return slot.player;
-}
-
-void runOnMainThread(const Callback& func)
-{
-    if (Threads::isMainThread())
-        func();
-    else
-        Threads::callAsync(func);
 }
 
 void playOnMainThread(const Feedback& feedback)
@@ -67,7 +58,7 @@ bool isAvailable()
 void play(const Feedback& feedback)
 {
     auto resolved = Detail::resolve(feedback);
-    runOnMainThread([resolved] { playOnMainThread(resolved); });
+    Threads::callOnMessageThread([resolved] { playOnMainThread(resolved); });
 }
 
 void impact(Impact style, float intensity)
@@ -101,7 +92,7 @@ void transient(float intensity, float sharpness)
 
 void prepare()
 {
-    runOnMainThread(
+    Threads::callOnMessageThread(
         []
         {
             if (Detail::nativeIsAvailable())

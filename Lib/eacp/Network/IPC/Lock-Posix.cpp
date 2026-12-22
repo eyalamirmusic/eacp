@@ -1,5 +1,7 @@
 #include "LockInternal.h"
 
+#include <eacp/Core/Utils/UniqueFd.h>
+
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -31,7 +33,7 @@ bool lockFileTryLock(NativeFile file)
 {
     while (::flock((int) file, LOCK_EX | LOCK_NB) != 0)
     {
-        if (errno == EWOULDBLOCK)
+        if (Posix::wouldBlock(errno))
             return false;
 
         if (errno != EINTR)

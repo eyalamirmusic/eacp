@@ -225,7 +225,7 @@ bool Server::Impl::start(int port, RequestHandler h, StreamingRouteFinder finder
         return false;
 
     auto fd = CFSocketGetNative(listenSocket);
-    ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    Posix::setNonBlocking(fd);
     auto yes = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
 
