@@ -580,8 +580,10 @@ so a request flushed after the server closed the socket cannot kill the
 process; a host's own handler or mask is left alone.
 `Window/X11Window-Linux.cpp` is the toplevel:
 `WM_PROTOCOLS`/`WM_DELETE_WINDOW`, `_NET_WM_NAME` with `WM_NAME` under it, a
-`WM_CLASS` of `eacp`, `_NET_WM_PID`, `WM_NORMAL_HINTS` (minimum size, a fixed
-size when not resizable, aspect), `_MOTIF_WM_HINTS` for borderless, a
+`WM_CLASS` (like the Wayland `app_id`, `WindowOptions::appId`, else the
+target's `BUNDLE_ID` from `Platform::getAppId`, else `eacp`), `_NET_WM_PID`,
+`WM_NORMAL_HINTS` (minimum size, a fixed size when not resizable, aspect),
+`_MOTIF_WM_HINTS` for borderless, a
 `_NET_WM_STATE` toggle for maximise, an add or remove of
 `_NET_WM_STATE_FULLSCREEN` for full screen (sent again at the `MapNotify`,
 since a window manager ignores it for a window it does not manage yet, and
@@ -930,7 +932,7 @@ wraps a command in a headless Weston session (the GL renderer where a
 `Scripts/with-xvfb` (`with-xvfb`) wraps one in an Xvfb with no window manager
 at all — the harshest thing a toplevel meets — exporting
 `EACP_WINDOW_SYSTEM=x11` and `EACP_XVFB_OUTPUT`, which is where
-`X11WindowTests` (50 cases over two sources, its own `main` defaulting the
+`X11WindowTests` (52 cases over two sources, its own `main` defaulting the
 same override so the binary run by hand on a desktop still tests X11; the 9
 `X11/clipboard` ones in `X11ClipboardTests-Linux.cpp` drive a second xcb
 connection as another client, on a thread of its own where it has to own the

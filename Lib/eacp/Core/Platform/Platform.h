@@ -137,6 +137,7 @@ bool isDLL();
 std::string_view getAppName();
 std::string_view getCompanyName();
 std::string_view getAppVersion();
+std::string_view getAppId();
 
 // getAppName() and the app's data folders follow it; empty undoes it.
 void overrideAppName(std::string_view name);

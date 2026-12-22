@@ -72,6 +72,28 @@ xcb_window_t windowIdOf(Window& window)
     return (xcb_window_t) (uintptr_t) window.getHandle();
 }
 
+std::string windowClassOf(xcb_connection_t* connection, xcb_window_t window)
+{
+    const auto reply = x11Reply(xcb_get_property_reply(
+        connection,
+        xcb_get_property(
+            connection, 0, window, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 0, 1024),
+        nullptr));
+
+    if (!reply)
+        return {};
+
+    return {(const char*) xcb_get_property_value(reply.get()),
+            (size_t) xcb_get_property_value_length(reply.get())};
+}
+
+std::string windowClassNaming(const std::string& instanceAndClass)
+{
+    const auto terminated = instanceAndClass + '\0';
+
+    return terminated + terminated;
+}
+
 // Where the window really is, which under a reparenting window manager is not
 // what its own geometry says.
 TestGeometry rootPositionOf(xcb_connection_t* connection, xcb_window_t window)
@@ -92,13 +114,16 @@ TestGeometry rootPositionOf(xcb_connection_t* connection, xcb_window_t window)
 // The view is declared first so it outlives the window.
 struct ServerWindow
 {
-    explicit ServerWindow(int width = 640, int height = 400)
+    explicit ServerWindow(int width = 640,
+                          int height = 400,
+                          const std::string& appId = {})
     {
         // A close here must not take the test runner down with it.
         window.emplace(WindowOptions {.title = "eacp X11 tests",
                                       .width = width,
                                       .height = height,
-                                      .isPrimary = false});
+                                      .isPrimary = false,
+                                      .appId = appId});
 
         window->events.onMoved = [this](Point position)
         {
@@ -533,6 +558,31 @@ auto tHandleIsTheWindowId = test("X11/handleIsTheServersWindowId") = []
     check(geometry.height == pixelsOf(400.f));
 
     check(host.window->getContentViewHandle() != host.window->getHandle());
+};
+
+auto tAppIdIsTheWindowClass = test("X11/appIdIsTheWindowClass") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto host = ServerWindow {400, 300, "com.example.explicit"};
+    auto probe = TestConnection {};
+
+    check(windowClassOf(probe, host.id())
+          == windowClassNaming("com.example.explicit"));
+};
+
+auto tEmbeddedIdIsTheWindowClass = test("X11/embeddedAppIdIsTheDefault") = []
+{
+    if (!x11ServerReachable())
+        return;
+
+    auto host = ServerWindow {400, 300};
+    auto probe = TestConnection {};
+
+    // The bundle identifier Tests/Graphics/CMakeLists.txt gives this target.
+    check(windowClassOf(probe, host.id())
+          == windowClassNaming("com.eacp.x11windowtests"));
 };
 
 auto tHidingUnmapsTheWindow = test("X11/hidingUnmapsAndShowingMapsAgain") = []

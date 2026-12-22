@@ -73,7 +73,8 @@ if (LINUX)
             GameInputTests-Linux.cpp
             KeyCodeTests-Linux.cpp
             MenuBarTests-Linux.cpp
-            PathTests-Linux.cpp)
+            PathTests-Linux.cpp
+            WindowAppIdTests-Linux.cpp)
 endif ()
 
 # The pointer state machines the Linux seats and the web's DOM events share,
@@ -221,6 +222,10 @@ if (LINUX)
     pkg_check_modules(EACP_XTEST IMPORTED_TARGET xcb-xtest)
 
     target_link_libraries(X11WindowTests PRIVATE eacp-x11)
+
+    set_target_properties(X11WindowTests PROPERTIES
+            MACOSX_BUNDLE_GUI_IDENTIFIER com.eacp.x11windowtests)
+    eacp_embed_app_info(X11WindowTests)
 
     if (EACP_XTEST_FOUND)
         target_link_libraries(X11WindowTests PRIVATE PkgConfig::EACP_XTEST)

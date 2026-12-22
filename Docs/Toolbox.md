@@ -299,7 +299,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   and never blocks the browser's main thread on a worker
 - `architectureName()` — `"arm64"`, `"x64"` or `"wasm32"`
 - `isStandalone()` / `isDLL()` — app or plugin copy
-- `getAppName()`, `getCompanyName()`, `getAppVersion()` — from AppInfo
+- `getAppName()`, `getCompanyName()`, `getAppVersion()`, `getAppId()` — from
+  AppInfo
 - Not here: `isDebuggerAttached`
 
 ## Processes — `Core/Process/Process.h` (`eacp::Processes`)

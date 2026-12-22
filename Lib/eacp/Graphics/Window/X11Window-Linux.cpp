@@ -238,9 +238,9 @@ struct X11WindowNative final
         auto* xcb = connection->getConnection();
         const auto& atoms = connection->getAtoms();
 
-        auto wmClass = std::string {linuxDefaultAppId};
+        auto wmClass = state.appId;
         wmClass.push_back('\0');
-        wmClass += linuxDefaultAppId;
+        wmClass += state.appId;
         wmClass.push_back('\0');
 
         xcb_icccm_set_wm_class(

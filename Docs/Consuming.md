@@ -146,7 +146,10 @@ set_default_target_setting(MyApp)
 the page) with its bundle identity; [Build.md](Build.md), "App targets", has
 the rest of its arguments and the plist and icon functions.
 `eacp_set_gui_subsystem` makes it a windowed app on Windows (no console) and
-stamps its name and version into the binary; leave it out of a console tool.
+stamps its name, version and `BUNDLE_ID` into the binary; leave it out of a
+console tool. On Linux the `BUNDLE_ID` is the windows' Wayland `app_id` and X11
+`WM_CLASS`, so name the app's `.desktop` file after it
+(`com.example.myapp.desktop`).
 
 `App/Main.cpp` is one view in one window, through
 `Graphics::runWindowedApp<View>()`:

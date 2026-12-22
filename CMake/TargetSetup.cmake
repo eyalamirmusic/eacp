@@ -521,13 +521,15 @@ endfunction()
 # Stamps an app's name, company and the enclosing project's version into the
 # binary two ways: the native metadata the OS reads (macOS bundle plist keys /
 # a Windows VERSIONINFO resource), and an AppInfo.json embedded via ResEmbed
-# that Platform::getAppName()/getCompanyName()/getAppVersion() read back at
-# runtime. The name comes from MACOSX_BUNDLE_BUNDLE_NAME (apps set it before
-# calling us) or the target name; the company from the target's
-# EACP_COMPANY_NAME property, else the EACP_COMPANY_NAME variable, else empty;
-# the version from eacp_add_app's VERSION, else ${PROJECT_VERSION}, else 0.0.0,
-# and the build from its VERSION_CODE, else the version. Name and company
-# are what FilePath::appSupportDirectory() puts the app's own folder under.
+# that Platform::getAppName()/getCompanyName()/getAppVersion()/getAppId() read
+# back at runtime. The id, in the JSON only, is MACOSX_BUNDLE_GUI_IDENTIFIER
+# (eacp_add_app's BUNDLE_ID), else empty. The name comes from
+# MACOSX_BUNDLE_BUNDLE_NAME (apps set it before calling us) or the target name;
+# the company from the target's EACP_COMPANY_NAME property, else the
+# EACP_COMPANY_NAME variable, else empty; the version from eacp_add_app's
+# VERSION, else ${PROJECT_VERSION}, else 0.0.0, and the build from its
+# VERSION_CODE, else the version. Name and company are what
+# FilePath::appSupportDirectory() puts the app's own folder under.
 function(eacp_embed_app_info target)
     get_target_property(app_name ${target} MACOSX_BUNDLE_BUNDLE_NAME)
     if (NOT app_name)
@@ -537,6 +539,11 @@ function(eacp_embed_app_info target)
     get_target_property(company_name ${target} EACP_COMPANY_NAME)
     if (NOT company_name)
         set(company_name "${EACP_COMPANY_NAME}")
+    endif ()
+
+    get_target_property(app_id ${target} MACOSX_BUNDLE_GUI_IDENTIFIER)
+    if (NOT app_id)
+        set(app_id "")
     endif ()
 
     get_target_property(app_version ${target} EACP_APP_VERSION)
@@ -600,7 +607,8 @@ END
 {
     "name": "@app_name@",
     "company": "@company_name@",
-    "version": "@app_version@"
+    "version": "@app_version@",
+    "id": "@app_id@"
 }
 ]==])
     res_embed_add(${target}

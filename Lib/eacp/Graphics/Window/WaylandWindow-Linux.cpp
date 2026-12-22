@@ -108,7 +108,7 @@ struct WaylandWindowNative final
             return;
 
         libdecor_frame_set_title(frame, state.title.c_str());
-        libdecor_frame_set_app_id(frame, linuxDefaultAppId);
+        libdecor_frame_set_app_id(frame, state.appId.c_str());
 
         if (state.minWidth > 0 || state.minHeight > 0 || contentTop > 0.f)
             libdecor_frame_set_min_content_size(
