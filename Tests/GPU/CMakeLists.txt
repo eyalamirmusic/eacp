@@ -85,6 +85,7 @@ endif ()
 # except for the CPU half of a compute cross-check (CpuCrossCheck.h).
 set(gpu_test_sources
         AdoptedMemoryTests.cpp
+        AsyncPipelineTests.cpp
         AtomicOpsDeviceTests.cpp
         AtomicTests.cpp
         BackingScaleTests.cpp
@@ -230,7 +231,8 @@ elseif (WIN32)
 elseif (EMSCRIPTEN)
     # PresentTests-Web: a GPUView on the page's canvas, in headless Chrome.
     list(APPEND gpu_test_sources
-         PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp OpenPassFlushTests-Web.cpp)
+         PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp OpenPassFlushTests-Web.cpp
+         AsyncPipelineTests-Web.cpp)
 else ()
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Linux.cpp)
 endif ()

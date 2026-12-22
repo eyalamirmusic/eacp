@@ -868,22 +868,47 @@ std::size_t toHostSize(std::uint64_t bytes)
     return static_cast<std::size_t>(bytes);
 }
 
-wgpu::RenderPipeline
-    WebGPURenderPipeline::pipelineFor(wgpu::TextureFormat depthFormat,
+wgpu::ComputePipeline WebGPUComputePipeline::usablePipeline() const
+{
+    if (entry == nullptr)
+        return {};
+
+    return cache->mustBuild(entry) ? acquire()->usable() : entry->usable();
+}
+
+WebGPURenderPipeline::Variant*
+    WebGPURenderPipeline::findVariant(wgpu::TextureFormat depthFormat,
                                       const Vector<int>& unfilterable,
                                       wgpu::IndexFormat stripIndexFormat)
 {
-    const auto indexFormat = stripIndexFormatFor(stripIndexFormat);
-
-    for (const auto& variant: variants)
+    for (auto& variant: variants)
         if (variant.depthFormat == depthFormat
             && variant.unfilterable == unfilterable
-            && variant.stripIndexFormat == indexFormat)
-            return variant.pipeline;
+            && variant.stripIndexFormat == stripIndexFormat)
+            return &variant;
 
-    auto pipeline = build(depthFormat, indexFormat, layoutFor(unfilterable));
-    variants.create(Variant {depthFormat, unfilterable, indexFormat, pipeline});
-    return pipeline;
+    return nullptr;
+}
+
+WebGPURenderPipelineEntry
+    WebGPURenderPipeline::entryFor(wgpu::TextureFormat depthFormat,
+                                   const Vector<int>& unfilterable,
+                                   wgpu::IndexFormat stripIndexFormat)
+{
+    const auto indexFormat = stripIndexFormatFor(stripIndexFormat);
+
+    if (const auto* held = findVariant(depthFormat, unfilterable, indexFormat))
+        if (!cache->mustBuild(held->entry))
+            return held->entry;
+
+    auto entry = acquire(depthFormat, indexFormat, unfilterable);
+
+    if (auto* held = findVariant(depthFormat, unfilterable, indexFormat))
+        held->entry = entry;
+    else
+        variants.create(Variant {depthFormat, unfilterable, indexFormat, entry});
+
+    return entry;
 }
 
 wgpu::IndexFormat

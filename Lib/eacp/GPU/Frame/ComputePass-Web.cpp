@@ -148,14 +148,19 @@ struct ComputePass::Native
 
         const auto* target = pipelineForBoundFormats();
 
-        if (target == nullptr || target->pipeline == nullptr)
+        if (target == nullptr)
             return false;
 
         if (target != active)
         {
+            const auto native = target->usablePipeline();
+
+            if (native == nullptr)
+                return false;
+
             active = target;
             group = nullptr;
-            encoder->pass.SetPipeline(target->pipeline);
+            encoder->pass.SetPipeline(native);
         }
 
         if (bindings.isDirty() || group == nullptr)
@@ -201,17 +206,13 @@ void ComputePass::encodePipeline(const ComputePipeline& pipeline)
 
     auto* state = static_cast<WebGPUComputePipeline*>(pipeline.nativeState());
 
-    if (state == nullptr || state->pipeline == nullptr)
+    if (state == nullptr || state->entry == nullptr
+        || state->entry->isRefusedForGood())
         return;
 
     boundPipeline = true;
-
-    if (impl->pipeline != state)
-        impl->group = nullptr;
-
     impl->pipeline = state;
-    impl->active = state;
-    impl->encoder->pass.SetPipeline(state->pipeline);
+    impl->active = nullptr;
 }
 
 void ComputePass::setInputBuffer(const Buffer& buffer, int slot)

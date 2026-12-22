@@ -73,6 +73,8 @@ Module['preRun'] = [].concat(Module['preRun'] || [], [function()
 
             device['lost'].then(function(info)
             {
+                Module['eacpWebGPUDeviceLost'] = true;
+
                 if (info['reason'] !== 'destroyed')
                     report('WebGPU: the device was lost: ' + info['message']
                            + ' (reason ' + info['reason'] + ', adapter '

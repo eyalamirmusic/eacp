@@ -256,6 +256,145 @@ auto pRefusedObjects = NoPump::prelude(
             });
     });
 
+// --- Pipelines requested in an AsyncPipelines::Scope -------------------------
+
+constexpr auto onesKernel = R"(
+@group(0) @binding(1) var<storage, read_write> values: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>)
+{
+    values[id.x] = 1.0;
+}
+)";
+
+constexpr auto onesCount = 64;
+using Ones = std::array<float, onesCount>;
+
+struct RequestedPipelines
+{
+    std::optional<Device> device;
+    std::optional<ShaderLibrary> brokenLibrary;
+    std::optional<ComputePipeline> broken;
+    std::optional<ComputePipeline> brokenRetried;
+    std::optional<ComputePipeline> working;
+    std::optional<Buffer> inScope;
+    std::optional<Buffer> outOfScope;
+    Ones writtenInScope {};
+    Ones writtenOutOfScope {};
+    AsyncPipelines::Stats atFirst;
+    AsyncPipelines::Stats afterDrawing;
+    AsyncPipelines::Stats atLast;
+    bool brokenValidAtFirst = false;
+    bool brokenValidInRetry = false;
+    int answers = 0;
+};
+
+RequestedPipelines& requestedPipelines()
+{
+    static auto state = RequestedPipelines {};
+    return state;
+}
+
+void writeOnes(Device& device, const ComputePipeline& pipeline, const Buffer& into)
+{
+    auto commands = device.makeCommandBuffer();
+
+    {
+        auto pass = commands.beginCompute();
+        pass.setPipeline(pipeline);
+        pass.setOutputBuffer(into, 0);
+        pass.dispatch(onesCount);
+    }
+
+    commands.commit();
+}
+
+void whenNothingIsPending(Device& device, std::function<void()> then)
+{
+    if (AsyncPipelines::stats(device).pending() == 0)
+        return then();
+
+    Threads::callAfter(Time::MS {5},
+                       [&device, then] { whenNothingIsPending(device, then); });
+}
+
+auto pRequestedPipelines = NoPump::prelude(
+    [](NoPump::Done done)
+    {
+        if (!hasDevice())
+            return done();
+
+        auto& state = requestedPipelines();
+        auto& device = state.device.emplace();
+        state.brokenLibrary.emplace(device.makeShaderLibrary(
+            ShaderSource::wgsl(brokenKernel).withCompute("main")));
+        const auto workingLibrary = device.makeShaderLibrary(
+            ShaderSource::wgsl(onesKernel).withCompute("main"));
+        const auto zeroes = Ones {};
+        state.inScope.emplace(
+            device.makeBuffer(zeroes.data(), sizeof(zeroes), BufferUsage::Storage));
+        state.outOfScope.emplace(
+            device.makeBuffer(zeroes.data(), sizeof(zeroes), BufferUsage::Storage));
+
+        {
+            auto scope = AsyncPipelines::Scope {device};
+            state.broken.emplace(device.makeComputePipeline(*state.brokenLibrary));
+            state.working.emplace(device.makeComputePipeline(workingLibrary));
+            state.brokenValidAtFirst = state.broken->isValid();
+            state.atFirst = AsyncPipelines::stats(device);
+            writeOnes(device, *state.working, *state.inScope);
+        }
+
+        writeOnes(device, *state.working, *state.outOfScope);
+        state.afterDrawing = AsyncPipelines::stats(device);
+
+        const auto readInto = [&state, done](const Buffer& buffer, Ones& ones)
+        {
+            readAsynchronously(buffer,
+                               [&state, &ones, done](const std::uint8_t* bytes)
+                               {
+                                   if (bytes != nullptr)
+                                       std::memcpy(ones.data(), bytes, sizeof(ones));
+
+                                   if (++state.answers == 2)
+                                       done();
+                               });
+        };
+
+        whenNothingIsPending(
+            device,
+            [&state, readInto]
+            {
+                state.atLast = AsyncPipelines::stats(*state.device);
+                state.brokenRetried.emplace(
+                    state.device->makeComputePipeline(*state.brokenLibrary));
+                state.brokenValidInRetry = state.broken->isValid();
+                readInto(*state.inScope, state.writtenInScope);
+                readInto(*state.outOfScope, state.writtenOutOfScope);
+            });
+    });
+
+auto pAbandonedPipeline = NoPump::prelude(
+    [](NoPump::Done done)
+    {
+        if (!hasDevice())
+            return done();
+
+        {
+            auto device = std::make_optional<Device>();
+            auto scope = AsyncPipelines::Scope {*device};
+            {
+                const auto library = device->makeShaderLibrary(
+                    ShaderSource::wgsl(onesKernel).withCompute("main"));
+                const auto pipeline = device->makeComputePipeline(library);
+            }
+            device.reset();
+        }
+
+        Threads::callAfter(Time::MS {200}, done);
+    });
+
 // Clears to opaque red, for a snapshot that has something to show.
 struct RedView final : GPUView
 {
@@ -346,6 +485,54 @@ auto tRefusedObjects =
 
     check(state.acceptedKernel->isValid(), "a working kernel lost its pipeline");
     check(state.ordinaryTexture->isValid(), "an ordinary texture became invalid");
+};
+
+auto tRequestedPipelines =
+    test("NoPump/aPendingPipelineIsSkippedInTheScopeAndBuiltOutsideIt") = []
+{
+    if (!hasDevice())
+        return;
+
+    const auto& state = requestedPipelines();
+    check(state.answers == 2, "the readbacks never answered");
+    check(state.atFirst.requested == 2 && state.atFirst.pending() == 2);
+    check(state.afterDrawing.requested == 2 && state.afterDrawing.ready == 1);
+
+    for (auto value: state.writtenInScope)
+        check(value == 0.f, "a pending kernel ran");
+
+    for (auto value: state.writtenOutOfScope)
+        check(value == 1.f, "a kernel used outside the scope was skipped");
+};
+
+auto tBrokenRequest =
+    test("NoPump/aBrokenShaderRequestedInTheScopeCountsAsFailed") = []
+{
+    if (!hasDevice())
+        return;
+
+    const auto& state = requestedPipelines();
+    check(state.brokenValidAtFirst);
+    check(!state.broken->isValid(), "a refused pipeline is still valid");
+    check(state.working->isValid());
+    check(state.atLast.ready == 1 && state.atLast.failed == 1);
+};
+
+auto tBrokenRetry =
+    test("NoPump/aBrokenShaderRetriedOutsideTheScopeStaysRefused") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto& state = requestedPipelines();
+    check(state.brokenValidInRetry, "the retry did not reach the earlier object");
+    check(!state.brokenRetried->isValid(), "the late refusal was lost");
+
+    const auto again = state.device->makeComputePipeline(*state.brokenLibrary);
+    check(!again.isValid(), "a pipeline refused twice was tried again");
+
+    const auto stats = AsyncPipelines::stats(*state.device);
+    check(stats.requested == 2 && stats.ready == 1 && stats.failed == 1);
 };
 
 auto tReadbackRefused = test("NoPump/theDeviceSaysItCannotReadBack") = []

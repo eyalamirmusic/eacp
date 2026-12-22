@@ -4,6 +4,7 @@
 #include "../Shader/PipelineConstants.h"
 #include "../Texture/Sampler.h"
 #include "../Texture/Texture.h"
+#include "WebGPUPipelineCache.h"
 
 #include <eacp/Core/Utils/Containers.h>
 
@@ -101,9 +102,15 @@ struct WebGPUComputeVariantKey
 
 struct WebGPUComputePipeline
 {
-    wgpu::ComputePipeline pipeline;
-    WebGPUBindingLayout layout;
+    // Null when it is refused, or pending inside an AsyncPipelines::Scope.
+    wgpu::ComputePipeline usablePipeline() const;
 
+    WebGPUComputePipelineEntry entry;
+    WebGPUBindingLayout layout;
+    const WebGPUPipelineCache* cache = nullptr;
+
+    std::function<WebGPUComputePipelineEntry()> acquire = []
+    { return WebGPUComputePipelineEntry {}; };
     std::function<const WebGPUComputePipeline*(const WebGPUComputeVariantKey&)>
         variantFor = [](const WebGPUComputeVariantKey&)
     { return static_cast<const WebGPUComputePipeline*>(nullptr); };
@@ -116,7 +123,7 @@ struct WebGPURenderPipeline
         wgpu::TextureFormat depthFormat = wgpu::TextureFormat::Undefined;
         Vector<int> unfilterable;
         wgpu::IndexFormat stripIndexFormat = wgpu::IndexFormat::Undefined;
-        wgpu::RenderPipeline pipeline;
+        WebGPURenderPipelineEntry entry;
     };
 
     struct LayoutVariant
@@ -125,10 +132,11 @@ struct WebGPURenderPipeline
         OwningPointer<WebGPUBindingLayout> layout;
     };
 
-    wgpu::RenderPipeline pipelineFor(
-        wgpu::TextureFormat depthFormat,
-        const Vector<int>& unfilterable = {},
-        wgpu::IndexFormat stripIndexFormat = wgpu::IndexFormat::Undefined);
+    // Pending only inside an AsyncPipelines::Scope.
+    WebGPURenderPipelineEntry
+        entryFor(wgpu::TextureFormat depthFormat,
+                 const Vector<int>& unfilterable = {},
+                 wgpu::IndexFormat stripIndexFormat = wgpu::IndexFormat::Undefined);
 
     // `layout` itself when `unfilterable` is empty.
     const WebGPUBindingLayout& layoutFor(const Vector<int>& unfilterable);
@@ -138,16 +146,21 @@ struct WebGPURenderPipeline
 
     WebGPUBindingLayout layout;
     bool isStrip = false;
-    std::function<wgpu::RenderPipeline(
-        wgpu::TextureFormat, wgpu::IndexFormat, const WebGPUBindingLayout&)>
-        build =
-            [](wgpu::TextureFormat, wgpu::IndexFormat, const WebGPUBindingLayout&)
-    { return wgpu::RenderPipeline {}; };
+    const WebGPUPipelineCache* cache = nullptr;
+    std::function<WebGPURenderPipelineEntry(
+        wgpu::TextureFormat, wgpu::IndexFormat, const Vector<int>&)>
+        acquire = [](wgpu::TextureFormat, wgpu::IndexFormat, const Vector<int>&)
+    { return WebGPURenderPipelineEntry {}; };
     std::function<WebGPUBindingLayout(const Vector<int>&)> makeLayout =
         [](const Vector<int>&) { return WebGPUBindingLayout {}; };
     Vector<Variant> variants;
     Vector<LayoutVariant> layouts;
     bool valid = false;
+
+private:
+    Variant* findVariant(wgpu::TextureFormat depthFormat,
+                         const Vector<int>& unfilterable,
+                         wgpu::IndexFormat stripIndexFormat);
 };
 
 // Keyed by each override's numeric @id; owns the strings the entries point into.
@@ -319,14 +332,6 @@ private:
     bool dirty = true;
 };
 
-// Set when an error scope answers late with an error. Shared with the scope's
-// callback, which may outlive the object.
-struct WebGPURefusal
-{
-    std::string what;
-    bool refused = false;
-};
-
 class WebGPUContext
 {
 public:
@@ -385,6 +390,8 @@ public:
     WebGPUBindingLayout makeBindingLayout(const Vector<WebGPUBinding>& bindings,
                                           bool compute);
 
+    WebGPUPipelineCache& pipelines() { return pipelineCache; }
+
     // Returns at once where it cannot wait.
     void waitIdle();
 
@@ -431,6 +438,8 @@ private:
 
     std::unordered_map<std::size_t, std::vector<CachedBindGroup>> bindGroups;
     std::size_t cachedBindGroupCount = 0;
+
+    WebGPUPipelineCache pipelineCache;
 };
 
 WebGPUContext& getWebGPUContext(const Device& device);

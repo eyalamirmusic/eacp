@@ -422,16 +422,26 @@ struct RenderPipeline::Native
 
         state.layout = context.makeBindingLayout(program.bindings, false);
 
+        sourceId = context.pipelines().sourceId(program.source);
+        fragmentSourceId = hasFragment
+                               ? sourceId
+                               : context.pipelines().sourceId(emptyFragmentSource);
+
         if (!hasFragment)
-            emptyFragment = makeEmptyFragment(context);
+            emptyFragment =
+                context.pipelines().moduleFor(context, emptyFragmentSource);
 
         auto* contextPointer = &context;
 
         state.isStrip = isStrip(descriptor.topology);
-        state.build = [this, contextPointer](wgpu::TextureFormat depthFormat,
-                                             wgpu::IndexFormat stripIndexFormat,
-                                             const WebGPUBindingLayout& layout)
-        { return build(*contextPointer, depthFormat, stripIndexFormat, layout); };
+        state.cache = &context.pipelines();
+        state.acquire = [this, contextPointer](wgpu::TextureFormat depthFormat,
+                                               wgpu::IndexFormat stripIndexFormat,
+                                               const Vector<int>& unfilterable)
+        {
+            return acquire(
+                *contextPointer, depthFormat, stripIndexFormat, unfilterable);
+        };
 
         state.makeLayout = [this, contextPointer](const Vector<int>& unfilterable)
         {
@@ -446,26 +456,14 @@ struct RenderPipeline::Native
             : descriptor.depth ? wgpu::TextureFormat::Depth32Float
                                : wgpu::TextureFormat::Undefined;
 
-        refusalToMark = refusal;
-        state.valid = state.pipelineFor(declaredDepth) != nullptr;
-        refusalToMark = nullptr;
+        declaredEntry = state.entryFor(declaredDepth);
+        state.valid = !declaredEntry->isRefusedForGood();
     }
 
-    static wgpu::ShaderModule makeEmptyFragment(WebGPUContext& context)
-    {
-        auto wgsl = wgpu::ShaderSourceWGSL {};
-        wgsl.code = wgpu::StringView {emptyFragmentSource.data(),
-                                      emptyFragmentSource.size()};
-
-        auto descriptor = wgpu::ShaderModuleDescriptor {};
-        descriptor.nextInChain = &wgsl;
-        return context.getDevice().CreateShaderModule(&descriptor);
-    }
-
-    wgpu::RenderPipeline build(WebGPUContext& context,
-                               wgpu::TextureFormat depthFormat,
-                               wgpu::IndexFormat stripIndexFormat,
-                               const WebGPUBindingLayout& layout)
+    WebGPURenderPipelineEntry acquire(WebGPUContext& context,
+                                      wgpu::TextureFormat depthFormat,
+                                      wgpu::IndexFormat stripIndexFormat,
+                                      const Vector<int>& unfilterable)
     {
         auto parts = PipelineParts {};
         describeVertexBuffers(descriptor.vertexLayout, parts);
@@ -474,7 +472,7 @@ struct RenderPipeline::Native
         const auto constants = WebGPUConstantEntries {descriptor.constants};
 
         auto pipeline = wgpu::RenderPipelineDescriptor {};
-        pipeline.layout = layout.pipeline;
+        pipeline.layout = state.layoutFor(unfilterable).pipeline;
 
         pipeline.vertex.module = program.module;
         pipeline.vertex.entryPoint =
@@ -515,21 +513,8 @@ struct RenderPipeline::Native
 
         pipeline.fragment = &fragment;
 
-        auto message = std::string {};
-        auto result = wgpu::RenderPipeline {};
-
-        const auto built = context.succeeds(
-            [&] { result = context.getDevice().CreateRenderPipeline(&pipeline); },
-            &message,
-            refusalToMark);
-
-        if (!built)
-        {
-            LOG("WebGPU: a render pipeline was refused: ", message);
-            return {};
-        }
-
-        return result;
+        return context.pipelines().acquire(
+            context, pipeline, {sourceId, fragmentSourceId, unfilterable});
     }
 
     // The library a descriptor names may go before the pipeline does, and a
@@ -540,11 +525,11 @@ struct RenderPipeline::Native
     std::string vertexEntry;
     std::string fragmentEntry;
     bool hasFragment = false;
+    int sourceId = 0;
+    int fragmentSourceId = 0;
     wgpu::ShaderModule emptyFragment;
     WebGPURenderPipeline state;
-    std::shared_ptr<WebGPURefusal> refusal =
-        std::make_shared<WebGPURefusal>(WebGPURefusal {"a render pipeline"});
-    std::shared_ptr<WebGPURefusal> refusalToMark;
+    WebGPURenderPipelineEntry declaredEntry;
 };
 
 RenderPipeline::RenderPipeline(Device& device,
@@ -555,7 +540,7 @@ RenderPipeline::RenderPipeline(Device& device,
 
 bool RenderPipeline::isValid() const
 {
-    return impl->state.valid && !impl->refusal->refused;
+    return impl->state.valid && !impl->declaredEntry->refused;
 }
 
 PrimitiveTopology RenderPipeline::topology() const
