@@ -47,9 +47,12 @@ doubles up to its maximum size with every slot kept; at the maximum it
 clears and `generation()` ticks. Face indices from `findOrAddFace` stay valid
 for the atlas's lifetime, across scale changes.
 
-A mask glyph is rasterized at `subpixelPhases` positions within a pixel and
-for light or dark text, each its own slot, so text lands on whole device
-pixels and stays sharp. Coverage is grayscale, never subpixel LCD.
+A mask glyph is rasterized at a few positions within a pixel and for the
+`TextTone` of its colour, each its own slot, so text lands on whole device
+pixels and stays sharp. `subpixelGrid()` gives the positions: the nearest of
+`subpixelPhases`, or on Apple platforms CoreGraphics' own, from five for small
+text down to one from 33⅓ device pixels, the pen taking the one to its left.
+Coverage is grayscale, never subpixel LCD.
 
 `GlyphAtlas` takes a `FaceFactory`; `rasterizerFaceFactory()` builds a
 `GlyphRasterizer` per face, and a test can pass a stub `GlyphSource`.

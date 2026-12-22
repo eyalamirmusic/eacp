@@ -37,6 +37,8 @@ struct StubSource final : GlyphSource
 
     float scale() const override { return scaleValue; }
 
+    SubpixelGrid subpixelGrid() const override { return grid; }
+
     // One glyph per codepoint, its id the codepoint itself and every advance
     // ten pixels; a CJK codepoint comes from font 1, the way a fallback face
     // would, so a test can see the font in the key.
@@ -69,7 +71,7 @@ struct StubSource final : GlyphSource
         lastStyle = styleOf(variant);
         lastFont = key.font;
         lastSubpixel = request.subpixelX;
-        lastLight = request.lightText;
+        lastTone = request.tone;
 
         const auto codepoint = (char32_t) key.glyph;
         auto bitmap = GlyphBitmap {};
@@ -100,6 +102,7 @@ struct StubSource final : GlyphSource
     std::uint8_t fillByte = 0xff;
     float scaleValue = 1.f;
     float pointSize = 13.f;
+    SubpixelGrid grid;
 
     mutable int rasterCalls = 0;
     mutable int shapeCalls = 0;
@@ -108,7 +111,7 @@ struct StubSource final : GlyphSource
     mutable FontStyle lastStyle = FontStyle::Regular;
     mutable int lastFont = 0;
     mutable float lastSubpixel = 0.f;
-    mutable bool lastLight = false;
+    mutable TextTone lastTone = TextTone::Dark;
 };
 
 // The atlas owns its faces, so the harness records every stub it hands over and
@@ -619,6 +622,27 @@ auto tPhasesAreSlotsOfTheirOwn =
     check(harness.source()->rasterCalls == 3);
 };
 
+auto tPhasesFollowTheSource =
+    test("GlyphAtlas/theSourceDecidesHowManyPhasesThereAre") = []
+{
+    auto harness = Harness {};
+    harness.source()->grid = {5, true};
+
+    check(harness.atlas->subpixelGrid().phases == 5);
+    check(harness.atlas->subpixelGrid().floors);
+
+    for (auto phase = 0; phase < 5; ++phase)
+    {
+        harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, phase);
+        check(harness.source()->rasterCalls == phase + 1);
+        check(Maths::nearlyEqual(
+            harness.source()->lastSubpixel, (float) phase / 5.f, 0.0001f));
+    }
+
+    harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, 5);
+    check(harness.source()->rasterCalls == 5);
+};
+
 // An emoji sits on whole pixels, so every phase of it is the one bitmap.
 auto tColourGlyphsHaveOnePhase =
     test("GlyphAtlas/colourGlyphsShareOneBitmapAcrossPhases") = []
@@ -635,7 +659,8 @@ auto tColourGlyphsHaveOnePhase =
     harness.atlas->glyph(GlyphKey {0x1F600, 0}, {}, 0, 2);
     check(harness.source()->rasterCalls == 2, "asked once per phase, kept once");
 
-    const auto light = harness.atlas->glyph(GlyphKey {0x1F600, 0}, {}, 0, 0, true);
+    const auto light =
+        harness.atlas->glyph(GlyphKey {0x1F600, 0}, {}, 0, 0, TextTone::Light);
     check(light.src.x == whole.src.x && light.src.y == whole.src.y);
 };
 
@@ -645,15 +670,23 @@ auto tLightTextIsASlotOfItsOwn = test("GlyphAtlas/lightTextIsCachedSeparately") 
 {
     auto harness = Harness {};
 
-    const auto dark = harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, 0, false);
-    check(!harness.source()->lastLight);
+    const auto slotFor = [&](TextTone tone)
+    { return harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, 0, tone); };
 
-    const auto light = harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, 0, true);
-    check(harness.source()->lastLight);
-    check(harness.source()->rasterCalls == 2);
+    const auto dark = slotFor(TextTone::Dark);
+    check(harness.source()->lastTone == TextTone::Dark);
+
+    const auto middle = slotFor(TextTone::Middle);
+    check(harness.source()->lastTone == TextTone::Middle);
+
+    const auto light = slotFor(TextTone::Light);
+    check(harness.source()->lastTone == TextTone::Light);
+    check(harness.source()->rasterCalls == 3);
     check(dark.src.x != light.src.x || dark.src.y != light.src.y);
+    check(dark.src.x != middle.src.x || dark.src.y != middle.src.y);
 
-    harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, 0, true);
-    harness.atlas->glyph(GlyphKey {0x41, 0}, {}, 0, 0, false);
-    check(harness.source()->rasterCalls == 2);
+    slotFor(TextTone::Light);
+    slotFor(TextTone::Middle);
+    slotFor(TextTone::Dark);
+    check(harness.source()->rasterCalls == 3);
 };
