@@ -1,4 +1,4 @@
-// CanvasReplay scenes.txt records.bin [more pairs...]
+// CanvasReplay [--diff] scenes.txt records.bin [more pairs...]
 //
 // Replays every scene with eacp-canvas and prints one line per scene: its
 // name, size, an FNV-1a hash of the pixels and how many differ from the
@@ -49,17 +49,43 @@ long long
 
     return differing;
 }
+
+// Each differing pixel as "  x row ours recorded", its row counted from the
+// bottom as scene coordinates are.
+void printDiffering(const Mask& mask, const Records& records, const Scene& scene)
+{
+    const auto& expected = records.at(scene.name).bytes;
+
+    for (auto rowFromTop = 0; rowFromTop < mask.height; ++rowFromTop)
+        for (auto x = 0; x < mask.width; ++x)
+        {
+            auto ours = (int) mask.at(x, rowFromTop);
+            auto recorded =
+                (int) (std::uint8_t) expected[rowFromTop * mask.width + x];
+
+            if (ours != recorded)
+                std::printf("  %d %d %d %d\n",
+                            x,
+                            mask.height - 1 - rowFromTop,
+                            ours,
+                            recorded);
+        }
+}
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    if (argc < 3 || argc % 2 == 0)
+    auto showPixels = argc > 1 && std::string_view {argv[1]} == "--diff";
+    auto first = showPixels ? 2 : 1;
+
+    if (argc - first < 2 || (argc - first) % 2 != 0)
     {
-        std::fprintf(stderr, "usage: CanvasReplay scenes.txt records.bin ...\n");
+        std::fprintf(stderr,
+                     "usage: CanvasReplay [--diff] scenes.txt records.bin ...\n");
         return 2;
     }
 
-    for (auto arg = 1; arg + 1 < argc; arg += 2)
+    for (auto arg = first; arg + 1 < argc; arg += 2)
     {
         auto scenes = readScenes(FilePath {argv[arg]});
         auto records = readRecords(FilePath {argv[arg + 1]});
@@ -80,12 +106,16 @@ int main(int argc, char* argv[])
                 continue;
             }
 
+            auto differing = countDiffering(*mask, records, scene);
             std::printf("%s %d %d %016llx %lld\n",
                         scene.name.c_str(),
                         mask->width,
                         mask->height,
                         (unsigned long long) hashPixels(*mask),
-                        countDiffering(*mask, records, scene));
+                        differing);
+
+            if (showPixels && differing > 0)
+                printDiffering(*mask, records, scene);
         }
     }
 
