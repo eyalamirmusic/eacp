@@ -81,12 +81,15 @@ public:
     ShapedText
         shape(std::string_view text, const FontVariant& variant, int face = 0);
 
-    // phase is 0 to subpixelPhases - 1. An out-of-range face draws nothing.
+    SubpixelGrid subpixelGrid(int face = 0) const;
+
+    // phase is 0 to the face's subpixelGrid().phases - 1. An out-of-range face
+    // draws nothing.
     GlyphSlot glyph(GlyphKey key,
                     const FontVariant& variant,
                     int face = 0,
                     int phase = 0,
-                    bool lightText = false);
+                    TextTone tone = TextTone::Dark);
 
     GlyphSlot glyph(char32_t codepoint, FontStyle style, int face = 0);
 
@@ -119,7 +122,7 @@ private:
                      const FontVariant& variant,
                      int face,
                      int phase,
-                     bool lightText);
+                     TextTone tone);
     bool place(ShelfPacker& packer, const GlyphBitmap& bitmap, PackedRect& out);
     void growOrReset();
     void dropEverything();
@@ -131,7 +134,7 @@ private:
                                 const FontVariant& variant,
                                 int face,
                                 int phase,
-                                bool lightText);
+                                TextTone tone);
     static std::string
         shapeKeyFor(std::string_view text, const FontVariant& variant, int face);
 

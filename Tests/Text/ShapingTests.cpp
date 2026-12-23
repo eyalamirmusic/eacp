@@ -322,3 +322,26 @@ auto tOpticalSizeFollowsThePointSize =
     check(atOne > 0.f);
     check(Maths::nearlyEqual(atTwo, atOne, 0.01f));
 };
+
+// PingFang has tracking but no optical-size axis; its Han glyphs are an em wide.
+auto tNoOpticalSizeAxisKeepsTheTracking =
+    test("Shaping/aFaceWithNoOpticalSizeAxisKeepsItsOwnTracking") = []
+{
+    constexpr auto family = "PingFang SC";
+
+    if (!hasFamily(GlyphRasterizer {requestFor(family)}, family))
+        return;
+
+    for (const auto pointSize: {13.f, 16.f, 32.f})
+        for (const auto scale: {1.f, 2.f})
+        {
+            auto request = requestFor(family, pointSize);
+            request.scale = scale;
+
+            const auto rasterizer = GlyphRasterizer {request};
+            const auto text = utf8Of({0x4E2D, 0x6587});
+            const auto advance = rasterizer.shape(text, {}).advance / scale;
+
+            check(Maths::nearlyEqual(advance, 2.f * pointSize, 0.01f));
+        }
+};

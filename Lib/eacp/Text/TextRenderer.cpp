@@ -1,8 +1,11 @@
 #include "TextRenderer.h"
 #include "GlyphAtlas.h"
 
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/GPU/Frame/RenderPass.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -178,26 +181,92 @@ float TextRenderer::layout(std::string_view text,
 namespace
 {
 constexpr float lightTextMinLuminance = 0.7f;
+constexpr auto nearestWholePixel = SubpixelGrid {1, false};
 
-bool isLightText(const Graphics::Color& colour)
+std::array<float, 256> makeLinearLightOfBytes()
 {
-    return colour.luminance() >= lightTextMinLuminance;
+    auto table = std::array<float, 256> {};
+
+    for (auto byte = std::size_t {0}; byte < table.size(); ++byte)
+    {
+        const auto encoded = (float) byte / 255.f;
+
+        table[byte] = encoded <= 0.04045f
+                          ? encoded / 12.92f
+                          : std::pow((encoded + 0.055f) / 1.055f, 2.4f);
+    }
+
+    return table;
+}
+
+float linearLight(float channel)
+{
+    static const auto table = makeLinearLightOfBytes();
+    const auto byte = std::lround(std::clamp(channel, 0.f, 1.f) * 255.f);
+
+    return table[(std::size_t) byte];
+}
+
+TextTone coreGraphicsTone(const Graphics::Color& colour)
+{
+    constexpr auto middleMinLuminance = 1.f / 8.f;
+    constexpr auto lightMinLuminance = 3.f / 8.f;
+
+    const auto linear = Graphics::Color {
+        linearLight(colour.r), linearLight(colour.g), linearLight(colour.b)};
+    const auto luminance = linear.luminance();
+
+    if (luminance >= lightMinLuminance)
+        return TextTone::Light;
+
+    return luminance >= middleMinLuminance ? TextTone::Middle : TextTone::Dark;
+}
+
+TextTone toneOf(const Graphics::Color& colour)
+{
+    if (Platform::isApple())
+        return coreGraphicsTone(colour);
+
+    return colour.luminance() >= lightTextMinLuminance ? TextTone::Light
+                                                       : TextTone::Dark;
+}
+
+struct SnappedX
+{
+    float pixel = 0.f;
+    int phase = 0;
+};
+
+SnappedX floorToPhase(float x, int phases)
+{
+    constexpr auto coreGraphicsBias = 1.f / 1024.f;
+
+    const auto biased = x + coreGraphicsBias;
+    const auto pixel = std::floor(biased);
+    const auto phase = (int) ((biased - pixel) * (float) phases);
+
+    return {pixel, std::min(phase, phases - 1)};
+}
+
+SnappedX roundToPhase(float x, int phases)
+{
+    const auto pixel = std::floor(x);
+    const auto phase = (int) std::lround((x - pixel) * (float) phases);
+
+    if (phase == phases)
+        return {pixel + 1.f, 0};
+
+    return {pixel, phase};
 }
 } // namespace
 
-SnappedPen snapPen(Graphics::Point pen, float scale)
+SnappedPen snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid)
 {
     const auto x = pen.x * scale;
-    auto pixel = std::floor(x);
-    auto phase = (int) std::lround((x - pixel) * (float) subpixelPhases);
+    const auto snapped = grid.floors ? floorToPhase(x, grid.phases)
+                                     : roundToPhase(x, grid.phases);
 
-    if (phase == subpixelPhases)
-    {
-        pixel += 1.f;
-        phase = 0;
-    }
-
-    return {(int) pixel, (int) std::lround(pen.y * scale), phase};
+    return {(int) snapped.pixel, (int) std::lround(pen.y * scale), snapped.phase};
 }
 
 void TextRenderer::queueGlyph(Graphics::Point pen,
@@ -206,12 +275,16 @@ void TextRenderer::queueGlyph(Graphics::Point pen,
                               int face,
                               const Graphics::Color& color)
 {
-    const auto snapped = snapPen(pen, builtAtScale);
+    const auto grid = atlas->subpixelGrid(face);
+    auto snapped = snapPen(pen, builtAtScale, grid);
     const auto slot =
-        atlas->glyph(key, variant, face, snapped.phase, isLightText(color));
+        atlas->glyph(key, variant, face, snapped.phase, toneOf(color));
 
     if (!slot.valid || slot.empty)
         return;
+
+    if (slot.format == GlyphFormat::Color && grid.floors)
+        snapped = snapPen(pen, builtAtScale, nearestWholePixel);
 
     const auto destination =
         Graphics::Rect {(float) snapped.x / builtAtScale + slot.offset.x,

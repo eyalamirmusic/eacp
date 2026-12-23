@@ -23,6 +23,13 @@ nano_add_executable(TextTests
 # The end-to-end rendering tests draw through the sprite renderer.
 target_link_libraries(TextTests PRIVATE eacp-sprites)
 
+# Text drawn by the renderer against the same line drawn by CoreGraphics.
+if (APPLE)
+    target_sources(TextTests PRIVATE CoreGraphicsMatchTests-Apple.cpp)
+    target_link_libraries(TextTests PRIVATE
+            "-framework CoreText" "-framework CoreGraphics")
+endif ()
+
 # The shared font registry (memory fonts + PostScript-name resolution) is a
 # Windows construction — CoreText gives the Apple side both for free.
 if (WIN32)

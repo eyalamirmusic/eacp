@@ -34,7 +34,8 @@ struct SnappedPen
     int phase = 0;
 };
 
-SnappedPen snapPen(Graphics::Point pen, float scale);
+SnappedPen
+    snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid = {});
 
 // Lays out and draws strings through its own atlas and glyph renderer.
 // See README.md for per-frame usage.

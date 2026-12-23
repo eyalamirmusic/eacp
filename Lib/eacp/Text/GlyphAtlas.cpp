@@ -12,6 +12,7 @@ namespace
 {
 constexpr int glyphPadding = 1;
 constexpr int maxShapedStrings = 16384;
+constexpr int maxPhasesPerPixel = 16;
 } // namespace
 
 void GlyphAtlas::Page::markDirty(int x, int y, int width, int height)
@@ -119,17 +120,17 @@ void GlyphAtlas::setScale(float newScale)
 }
 
 std::uint64_t GlyphAtlas::keyFor(
-    GlyphKey key, const FontVariant& variant, int face, int phase, bool lightText)
+    GlyphKey key, const FontVariant& variant, int face, int phase, TextTone tone)
 {
     const auto weight =
         static_cast<std::uint64_t>(weightClass(variant.weight) / 100);
     const auto font = static_cast<std::uint64_t>(std::clamp(key.font, 0, 255));
-    const auto faceBits = static_cast<std::uint64_t>(face) & 0x7FFFFFFFu;
+    const auto faceBits = static_cast<std::uint64_t>(face) & 0x0FFFFFFFu;
 
     return static_cast<std::uint64_t>(key.glyph & 0xFFFF) | (font << 16)
            | (weight << 24) | (static_cast<std::uint64_t>(variant.italic) << 28)
-           | (static_cast<std::uint64_t>(phase & 3) << 29)
-           | (static_cast<std::uint64_t>(lightText) << 31) | (faceBits << 32)
+           | (static_cast<std::uint64_t>(phase & (maxPhasesPerPixel - 1)) << 29)
+           | (static_cast<std::uint64_t>(tone) << 33) | (faceBits << 35)
            | (static_cast<std::uint64_t>(withholdsSyntheticItalic(variant)) << 63);
 }
 
@@ -170,23 +171,34 @@ FontMetrics GlyphAtlas::metrics(FontStyle style, int face) const
     return metrics(variantOf(style), face);
 }
 
-GlyphSlot GlyphAtlas::glyph(GlyphKey glyphKey,
-                            const FontVariant& variant,
-                            int face,
-                            int phase,
-                            bool lightText)
+SubpixelGrid GlyphAtlas::subpixelGrid(int face) const
 {
     if (face < 0 || face >= faces.size())
         return {};
 
-    const auto clampedPhase = std::clamp(phase, 0, subpixelPhases - 1);
-    const auto key = keyFor(glyphKey, variant, face, clampedPhase, lightText);
+    auto grid = faces[face].source->subpixelGrid();
+    grid.phases = std::clamp(grid.phases, 1, maxPhasesPerPixel);
+
+    return grid;
+}
+
+GlyphSlot GlyphAtlas::glyph(GlyphKey glyphKey,
+                            const FontVariant& variant,
+                            int face,
+                            int phase,
+                            TextTone tone)
+{
+    if (face < 0 || face >= faces.size())
+        return {};
+
+    const auto clampedPhase = std::clamp(phase, 0, subpixelGrid(face).phases - 1);
+    const auto key = keyFor(glyphKey, variant, face, clampedPhase, tone);
     const auto found = slots.find(key);
 
     if (found != slots.end())
         return found->second;
 
-    const auto slot = insert(glyphKey, variant, face, clampedPhase, lightText);
+    const auto slot = insert(glyphKey, variant, face, clampedPhase, tone);
     slots.emplace(key, slot);
 
     return slot;
@@ -238,18 +250,19 @@ ShapedText
 }
 
 GlyphSlot GlyphAtlas::insert(
-    GlyphKey key, const FontVariant& variant, int face, int phase, bool lightText)
+    GlyphKey key, const FontVariant& variant, int face, int phase, TextTone tone)
 {
     const auto& source = faces[face].source;
-    const auto request = RasterRequest {
-        static_cast<float>(phase) / static_cast<float>(subpixelPhases), lightText};
+    const auto phases = static_cast<float>(subpixelGrid(face).phases);
+    const auto request = RasterRequest {static_cast<float>(phase) / phases, tone};
     const auto bitmap = source->rasterize(key, variant, request);
 
     if (!bitmap.valid)
         return {};
 
-    if (bitmap.format == GlyphFormat::Color && (phase != 0 || lightText))
-        return glyph(key, variant, face, 0, false);
+    if (bitmap.format == GlyphFormat::Color
+        && (phase != 0 || tone != TextTone::Dark))
+        return glyph(key, variant, face);
 
     const auto scale = source->scale() > 0.f ? source->scale() : 1.f;
 

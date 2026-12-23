@@ -39,12 +39,27 @@ struct ShapedRun
 
 constexpr int subpixelPhases = 4;
 
-// subpixelX is in device pixels, 0 <= subpixelX < 1. lightText is set for
-// light text on a dark ground.
+// The positions within a device pixel a glyph is drawn at. A pen between two
+// takes the nearer, or the one to its left when floors is set.
+struct SubpixelGrid
+{
+    int phases = subpixelPhases;
+    bool floors = false;
+};
+
+// How light the text is, for a platform that thickens its strokes to suit.
+enum class TextTone : std::uint8_t
+{
+    Dark,
+    Middle,
+    Light
+};
+
+// subpixelX is in device pixels, 0 <= subpixelX < 1.
 struct RasterRequest
 {
     float subpixelX = 0.f;
-    bool lightText = false;
+    TextTone tone = TextTone::Dark;
 };
 
 class GlyphSource
@@ -63,6 +78,8 @@ public:
 
     // Device pixels per point.
     virtual float scale() const = 0;
+
+    virtual SubpixelGrid subpixelGrid() const { return {}; }
 };
 
 // The platform's shaper and rasterizer. Grayscale coverage, never subpixel LCD.
@@ -86,6 +103,8 @@ public:
     FontMetrics metrics(FontStyle style) const;
 
     float scale() const override;
+
+    SubpixelGrid subpixelGrid() const override;
 
     ShapedRun shape(std::string_view text,
                     const FontVariant& variant) const override;

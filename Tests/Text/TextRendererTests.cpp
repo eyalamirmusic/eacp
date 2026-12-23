@@ -163,6 +163,61 @@ auto tSnapPenRoundsToPixelsAndPhases =
     check(snapped.y == -1);
 };
 
+// CoreGraphics takes the phase to the left of the pen, and lets one a hair
+// short of the next phase have it.
+auto tSnapPenFloorsToPhases = test("TextRenderer/snapPenFloorsOnAFlooringGrid") = []
+{
+    const auto snappedTo = [](float x, int phases)
+    { return snapPen({x, 0.f}, 1.f, {phases, true}); };
+
+    const auto lands = [&](float x, int phases, int pixel, int phase)
+    {
+        const auto snapped = snappedTo(x, phases);
+
+        return snapped.x == pixel && snapped.phase == phase;
+    };
+
+    check(lands(10.f, 3, 10, 0));
+    check(lands(10.32f, 3, 10, 0));
+    check(lands(10.34f, 3, 10, 1));
+    check(lands(10.99f, 3, 10, 2));
+    check(lands(10.9995f, 3, 11, 0));
+    check(lands(10.99f, 1, 10, 0));
+    check(lands(10.79f, 5, 10, 3));
+    check(lands(10.81f, 5, 10, 4));
+    check(lands(-0.3f, 2, -1, 1));
+};
+
+auto tSubpixelGridFollowsThePlatform =
+    test("TextRenderer/theSubpixelGridFollowsThePixelSizeOnApple") = []
+{
+    const auto phasesAt = [](float pointSize, float scale)
+    {
+        const auto rasterizer = GlyphRasterizer {{.family = defaultMonospaceFamily(),
+                                                  .pointSize = pointSize,
+                                                  .scale = scale}};
+
+        return rasterizer.subpixelGrid().phases;
+    };
+
+    if constexpr (Platform::isApple())
+    {
+        check(phasesAt(2.f, 1.f) == 5);
+        check(phasesAt(8.25f, 1.f) == 5);
+        check(phasesAt(8.5f, 1.f) == 4);
+        check(phasesAt(11.25f, 1.f) == 3);
+        check(phasesAt(16.5f, 1.f) == 3);
+        check(phasesAt(16.75f, 1.f) == 2);
+        check(phasesAt(16.f, 2.f) == 2);
+        check(phasesAt(33.5f, 1.f) == 1);
+    }
+    else
+    {
+        check(phasesAt(8.f, 1.f) == subpixelPhases);
+        check(phasesAt(40.f, 1.f) == subpixelPhases);
+    }
+};
+
 // The snap is in device pixels, not points: at 2x a point is two pixels, so
 // 10.3 points is pixel 20 and six tenths of it.
 auto tSnapPenWorksInDevicePixels =

@@ -25,8 +25,27 @@ constexpr long variationAxisTag(char a, char b, char c, char d)
 constexpr auto weightAxis = variationAxisTag('w', 'g', 'h', 't');
 constexpr auto italicAxis = variationAxisTag('i', 't', 'a', 'l');
 constexpr auto slantAxis = variationAxisTag('s', 'l', 'n', 't');
+constexpr auto opticalSizeAxis = variationAxisTag('o', 'p', 's', 'z');
 
 constexpr float obliqueSlant = -14.f;
+
+// Font smoothing paints up to a pixel outside a glyph's bounding box.
+constexpr int smoothingMargin = 1;
+
+constexpr CGFloat inkFor(TextTone tone)
+{
+    switch (tone)
+    {
+        case TextTone::Dark:
+            return 0.0;
+        case TextTone::Middle:
+            return 0.5;
+        case TextTone::Light:
+            return 1.0;
+    }
+
+    return 0.0;
+}
 
 struct AxisRange
 {
@@ -44,6 +63,7 @@ struct VariationAxes
     std::optional<AxisRange> weight;
     std::optional<AxisRange> italic;
     std::optional<AxisRange> slant;
+    std::optional<AxisRange> opticalSize;
 };
 
 std::optional<float> axisNumber(CFDictionaryRef axis, CFStringRef key)
@@ -89,6 +109,8 @@ VariationAxes variationAxesOf(CTFontRef font)
             result.italic = range;
         else if (tag == slantAxis)
             result.slant = range;
+        else if (tag == opticalSizeAxis)
+            result.opticalSize = range;
     }
 
     return result;
@@ -137,22 +159,28 @@ void setAxis(CFMutableDictionaryRef variation, long tag, std::optional<float> va
     CFDictionarySetValue(variation, key.get(), number.get());
 }
 
-// Optical size pinned to the point size, not the pixel size. Returns a +1
-// retained font; callers adopt it into a CFRef.
+// Pins an optical-size axis to the point size, not the pixel size; a face
+// without one keeps its own tracking. Returns a +1 retained font; callers
+// adopt it into a CFRef.
 CTFontRef withPinnedAxes(CTFontRef font, float pointSize, const AxisSettings& settings)
 {
     if (font == nullptr)
         return nullptr;
 
-    CFRef<CFNumberRef> size(
-        CFNumberCreate(nullptr, kCFNumberFloatType, &pointSize));
     CFRef<CFMutableDictionaryRef> attributes(
         CFDictionaryCreateMutable(nullptr,
                                   2,
                                   &kCFTypeDictionaryKeyCallBacks,
                                   &kCFTypeDictionaryValueCallBacks));
 
-    CFDictionarySetValue(attributes.get(), kCTFontOpticalSizeAttribute, size.get());
+    if (variationAxesOf(font).opticalSize)
+    {
+        CFRef<CFNumberRef> size(
+            CFNumberCreate(nullptr, kCFNumberFloatType, &pointSize));
+
+        CFDictionarySetValue(
+            attributes.get(), kCTFontOpticalSizeAttribute, size.get());
+    }
 
     if (settings.any())
     {
@@ -668,11 +696,14 @@ struct GlyphRasterizer::Native
             return result; // valid but nothing to draw — a space
 
         const auto shift = (CGFloat) std::clamp(request.subpixelX, 0.f, 1.f);
-        const auto left = (int) std::floor(bounds.origin.x + shift) - 1;
-        const auto bottom = (int) std::floor(bounds.origin.y);
+        const auto left =
+            (int) std::floor(bounds.origin.x + shift) - smoothingMargin;
+        const auto bottom = (int) std::floor(bounds.origin.y) - smoothingMargin;
         const auto right =
-            (int) std::ceil(bounds.origin.x + shift + bounds.size.width) + 1;
-        const auto top = (int) std::ceil(bounds.origin.y + bounds.size.height);
+            (int) std::ceil(bounds.origin.x + shift + bounds.size.width)
+            + smoothingMargin;
+        const auto top = (int) std::ceil(bounds.origin.y + bounds.size.height)
+                         + smoothingMargin;
 
         result.width = std::max(right - left, 1);
         result.height = std::max(top - bottom, 1);
@@ -703,10 +734,10 @@ struct GlyphRasterizer::Native
 
         CGContextSetAllowsFontSubpixelPositioning(context, true);
         CGContextSetShouldSubpixelPositionFonts(context, true);
-        CGContextSetAllowsFontSubpixelQuantization(context, false);
-        CGContextSetShouldSubpixelQuantizeFonts(context, false);
+        CGContextSetAllowsFontSubpixelQuantization(context, true);
+        CGContextSetShouldSubpixelQuantizeFonts(context, true);
 
-        const auto ink = (CGFloat) (request.lightText ? 1 : 0);
+        const auto ink = inkFor(request.tone);
         CGContextSetRGBFillColor(context, ink, ink, ink, 1);
 
         auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);

@@ -527,7 +527,7 @@ auto tSubpixelOffsetMovesTheInk =
     };
 
     const auto whole = rasterizer.rasterize(run.glyphs[0].key, {}, {});
-    const auto half = rasterizer.rasterize(run.glyphs[0].key, {}, {0.5f, false});
+    const auto half = rasterizer.rasterize(run.glyphs[0].key, {}, {0.5f});
 
     check(whole.valid && !whole.isEmpty());
     check(half.valid && !half.isEmpty());
@@ -565,14 +565,20 @@ auto tLightTextIsThickened =
         return total;
     };
 
-    const auto dark =
-        inkOf(rasterizer.rasterize(run.glyphs[0].key, {}, {0.f, false}));
-    const auto light =
-        inkOf(rasterizer.rasterize(run.glyphs[0].key, {}, {0.f, true}));
+    const auto inkAt = [&](TextTone tone)
+    { return inkOf(rasterizer.rasterize(run.glyphs[0].key, {}, {0.f, tone})); };
+
+    const auto dark = inkAt(TextTone::Dark);
+    const auto middle = inkAt(TextTone::Middle);
+    const auto light = inkAt(TextTone::Light);
 
     check(dark > 0);
-    check(light >= dark);
+    check(middle >= dark);
+    check(light >= middle);
 
     if constexpr (Platform::isApple())
+    {
         check(light > dark + dark / 20);
+        check(middle > dark && middle < light);
+    }
 };
