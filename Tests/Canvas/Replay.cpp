@@ -1,4 +1,4 @@
-// CanvasReplay [--diff] scenes.txt records.bin [more pairs...]
+// CanvasReplay [--diff] scenes.txt records.bin[+more.bin] [more pairs...]
 //
 // Replays every scene with eacp-canvas and prints one line per scene: its
 // name, size, an FNV-1a hash of the pixels and how many differ from the
@@ -31,6 +31,28 @@ std::uint64_t hashPixels(const Mask& mask)
         add(value);
 
     return hash;
+}
+
+// "a.bin+b.bin" merges the records of both, as the fitted tests merge a font's
+// zones into the glyph recordings.
+Records readMergedRecords(std::string_view files)
+{
+    auto records = Records {};
+
+    for (const auto& file: Strings::split(files, '+'))
+        records.merge(readRecords(FilePath {file}));
+
+    return records;
+}
+
+int countZones(const Records& records)
+{
+    auto zones = 0;
+
+    for (const auto& [name, record]: records)
+        zones += name.starts_with("zones/") ? 1 : 0;
+
+    return zones;
 }
 
 long long
@@ -88,7 +110,9 @@ int main(int argc, char* argv[])
     for (auto arg = first; arg + 1 < argc; arg += 2)
     {
         auto scenes = readScenes(FilePath {argv[arg]});
-        auto records = readRecords(FilePath {argv[arg + 1]});
+        auto records = readMergedRecords(argv[arg + 1]);
+        std::fprintf(
+            stderr, "%s: %d zone records\n", argv[arg + 1], countZones(records));
 
         if (scenes.empty())
         {
