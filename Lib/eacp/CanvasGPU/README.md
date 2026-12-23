@@ -76,7 +76,15 @@ One thread walks a whole row, the slab boundaries are found pairwise and the
 sorts are insertion sorts, so a row of n pieces costs O(n^2) xAt divisions of
 32 steps each, and scratch of `2n + n(n - 1) / 2 + 8n + 3 (width + 1)` words.
 Correct first: rows with hundreds of pieces are slow, and the kernel has none
-of a production rasterizer's tiling.
+of a production rasterizer's tiling. A fill whose slowest row takes longer than
+Windows' two-second GPU watchdog removes the D3D12 device; a random path of
+curves across a 1802 x 26 bitmap, 8.9 s in three fills on an M4 Max, is over
+that limit.
+
+Every scratch index must stay inside the row's own words, even in a branch
+whose value is discarded (both operands of `||` are evaluated): D3D12 binds
+the buffers as root descriptors, with no bounds check, and a read outside
+them can remove the device.
 
 Where crossings in a slab tie on all of (x sum, x at the bottom, x at the top,
 direction), the kernel keeps them in piece order; `std::sort` may order them

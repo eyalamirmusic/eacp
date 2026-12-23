@@ -95,9 +95,14 @@ int main(int argc, char* argv[])
                 CanvasGPU::ComputeCanvas {scene.width, scene.height, backend};
             replayOn(canvas, scene, records);
             auto mask = canvas.getMask();
-            computeTime += std::chrono::duration<double>(
-                               std::chrono::steady_clock::now() - started)
-                               .count();
+            auto sceneTime = std::chrono::duration<double>(
+                                 std::chrono::steady_clock::now() - started)
+                                 .count();
+            computeTime += sceneTime;
+
+            if (sceneTime > 0.25)
+                std::fprintf(
+                    stderr, "slow %s %.2f s\n", scene.name.c_str(), sceneTime);
 
             auto differing = 0;
             auto firstX = -1;
