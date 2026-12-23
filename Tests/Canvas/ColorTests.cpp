@@ -94,8 +94,8 @@ const std::optional<SceneSet>& heldOutSet()
 {
     static const auto data = loadSet("EACP_CANVAS_HELDOUT_DIR",
                                      EACP_CANVAS_HELDOUT_DIR,
-                                     "c-heldout1.txt",
-                                     "c-heldout1.bin");
+                                     "c-heldout2.txt",
+                                     "c-heldout2.bin");
     return data;
 }
 
@@ -118,7 +118,7 @@ constexpr auto noReference =
 constexpr auto noFitted =
     "no c-fitted2.txt and c-fitted2.bin; set EACP_CANVAS_HELDOUT_DIR";
 constexpr auto noHeldOut =
-    "no c-heldout1.txt and c-heldout1.bin; set EACP_CANVAS_HELDOUT_DIR";
+    "no c-heldout2.txt and c-heldout2.bin; set EACP_CANVAS_HELDOUT_DIR";
 
 #define EACP_CANVAS_COLOR_REFERENCE_TEST(registration, testName, ...)               \
     auto registration = nano::test(testName) = []                                   \
@@ -243,4 +243,86 @@ EACP_CANVAS_COLOR_FITTED_TEST(tFittedGlyphs,
                               2450,
                               42,
                               glyphResidue);
+
+EACP_CANVAS_COLOR_HELDOUT_TEST(
+    tHeldBoxes, "Canvas/Color/HeldOut/boxes", "hc/boxes", false, 4, 1, boxResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldBoxesClipped,
+                               "Canvas/Color/HeldOut/boxesClipped",
+                               "hc/boxes/clipped",
+                               false,
+                               1,
+                               1,
+                               boxResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldTriangles,
+                               "Canvas/Color/HeldOut/triangles",
+                               "hc/triangles",
+                               false,
+                               50,
+                               2,
+                               generalResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldTrianglesClipped,
+                               "Canvas/Color/HeldOut/trianglesClipped",
+                               "hc/triangles/clipped",
+                               false,
+                               37,
+                               2,
+                               generalResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldCurves,
+                               "Canvas/Color/HeldOut/curves",
+                               "hc/curves",
+                               false,
+                               160,
+                               2,
+                               generalResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldCurvesClipped,
+                               "Canvas/Color/HeldOut/curvesClipped",
+                               "hc/curves/clipped",
+                               false,
+                               19,
+                               2,
+                               generalResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldGlyphs,
+                               "Canvas/Color/HeldOut/glyphs",
+                               "hc/glyphs",
+                               false,
+                               597,
+                               10,
+                               glyphResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldGlyphsClipped,
+                               "Canvas/Color/HeldOut/glyphsClipped",
+                               "hc/glyphs/clipped",
+                               false,
+                               28,
+                               1,
+                               glyphResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldMixed,
+                               "Canvas/Color/HeldOut/mixed",
+                               "hc/mixed",
+                               false,
+                               139,
+                               25,
+                               glyphResidue);
+EACP_CANVAS_COLOR_HELDOUT_TEST(tHeldMixedClipped,
+                               "Canvas/Color/HeldOut/mixedClipped",
+                               "hc/mixed/clipped",
+                               false,
+                               10,
+                               1,
+                               glyphResidue);
+
+EACP_CANVAS_COLOR_EXACT_COVERAGE_TEST(tHeldBoxesExact,
+                                      "Canvas/Color/HeldOut/boxesExactCoverage",
+                                      "hc/boxes");
+EACP_CANVAS_COLOR_EXACT_COVERAGE_TEST(tHeldTrianglesExact,
+                                      "Canvas/Color/HeldOut/trianglesExactCoverage",
+                                      "hc/triangles");
+EACP_CANVAS_COLOR_EXACT_COVERAGE_TEST(tHeldCurvesExact,
+                                      "Canvas/Color/HeldOut/curvesExactCoverage",
+                                      "hc/curves");
+EACP_CANVAS_COLOR_EXACT_COVERAGE_TEST(tHeldGlyphsExact,
+                                      "Canvas/Color/HeldOut/glyphsExactCoverage",
+                                      "hc/glyphs");
+EACP_CANVAS_COLOR_EXACT_COVERAGE_TEST(tHeldMixedExact,
+                                      "Canvas/Color/HeldOut/mixedExactCoverage",
+                                      "hc/mixed");
 } // namespace CanvasColorTests

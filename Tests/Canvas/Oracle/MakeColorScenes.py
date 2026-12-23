@@ -4,10 +4,10 @@ usage: MakeColorScenes.py fitted scenes.txt
        MakeColorScenes.py heldout scenes.txt seed
 
 "fitted" writes the sweeps the colour rules were read from (c-fitted1.txt);
-"heldout" writes random scenes (c-heldout1.txt is seed 7319). Each held-out
+"heldout" writes random scenes (c-heldout2.txt is seed 7319). Each held-out
 colour scene "hc/<kind>/<i>" has one alpha scene "hcov/<kind>/<i>/<k>" per
-fill, drawing that fill alone through the same clips, so a test can tell the
-pixels whose coverage eacp-canvas matches.
+fill or glyph, drawing it alone through the same clips, so a test can tell
+the pixels whose coverage eacp-canvas matches.
 """
 import math
 import random
@@ -306,7 +306,14 @@ def heldout(seed):
                     for words in steps:
                         emit(*words)
 
-                for k, (colour, _, steps) in enumerate(plan):
+                paints = []
+                for colour, _, steps in plan:
+                    setup = [w for w in steps if w[0] != "glyph"]
+                    glyphs = [w for w in steps if w[0] == "glyph"]
+                    for one in ([[g] for g in glyphs] if glyphs else [[]]):
+                        paints.append((colour, setup + one))
+
+                for k, (colour, steps) in enumerate(paints):
                     scene(f"hcov/{name}/{k}", size, size, "alpha")
                     if clipped:
                         for words in clips:
