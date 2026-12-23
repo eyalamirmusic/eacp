@@ -68,6 +68,16 @@ int main(int argc, char* argv[])
                 useDevice ? CanvasGPU::ComputeCanvas::deviceName().c_str() : "-");
 
     auto computeTime = 0.0;
+    auto limits = CanvasGPU::CoverageLimits {};
+
+    if (auto fuel = std::getenv("EACP_CANVAS_THREAD_FUEL"))
+        limits.threadFuel = std::atoll(fuel);
+
+    if (auto fuel = std::getenv("EACP_CANVAS_SUBMISSION_FUEL"))
+        limits.submissionFuel = std::atoll(fuel);
+
+    auto total = CanvasGPU::CoverageStatistics {};
+    auto longestScene = std::string {};
 
     for (auto arg = 2; arg + 1 < argc; arg += 2)
     {
@@ -84,25 +94,60 @@ int main(int argc, char* argv[])
                 continue;
             }
 
-            if (scene.width > CanvasGPU::ComputeCanvas::maxWidth)
+            if (scene.width > CanvasGPU::ComputeCanvas::largestWidth)
             {
                 std::printf("%s tooWide\n", scene.name.c_str());
                 continue;
             }
 
             auto started = std::chrono::steady_clock::now();
-            auto canvas =
-                CanvasGPU::ComputeCanvas {scene.width, scene.height, backend};
-            replayOn(canvas, scene, records);
-            auto mask = canvas.getMask();
+            auto canvas = CanvasGPU::ComputeCanvas {
+                scene.width, scene.height, backend, limits};
+            auto mask = Mask {};
+
+            try
+            {
+                replayOn(canvas, scene, records);
+                mask = canvas.getMask();
+            }
+            catch (const std::exception& error)
+            {
+                std::printf("%s error %s\n", scene.name.c_str(), error.what());
+                std::fflush(stdout);
+                continue;
+            }
+
             auto sceneTime = std::chrono::duration<double>(
                                  std::chrono::steady_clock::now() - started)
                                  .count();
             computeTime += sceneTime;
 
+            const auto& stats = canvas.statistics();
+            total.submissions += stats.submissions;
+            total.largestGrant = std::max(total.largestGrant, stats.largestGrant);
+            total.largestThreadUsed =
+                std::max(total.largestThreadUsed, stats.largestThreadUsed);
+            total.largestSubmissionBound =
+                std::max(total.largestSubmissionBound, stats.largestSubmissionBound);
+            total.largestSubmissionUsed =
+                std::max(total.largestSubmissionUsed, stats.largestSubmissionUsed);
+
+            if (stats.longestSubmission > total.longestSubmission)
+            {
+                total.longestSubmission = stats.longestSubmission;
+                total.longestSubmissionUsed = stats.longestSubmissionUsed;
+                longestScene = scene.name;
+            }
+
             if (sceneTime > 0.25)
-                std::fprintf(
-                    stderr, "slow %s %.2f s\n", scene.name.c_str(), sceneTime);
+                std::fprintf(stderr,
+                             "slow %s %.2f s, %d submissions, longest %.1f ms "
+                             "spending %lld\n",
+                             scene.name.c_str(),
+                             sceneTime,
+                             stats.submissions,
+                             1000 * stats.longestSubmission,
+                             (long long) stats.longestSubmissionUsed);
 
             auto differing = 0;
             auto firstX = -1;
@@ -129,6 +174,19 @@ int main(int argc, char* argv[])
             std::fflush(stdout);
         }
     }
+
+    std::fprintf(stderr,
+                 "coverage: %d submissions; per thread granted at most %lld, "
+                 "spent at most %lld; per submission bound at most %lld, spent "
+                 "at most %lld; longest submission %.1f ms spending %lld (%s)\n",
+                 total.submissions,
+                 (long long) total.largestGrant,
+                 (long long) total.largestThreadUsed,
+                 (long long) total.largestSubmissionBound,
+                 (long long) total.largestSubmissionUsed,
+                 1000 * total.longestSubmission,
+                 (long long) total.longestSubmissionUsed,
+                 longestScene.c_str());
 
     auto dxc = GPU::Dxc::status();
     std::fprintf(stderr,

@@ -17,6 +17,38 @@ enum class Backend
     device
 };
 
+// How much coverage work one submission may hold, in the coverage kernel's
+// fuel (CoverageCost): a thread stops after `threadFuel` and resumes in the
+// next submission, and the grants of one submission add up to at most
+// `submissionFuel`. Rows run in groups whose scratch fits `scratchWords`.
+struct CoverageLimits
+{
+    std::int64_t threadFuel = std::int64_t {1} << 16;
+    std::int64_t submissionFuel = std::int64_t {1} << 23;
+    std::int64_t scratchWords = std::int64_t {1} << 24;
+};
+
+// What the coverage submissions of a canvas held and took.
+struct CoverageStatistics
+{
+    int submissions = 0;
+
+    // The most fuel granted to one thread, and the most it spent.
+    std::int64_t largestGrant = 0;
+    std::int64_t largestThreadUsed = 0;
+
+    // The largest bound of one submission (its grants, each with one step of
+    // overrun), and the most fuel one submission spent.
+    std::int64_t largestSubmissionBound = 0;
+    std::int64_t largestSubmissionUsed = 0;
+
+    // The longest submission, from commit to completion, and its spent fuel.
+    double longestSubmission = 0;
+    std::int64_t longestSubmissionUsed = 0;
+
+    double coverageSeconds = 0;
+};
+
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
 // coverage and every blend done by compute kernels in 32-bit integers; the
 // canvas lives in an integer buffer. Flattening and edge stepping stay on the
@@ -24,10 +56,17 @@ enum class Backend
 class ComputeCanvas
 {
 public:
-    // Coordinates on the 2^-20 pixel grid fit an Int only up to this width.
+    // The widest canvas of the first kernel, which kept x in an Int; the random
+    // shapes of CanvasComputeTests are made up to it.
     static constexpr int maxWidth = 2046;
 
-    ComputeCanvas(int width, int height, Backend backend);
+    // Pieces hold x in 1/4096 pixel as an int32.
+    static constexpr int largestWidth = 524287;
+
+    ComputeCanvas(int width,
+                  int height,
+                  Backend backend,
+                  CoverageLimits limits = CoverageLimits {});
     ~ComputeCanvas();
 
     static bool hasDevice();
@@ -47,17 +86,22 @@ public:
     // Reads the canvas back.
     Canvas::Mask getMask() const;
 
+    const CoverageStatistics& statistics() const { return stats; }
+
     struct Engine;
 
 private:
     void coverPath(const Canvas::Path& path, Canvas::FillRule rule);
     void cover(const Vector<Canvas::Polygon>& polygons, Canvas::FillRule rule);
+    void coverEdges(const Canvas::EdgePieces& edges, Canvas::FillRule rule);
     void paint();
 
     int width;
     int height;
+    CoverageLimits limits;
     std::unique_ptr<Engine> engine;
     bool hasClip = false;
     Vector<std::optional<Vector<std::uint32_t>>> savedClips;
+    CoverageStatistics stats;
 };
 } // namespace eacp::CanvasGPU

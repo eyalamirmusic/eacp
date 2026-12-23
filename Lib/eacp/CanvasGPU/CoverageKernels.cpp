@@ -1,5 +1,8 @@
 #include "CoverageKernels.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace eacp::CanvasGPU
 {
 using namespace GPU;
@@ -7,18 +10,80 @@ using namespace GPU;
 namespace
 {
 // Coverage works on a grid of 2^-20 pixel within one pixel row, as
-// eacp-canvas's Coverage.cpp does: pieces arrive in 1/4096 pixel.
-constexpr auto extraBits = 8;
+// eacp-canvas's Coverage.cpp does: pieces arrive in 1/4096 pixel. x on that
+// grid takes up to 39 bits, so it is a 64-bit UInt2 (low word, high word, two's
+// complement); y, relative to its row, fits an Int.
 constexpr auto fineBits = 20;
 constexpr auto finePixel = 1 << fineBits;
 constexpr auto subpixelScale = 4096;
 
-constexpr auto crossingWords = 5u;
+// Per piece in scratch: x at the slab's bottom and top (64-bit each), the slab
+// that set them, and the piece's direction.
+constexpr auto pieceWords = 6u;
 constexpr auto runWords = 3u;
+
+enum Phase
+{
+    initPhase = 0,
+    endsPhase,
+    pairsPhase,
+    heapifyPhase,
+    heapsortPhase,
+    uniquePhase,
+    slabPhase,
+    filterPhase,
+    addPhase,
+    sortPhase,
+    windPhase,
+    flushPhase,
+    finalPhase,
+    donePhase,
+    resolvePhase
+};
+
+static_assert(donePhase == coverageDone);
+
+enum StateWord
+{
+    phaseWord = coveragePhaseWord,
+    iWord,
+    jWord,
+    countWord,
+    distinctWord,
+    slabWord,
+    activeWord,
+    sortAtWord,
+    sortPieceWord,
+    windingWord,
+    returnWord,
+    runPieceWord,
+    xaWord,
+    yaWord = xaWord + 2,
+    xbWord,
+    ybWord = xbWord + 2,
+    xWord,
+    xuWord = xWord + 2,
+    yuWord = xuWord + 2,
+    fromWord,
+    toWord,
+    signWord,
+    writeWord,
+    heapWord,
+    siftWord,
+    cumulativeWord,
+    usedWord = coverageUsedWord
+};
+
+static_assert(cumulativeWord < usedWord && usedWord < coverageStateWords);
 
 std::int64_t slabBoundaryWords(std::int64_t pieces)
 {
     return 2 * pieces + pieces * (pieces - 1) / 2;
+}
+
+std::int64_t columnOf(std::int64_t x)
+{
+    return x >= 0 ? x / subpixelScale : -((-x + subpixelScale - 1) / subpixelScale);
 }
 } // namespace
 
@@ -28,8 +93,44 @@ std::int64_t coverageScratchWords(int pieces, int width)
         return 0;
 
     auto n = (std::int64_t) pieces;
-    return slabBoundaryWords(n) + (crossingWords + runWords) * n
+    return slabBoundaryWords(n) + (1 + pieceWords + runWords) * n
            + 3 * ((std::int64_t) width + 1);
+}
+
+double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces, int width)
+{
+    using namespace CoverageCost;
+
+    auto n = (double) rowPieces.size();
+    auto w = (double) width;
+    auto resolve = w + 1;
+
+    if (rowPieces.empty())
+        return 2 + resolve;
+
+    auto pairs = n * (n - 1) / 2;
+    auto boundaries = 2 * n + pairs;
+    auto depth = std::floor(std::log2(boundaries)) + 2;
+    auto slabs = boundaries - 1;
+
+    auto columns = 0.0;
+
+    for (const auto& p: rowPieces)
+        columns += (double) std::abs(columnOf(p.x1) - columnOf(p.x0)) + 1;
+
+    auto init = n + w + 2;
+    auto ends = n + 1;
+    auto pairSteps = pairs * pairStep + n + 1;
+    auto heap = (boundaries / 2 + 1) * depth + boundaries * depth + 2;
+    auto unique = boundaries + 1;
+    auto perSlab =
+        4 + n * keepStep + n * addStep + 2 * n + n * (n - 1) / 2 + n * flushStep;
+    auto flushes = slabs * n + n;
+    auto flushColumns = columns * columnStep + flushes;
+    auto final = n * flushStep + 1;
+
+    return init + ends + pairSteps + heap + unique + slabs * perSlab + 1
+           + flushColumns + final + resolve + 16;
 }
 
 CoverageKernel::CoverageKernel()
@@ -39,9 +140,12 @@ CoverageKernel::CoverageKernel()
 
 void CoverageKernel::define()
 {
-    auto row = threadId();
+    auto thread = threadId();
 
-    // Signed 64-bit values are UInt2 (low word, high word), two's complement.
+    auto word = [&](unsigned value) { return unsignedInteger(value); };
+    auto literal64 = [&](unsigned value) { return uint2(word(value), 0u); };
+    auto zero = toInt(word(0u));
+
     auto negate64 = function<UInt2(UInt2)>(
         "negate64",
         [&](UInt2 v)
@@ -58,60 +162,161 @@ void CoverageKernel::define()
             return uint2(low, a.y() + b.y() + select(low < a.x(), 1u, 0u));
         });
 
-    // The exact product of two Ints, from four 16 x 16-bit partial products.
-    auto multiply64 = function<UInt2(Int, Int)>(
-        "multiply64",
-        [&](Int a, Int b)
+    auto subtract64 = function<UInt2(UInt2, UInt2)>(
+        "subtract64",
+        [&](UInt2 a, UInt2 b)
         {
-            auto ua = toUInt(abs(a));
-            auto ub = toUInt(abs(b));
-            auto a0 = ua & 0xffffu;
-            auto a1 = ua >> 16u;
-            auto b0 = ub & 0xffffu;
-            auto b1 = ub >> 16u;
+            return uint2(a.x() - b.x(),
+                         a.y() - b.y() - select(a.x() < b.x(), 1u, 0u));
+        });
+
+    auto isNegative = [](const UInt2& v) { return toInt(v.y()) < 0; };
+    auto isZero = [](const UInt2& v) { return v.x() == 0u && v.y() == 0u; };
+
+    auto lessSigned = [](const UInt2& a, const UInt2& b)
+    { return toInt(a.y()) < toInt(b.y()) || (a.y() == b.y() && a.x() < b.x()); };
+
+    auto lessUnsigned = [](const UInt2& a, const UInt2& b)
+    { return a.y() < b.y() || (a.y() == b.y() && a.x() < b.x()); };
+
+    auto abs64 = function<UInt2(UInt2)>(
+        "abs64", [&](UInt2 v) { return select(toInt(v.y()) < 0, negate64(v), v); });
+
+    // The exact product of two 32-bit magnitudes, from four 16 x 16-bit
+    // partial products.
+    auto multiply32 = function<UInt2(UInt, UInt)>(
+        "multiply32",
+        [&](UInt a, UInt b)
+        {
+            auto a0 = a & 0xffffu;
+            auto a1 = a >> 16u;
+            auto b0 = b & 0xffffu;
+            auto b1 = b >> 16u;
             auto low = a0 * b0;
             auto cross0 = a1 * b0;
             auto cross1 = a0 * b1;
             auto middle = (low >> 16u) + (cross0 & 0xffffu) + (cross1 & 0xffffu);
-            auto product =
-                uint2((low & 0xffffu) | (middle << 16u),
-                      a1 * b1 + (cross0 >> 16u) + (cross1 >> 16u) + (middle >> 16u));
+            return uint2((low & 0xffffu) | (middle << 16u),
+                         a1 * b1 + (cross0 >> 16u) + (cross1 >> 16u)
+                             + (middle >> 16u));
+        });
+
+    auto multiply64 = function<UInt2(Int, Int)>(
+        "multiply64",
+        [&](Int a, Int b)
+        {
+            auto product = multiply32(toUInt(abs(a)), toUInt(abs(b)));
             return select((a < 0) != (b < 0), negate64(product), product);
         });
 
-    // (quotient, remainder) of a non-negative 64-bit value by a 32-bit divisor,
-    // for a quotient that fits 32 bits (the high word below the divisor):
-    // restoring division over the low word, the remainder's 33rd bit carried.
-    auto divide64 = function<UInt2(UInt2, UInt)>(
-        "divide64",
-        [&](UInt2 magnitude, UInt divisor)
+    // A 64-bit value times an Int, for products that fit 64 bits.
+    auto multiplyWide = function<UInt2(UInt2, Int)>(
+        "multiplyWide",
+        [&](UInt2 a, Int b)
         {
-            auto quotient = var(0u);
-            auto remainder = var(magnitude.y());
-            auto bit = var(32u);
+            auto magnitude = var(abs64(a));
+            auto factor = var(toUInt(abs(b)));
+            auto low = var(multiply32(magnitude.get().x(), factor.get()));
+            auto product = var(uint2(
+                low.get().x(), low.get().y() + magnitude.get().y() * factor.get()));
+            return select((toInt(a.y()) < 0) != (b < 0),
+                          negate64(product.get()),
+                          product.get());
+        });
 
-            loop(bit.get() > 0u,
-                 [&]
-                 {
-                     bit -= 1u;
-                     auto carry = var(remainder.get() >> 31u);
-                     auto shifted = var((remainder.get() << 1u)
-                                        | ((magnitude.x() >> bit.get()) & 1u));
-                     auto take = var(carry.get() != 0u || shifted.get() >= divisor);
-                     remainder =
-                         select(take.get(), shifted.get() - divisor, shifted.get());
-                     quotient =
-                         quotient.get() | select(take.get(), 1u << bit.get(), 0u);
-                 });
+    auto shiftRight64 = function<UInt2(UInt2, UInt)>(
+        "shiftRight64",
+        [&](UInt2 v, UInt s)
+        {
+            auto carried = select(s == 0u, 0u, v.y() << ((32u - s) & 31u));
+            return uint2((v.x() >> s) | carried, v.y() >> s);
+        });
 
-            return uint2(quotient.get(), remainder.get());
+    auto shiftLeft64 = function<UInt2(UInt2, UInt)>(
+        "shiftLeft64",
+        [&](UInt2 v, UInt s)
+        {
+            auto carried = select(s == 0u, 0u, v.x() >> ((32u - s) & 31u));
+            return uint2(v.x() << s, (v.y() << s) | carried);
+        });
+
+    // (quotient, remainder) of two 64-bit magnitudes, the divisor non-zero.
+    // A divisor below 2^32: the high word divides natively, then restoring
+    // division over the low word with the remainder's 33rd bit carried. A larger
+    // one: the quotient fits 32 bits, found by restoring division from the top.
+    auto divide64 = function<UInt4(UInt2, UInt2)>(
+        "divide64",
+        [&](UInt2 numerator, UInt2 divisor)
+        {
+            auto quotient = var(literal64(0u));
+            auto remainder = var(literal64(0u));
+
+            ifThen(
+                divisor.y() == 0u,
+                [&]
+                {
+                    auto d = var(divisor.x());
+                    auto high = var(numerator.y() / d.get());
+                    auto rest = var(numerator.y() % d.get());
+                    auto low = var(0u);
+                    auto bit = var(32u);
+
+                    loop(bit.get() > 0u,
+                         [&]
+                         {
+                             bit -= 1u;
+                             auto carry = var(rest.get() >> 31u);
+                             auto shifted =
+                                 var((rest.get() << 1u)
+                                     | ((numerator.x() >> bit.get()) & 1u));
+                             auto take =
+                                 var(carry.get() != 0u || shifted.get() >= d.get());
+                             rest = select(
+                                 take.get(), shifted.get() - d.get(), shifted.get());
+                             low =
+                                 low.get() | select(take.get(), 1u << bit.get(), 0u);
+                         });
+
+                    quotient = uint2(low.get(), high.get());
+                    remainder = uint2(rest.get(), 0u);
+                },
+                [&]
+                {
+                    auto rest = var(numerator);
+                    auto low = var(0u);
+                    auto bit = var(32u);
+
+                    loop(bit.get() > 0u,
+                         [&]
+                         {
+                             bit -= 1u;
+                             auto top = var(shiftRight64(rest.get(), bit.get()));
+
+                             ifThen(!lessUnsigned(top.get(), divisor),
+                                    [&]
+                                    {
+                                        rest = subtract64(
+                                            rest.get(),
+                                            shiftLeft64(divisor, bit.get()));
+                                        low = low.get() | (1u << bit.get());
+                                    });
+                         });
+
+                    quotient = uint2(low.get(), 0u);
+                    remainder = rest.get();
+                });
+
+            return uint4(quotient.get().x(),
+                         quotient.get().y(),
+                         remainder.get().x(),
+                         remainder.get().y());
         });
 
     // FixedPoint::roundDiv(numerator, divisor) with the divisor given as its
     // magnitude and whether it is negative.
-    auto roundDivide = function<Int(UInt2, UInt, UInt)>(
+    auto roundDivide = function<UInt2(UInt2, UInt2, UInt)>(
         "roundDivide",
-        [&](UInt2 numerator, UInt divisor, UInt divisorIsNegative)
+        [&](UInt2 numerator, UInt2 divisor, UInt divisorIsNegative)
         {
             auto value =
                 var(select(divisorIsNegative != 0u, negate64(numerator), numerator));
@@ -119,79 +324,96 @@ void CoverageKernel::define()
             auto parts = var(
                 divide64(select(negative.get(), negate64(value.get()), value.get()),
                          divisor));
-            auto quotient = var(toInt(parts.get().x()));
-            auto remainder = var(parts.get().y());
+            auto quotient = var(uint2(parts.get().x(), parts.get().y()));
+            auto remainder = var(uint2(parts.get().z(), parts.get().w()));
 
             ifThen(negative.get(),
                    [&]
                    {
                        ifThen(
-                           remainder.get() != 0u,
+                           !isZero(remainder.get()),
                            [&]
                            {
-                               quotient = -quotient.get() - 1;
-                               remainder = divisor - remainder.get();
+                               quotient = subtract64(negate64(quotient.get()),
+                                                     literal64(1u));
+                               remainder = subtract64(divisor, remainder.get());
                            },
-                           [&] { quotient = -quotient.get(); });
+                           [&] { quotient = negate64(quotient.get()); });
                    });
 
-            return quotient.get()
-                   + select(remainder.get() >= divisor - remainder.get(), 1, 0);
+            auto up =
+                !lessUnsigned(remainder.get(), subtract64(divisor, remainder.get()));
+            return add64(quotient.get(), uint2(select(up, 1u, 0u), 0u));
         });
 
-    // A piece's ends on the fine grid, y from the bottom of its row.
-    auto pieceFine =
-        function<Int4(UInt, Int)>("pieceFine",
-                                  [&](UInt index, Int rowBase)
-                                  {
-                                      auto p = pieces.read4(index);
-                                      return int4(p.x() << extraBits,
-                                                  (p.y() - rowBase) << extraBits,
-                                                  p.z() << extraBits,
-                                                  (p.w() - rowBase) << extraBits);
-                                  });
+    // A piece's x ends on the fine grid (x0, x1 as 64-bit), and its y ends
+    // relative to the bottom of its row.
+    auto pieceXs = function<UInt4(UInt)>(
+        "pieceXs",
+        [&](UInt index)
+        {
+            auto p = pieces.read4(index);
+            auto x0 = toUInt(p.x());
+            auto x1 = toUInt(p.z());
+            return uint4(x0 << 8u, x0 >> 24u, x1 << 8u, x1 >> 24u);
+        });
 
-    auto xAt = function<Int(Int4, Int)>(
+    auto pieceYs = function<Int2(UInt, Int)>("pieceYs",
+                                             [&](UInt index, Int rowBase)
+                                             {
+                                                 auto p = pieces.read4(index);
+                                                 return int2((p.y() - rowBase) << 8,
+                                                             (p.w() - rowBase) << 8);
+                                             });
+
+    auto xAt = function<UInt2(UInt4, Int2, Int)>(
         "xAt",
-        [&](Int4 p, Int y)
+        [&](UInt4 xs, Int2 ys, Int y)
         {
-            ifThen(y == p.y(), [&] { returnEarly(p.x()); });
-            ifThen(y == p.w(), [&] { returnEarly(p.z()); });
+            ifThen(y == ys.x(), [&] { returnEarly(uint2(xs.x(), xs.y())); });
+            ifThen(y == ys.y(), [&] { returnEarly(uint2(xs.z(), xs.w())); });
 
-            auto dy = p.w() - p.y();
-            return p.x()
-                   + roundDivide(multiply64(p.z() - p.x(), y - p.y()),
-                                 toUInt(abs(dy)),
-                                 select(dy < 0, 1u, 0u));
+            auto x0 = var(uint2(xs.x(), xs.y()));
+            auto dx = var(subtract64(uint2(xs.z(), xs.w()), x0.get()));
+            auto dy = ys.y() - ys.x();
+            return add64(x0.get(),
+                         roundDivide(multiplyWide(dx.get(), y - ys.x()),
+                                     uint2(toUInt(abs(dy)), 0u),
+                                     select(dy < 0, 1u, 0u)));
         });
 
-    auto addWithinColumn = function<void(Int4, UInt, UInt, UInt)>(
+    // Adds the part of a boundary within one column to cover and area: xs is
+    // (xu, xv) as two 64-bit values, ys is (yu, yv).
+    auto addWithinColumn = function<void(UInt4, Int2, UInt, UInt, UInt)>(
         "addWithinColumn",
-        [&](Int4 segment, UInt coverBase, UInt areaBase, UInt columns)
+        [&](UInt4 xs, Int2 ys, UInt coverBase, UInt areaBase, UInt columns)
         {
-            auto xu = segment.x();
-            auto yu = segment.y();
-            auto xv = segment.z();
-            auto yv = segment.w();
-            auto dy = var(yv - yu);
+            auto xu = uint2(xs.x(), xs.y());
+            auto xv = uint2(xs.z(), xs.w());
+            auto dy = var(ys.y() - ys.x());
             ifThen(dy.get() == 0, [&] { returnEarly(); });
 
-            auto column = var(min(xu, xv) >> fineBits);
-            ifThen(column.get() >= toInt(columns), [&] { returnEarly(); });
+            auto lower = var(select(lessSigned(xv, xu), xv, xu));
 
-            ifThen(column.get() < 0,
+            ifThen(isNegative(lower.get()),
                    [&]
                    {
                        write(scratch, coverBase, scratch[coverBase] + dy.get());
                        returnEarly();
                    });
 
-            auto at = var(coverBase + toUInt(column.get()));
+            auto column = var(shiftRight64(lower.get(), unsignedInteger(fineBits)));
+            ifThen(column.get().y() != 0u || column.get().x() >= columns,
+                   [&] { returnEarly(); });
+
+            auto at = var(coverBase + column.get().x());
             write(scratch, at.get(), scratch[at.get()] + dy.get());
 
-            auto left = column.get() * finePixel;
-            auto areaAt = var(areaBase + 2u * toUInt(column.get()));
-            auto added = var(multiply64(dy.get(), (xu - left) + (xv - left)));
+            auto left = var(shiftLeft64(column.get(), unsignedInteger(fineBits)));
+            auto u = toInt(subtract64(xu, left.get()).x());
+            auto v = toInt(subtract64(xv, left.get()).x());
+            auto areaAt = var(areaBase + 2u * column.get().x());
+            auto added = var(multiply64(dy.get(), u + v));
             auto sum = var(add64(uint2(toUInt(scratch[areaAt.get()]),
                                        toUInt(scratch[areaAt.get() + 1u])),
                                  added.get()));
@@ -199,398 +421,885 @@ void CoverageKernel::define()
             write(scratch, areaAt.get() + 1u, toInt(sum.get().y()));
         });
 
-    auto addBoundary = function<void(Int4, UInt, UInt, UInt)>(
-        "addBoundary",
-        [&](Int4 boundary, UInt coverBase, UInt areaBase, UInt columns)
+    // The row this thread takes, and how far it may go.
+    auto item = var(items.read2(thread));
+    auto slot = var(item.get().x());
+    auto grant = var(toInt(item.get().y()));
+    auto fuel = var(grant.get());
+
+    auto record = var(rows.read4(slot.get()));
+    auto first = var(record.get().x());
+    auto n = var(record.get().y());
+    auto base = var(record.get().z());
+    auto pixelRow = var(record.get().w());
+    auto outRow = var((height - 1u - pixelRow.get()) * width);
+    auto rowBase = var(toInt(pixelRow.get()) * subpixelScale);
+
+    auto ysBase = var(base.get());
+    auto activeBase = var(ysBase.get() + 2u * n.get()
+                          + n.get() * (n.get() - select(n.get() > 0u, 1u, 0u)) / 2u);
+    auto pieceBase = var(activeBase.get() + n.get());
+    auto runBase = var(pieceBase.get() + pieceWords * n.get());
+    auto coverBase = var(runBase.get() + runWords * n.get());
+    auto areaBase = var(coverBase.get() + width + 1u);
+
+    auto stateAt = var(slot.get() * unsignedInteger(coverageStateWords));
+
+    auto load = [&](int word)
+    { return var(state[stateAt.get() + (unsigned) word]); };
+
+    auto load64 = [&](int word)
+    {
+        return var(uint2(toUInt(state[stateAt.get() + (unsigned) word]),
+                         toUInt(state[stateAt.get() + (unsigned) word + 1u])));
+    };
+
+    auto phase = load(phaseWord);
+    auto i = load(iWord);
+    auto j = load(jWord);
+    auto count = load(countWord);
+    auto distinct = load(distinctWord);
+    auto slab = load(slabWord);
+    auto active = load(activeWord);
+    auto sortAt = load(sortAtWord);
+    auto sortPiece = load(sortPieceWord);
+    auto winding = load(windingWord);
+    auto flushReturn = load(returnWord);
+    auto runPiece = load(runPieceWord);
+    auto xa = load64(xaWord);
+    auto ya = load(yaWord);
+    auto xb = load64(xbWord);
+    auto yb = load(ybWord);
+    auto x = load64(xWord);
+    auto xu = load64(xuWord);
+    auto yu = load(yuWord);
+    auto pendingFrom = load(fromWord);
+    auto pendingTo = load(toWord);
+    auto pendingSign = load(signWord);
+    auto pendingWrite = load(writeWord);
+    auto heap = load(heapWord);
+    auto sift = load(siftWord);
+    auto cumulative = load(cumulativeWord);
+
+    auto at = [](const auto& b, const Int& index)
+    { return b.get() + toUInt(index); };
+
+    auto ys = [&](const Int& index) { return scratch[at(ysBase, index)]; };
+    auto setYs = [&](const Int& index, const Int& value)
+    { write(scratch, at(ysBase, index), value); };
+
+    auto activeAt = [&](const Int& index) { return scratch[at(activeBase, index)]; };
+
+    auto pieceWord = [&](const Int& piece, unsigned word)
+    { return pieceBase.get() + pieceWords * toUInt(piece) + word; };
+
+    auto readX = [&](const Int& piece, unsigned word)
+    {
+        return uint2(toUInt(scratch[pieceWord(piece, word)]),
+                     toUInt(scratch[pieceWord(piece, word) + 1u]));
+    };
+
+    auto writeX = [&](const Int& piece, unsigned word, const UInt2& value)
+    {
+        write(scratch, pieceWord(piece, word), toInt(value.x()));
+        write(scratch, pieceWord(piece, word) + 1u, toInt(value.y()));
+    };
+
+    auto runWord = [&](const Int& piece, unsigned word)
+    { return runBase.get() + runWords * toUInt(piece) + word; };
+
+    auto isInside = [&](const Int& w)
+    { return select(evenOdd != 0u, (w & 1) != 0, w != 0); };
+
+    // Whether piece a's crossing sorts before piece b's in the current slab:
+    // by (x sum, x at the bottom, x at the top, direction, piece).
+    auto sortsBefore = function<UInt(Int, Int, UInt)>(
+        "sortsBefore",
+        [&](Int a, Int b, UInt pieceStart)
         {
-            auto xa = boundary.x();
-            auto ya = boundary.y();
-            auto xb = boundary.z();
-            auto yb = boundary.w();
-            ifThen(ya == yb, [&] { returnEarly(); });
+            auto wordOf = [&](const Int& piece, unsigned word)
+            { return pieceStart + pieceWords * toUInt(piece) + word; };
 
-            auto xu = var(xa);
-            auto yu = var(ya);
-
-            auto crossAt = [&](const Int& x)
+            auto xOf = [&](const Int& piece, unsigned word)
             {
-                auto y = var(ya
-                             + roundDivide(multiply64(yb - ya, x - xa),
-                                           toUInt(abs(xb - xa)),
-                                           select(xb < xa, 1u, 0u)));
-                addWithinColumn(int4(xu.get(), yu.get(), x, y.get()),
-                                coverBase,
-                                areaBase,
-                                columns);
-                xu = x;
-                yu = y.get();
+                return uint2(toUInt(scratch[wordOf(piece, word)]),
+                             toUInt(scratch[wordOf(piece, word) + 1u]));
             };
 
-            ifThen(xb > xa,
-                   [&]
-                   {
-                       auto x = var(((xa >> fineBits) + 1) << fineBits);
-                       loop(x.get() < xb,
-                            [&]
-                            {
-                                crossAt(x.get());
-                                x += finePixel;
-                            });
-                   });
+            auto aBottom = var(xOf(a, 0u));
+            auto aTop = var(xOf(a, 2u));
+            auto bBottom = var(xOf(b, 0u));
+            auto bTop = var(xOf(b, 2u));
+            auto aSum = var(add64(aBottom.get(), aTop.get()));
+            auto bSum = var(add64(bBottom.get(), bTop.get()));
 
-            ifThen(xb < xa,
-                   [&]
-                   {
-                       auto x =
-                           var((((xa + finePixel - 1) >> fineBits) - 1) << fineBits);
-                       loop(x.get() > xb,
-                            [&]
-                            {
-                                crossAt(x.get());
-                                x -= finePixel;
-                            });
-                   });
+            auto decide = [&](const Bool& before, const Bool& after)
+            {
+                ifThen(before, [&] { returnEarly(word(1u)); });
+                ifThen(after, [&] { returnEarly(word(0u)); });
+            };
 
-            addWithinColumn(
-                int4(xu.get(), yu.get(), xb, yb), coverBase, areaBase, columns);
+            decide(lessSigned(aSum.get(), bSum.get()),
+                   lessSigned(bSum.get(), aSum.get()));
+            decide(lessSigned(aBottom.get(), bBottom.get()),
+                   lessSigned(bBottom.get(), aBottom.get()));
+            decide(lessSigned(aTop.get(), bTop.get()),
+                   lessSigned(bTop.get(), aTop.get()));
+
+            auto aDirection = scratch[wordOf(a, 5u)];
+            auto bDirection = scratch[wordOf(b, 5u)];
+            ifThen(aDirection != bDirection,
+                   [&] { returnEarly(select(aDirection < bDirection, 1u, 0u)); });
+
+            return select(a < b, 1u, 0u);
         });
 
-    // (from, to, sign) per piece: the stretch of a piece's height where it
-    // bounds the fill, flushed into cover and area as one boundary.
-    auto flushRun = function<void(UInt, UInt, UInt, UInt, Int, UInt)>(
-        "flushRun",
-        [&](UInt run,
-            UInt piece,
-            UInt coverBase,
-            UInt areaBase,
-            Int rowBase,
-            UInt columns)
-        {
-            auto sign = var(scratch[run + 2u]);
-            ifThen(sign.get() == 0, [&] { returnEarly(); });
-
-            auto from = var(scratch[run]);
-            auto to = var(scratch[run + 1u]);
-            auto p = var(pieceFine(piece, rowBase));
-            auto xFrom = var(xAt(p.get(), from.get()));
-            auto xTo = var(xAt(p.get(), to.get()));
-
-            ifThen(
-                sign.get() > 0,
-                [&]
-                {
-                    addBoundary(int4(xFrom.get(), from.get(), xTo.get(), to.get()),
-                                coverBase,
-                                areaBase,
-                                columns);
-                },
-                [&]
-                {
-                    addBoundary(int4(xTo.get(), to.get(), xFrom.get(), from.get()),
-                                coverBase,
-                                areaBase,
-                                columns);
-                });
-
-            write(scratch, run, 0);
-            write(scratch, run + 1u, 0);
-            write(scratch, run + 2u, 0);
-        });
-
-    auto forEach = [&](const UInt& count, auto&& body)
+    // Begins flushing the run of `piece` into cover and area as one boundary,
+    // then going back to `returnTo`.
+    auto startFlush = [&](const Int& piece, int returnTo)
     {
-        auto i = var(0u);
-        loop(i.get() < count,
-             [&]
-             {
-                 body(i.get());
-                 i += 1u;
-             });
+        auto from = var(scratch[runWord(piece, 0u)]);
+        auto to = var(scratch[runWord(piece, 1u)]);
+        auto sign = var(scratch[runWord(piece, 2u)]);
+        auto pxs = var(pieceXs(first.get() + toUInt(piece)));
+        auto pys = var(pieceYs(first.get() + toUInt(piece), rowBase.get()));
+        auto xFrom = var(xAt(pxs.get(), pys.get(), from.get()));
+        auto xTo = var(xAt(pxs.get(), pys.get(), to.get()));
+
+        ifThen(
+            sign.get() > 0,
+            [&]
+            {
+                xa = xFrom.get();
+                ya = from.get();
+                xb = xTo.get();
+                yb = to.get();
+            },
+            [&]
+            {
+                xa = xTo.get();
+                ya = to.get();
+                xb = xFrom.get();
+                yb = from.get();
+            });
+
+        xu = xa.get();
+        yu = ya.get();
+
+        ifThen(lessSigned(xa.get(), xb.get()),
+               [&]
+               {
+                   auto column = shiftRight64(xa.get(), unsignedInteger(fineBits));
+                   x = shiftLeft64(add64(column, literal64(1u)),
+                                   unsignedInteger(fineBits));
+               });
+
+        ifThen(lessSigned(xb.get(), xa.get()),
+               [&]
+               {
+                   auto column = shiftRight64(
+                       add64(xa.get(), uint2(unsignedInteger(finePixel - 1), 0u)),
+                       unsignedInteger(fineBits));
+                   x = shiftLeft64(subtract64(column, literal64(1u)),
+                                   unsignedInteger(fineBits));
+               });
+
+        runPiece = piece;
+        flushReturn = returnTo;
+        phase = (int) flushPhase;
     };
-
-    auto record = var(rows.read4(row));
-    auto first = var(record.get().x());
-    auto count = var(record.get().y());
-    auto base = var(record.get().z());
-    auto outRow = var((height - 1u - row) * width);
-
-    ifThen(count.get() == 0u,
-           [&]
-           {
-               forEach(width,
-                       [&](const UInt& x)
-                       { write(coverage, outRow.get() + x, 0u); });
-               returnEarly();
-           });
-
-    auto n = count.get();
-    auto ysBase = var(base.get());
-    auto crossBase = var(ysBase.get() + 2u * n + n * (n - 1u) / 2u);
-    auto runBase = var(crossBase.get() + crossingWords * n);
-    auto coverBase = var(runBase.get() + runWords * n);
-    auto areaBase = var(coverBase.get() + width + 1u);
-    auto rowBase = var(toInt(row) * subpixelScale);
-
-    forEach(runWords * n,
-            [&](const UInt& i) { write(scratch, runBase.get() + i, 0); });
-    forEach(width + 1u,
-            [&](const UInt& x)
-            {
-                write(scratch, coverBase.get() + x, 0);
-                write(scratch, areaBase.get() + 2u * x, 0);
-                write(scratch, areaBase.get() + 2u * x + 1u, 0);
-            });
-
-    // Slab boundaries: every end, and every crossing of two pieces.
-    auto ysCount = var(0u);
-
-    auto addY = [&](const Int& y)
-    {
-        write(scratch, ysBase.get() + ysCount.get(), y);
-        ysCount += 1u;
-    };
-
-    forEach(n,
-            [&](const UInt& i)
-            {
-                auto p = var(pieceFine(first.get() + i, rowBase.get()));
-                addY(p.get().y());
-                addY(p.get().w());
-            });
-
-    forEach(
-        n,
-        [&](const UInt& i)
-        {
-            auto a = var(pieceFine(first.get() + i, rowBase.get()));
-            auto j = var(i + 1u);
-
-            loop(j.get() < n,
-                 [&]
-                 {
-                     auto b = var(pieceFine(first.get() + j.get(), rowBase.get()));
-                     auto pa = a.get();
-                     auto pb = b.get();
-                     auto lo = var(max(min(pa.y(), pa.w()), min(pb.y(), pb.w())));
-                     auto hi = var(min(max(pa.y(), pa.w()), max(pb.y(), pb.w())));
-
-                     ifThen(
-                         hi.get() > lo.get(),
-                         [&]
-                         {
-                             auto dLo = var(xAt(pa, lo.get()) - xAt(pb, lo.get()));
-                             auto dHi = var(xAt(pa, hi.get()) - xAt(pb, hi.get()));
-                             auto opposite = dLo.get() != 0 && dHi.get() != 0
-                                             && ((dLo.get() < 0) != (dHi.get() < 0));
-
-                             ifThen(opposite,
-                                    [&]
-                                    {
-                                        auto divisor = toUInt(abs(dLo.get()))
-                                                       + toUInt(abs(dHi.get()));
-                                        auto y =
-                                            var(lo.get()
-                                                + roundDivide(
-                                                    multiply64(dLo.get(),
-                                                               hi.get() - lo.get()),
-                                                    divisor,
-                                                    select(dLo.get() < 0, 1u, 0u)));
-
-                                        ifThen(lo.get() < y.get()
-                                                   && y.get() < hi.get(),
-                                               [&] { addY(y.get()); });
-                                    });
-                         });
-
-                     j += 1u;
-                 });
-        });
-
-    // Sorted, then without repeats.
-    forEach(ysCount.get(),
-            [&](const UInt& i)
-            {
-                auto key = var(scratch[ysBase.get() + i]);
-                auto at = var(i);
-
-                loop(at.get() > 0u,
-                     [&]
-                     {
-                         auto previous = var(scratch[ysBase.get() + at.get() - 1u]);
-                         ifThen(previous.get() <= key.get(), [&] { breakLoop(); });
-                         write(scratch, ysBase.get() + at.get(), previous.get());
-                         at -= 1u;
-                     });
-
-                write(scratch, ysBase.get() + at.get(), key.get());
-            });
-
-    auto distinct = var(0u);
-
-    forEach(ysCount.get(),
-            [&](const UInt& i)
-            {
-                auto y = var(scratch[ysBase.get() + i]);
-                auto last = select(
-                    distinct.get() == 0u, distinct.get(), distinct.get() - 1u);
-                auto isNew =
-                    distinct.get() == 0u || scratch[ysBase.get() + last] != y.get();
-
-                ifThen(isNew,
-                       [&]
-                       {
-                           write(scratch, ysBase.get() + distinct.get(), y.get());
-                           distinct += 1u;
-                       });
-            });
-
-    auto isInside = [&](const Int& winding)
-    { return select(evenOdd != 0u, (winding & 1) != 0, winding != 0); };
-
-    auto slab = var(1u);
 
     loop(
-        slab.get() < distinct.get(),
+        fuel.get() > 0 && phase.get() != (int) donePhase,
         [&]
         {
-            auto ya = var(scratch[ysBase.get() + slab.get() - 1u]);
-            auto yb = var(scratch[ysBase.get() + slab.get()]);
-            auto crossings = var(0u);
+            auto current = var(phase.get());
+            auto spent = var(1);
 
-            forEach(
-                n,
-                [&](const UInt& i)
-                {
-                    auto p = var(pieceFine(first.get() + i, rowBase.get()));
-                    auto yLo = min(p.get().y(), p.get().w());
-                    auto yHi = max(p.get().y(), p.get().w());
+            auto when = [&](Phase p, auto&& body)
+            { ifThen(current.get() == (int) p, body); };
 
-                    ifThen(
-                        yLo <= ya.get() && yHi >= yb.get(),
-                        [&]
-                        {
-                            auto xa = var(xAt(p.get(), ya.get()));
-                            auto xb = var(xAt(p.get(), yb.get()));
-                            auto sum = var(toUInt(xa.get()) + toUInt(xb.get()));
-                            auto direction =
-                                var(select(p.get().w() > p.get().y(), 1, -1));
-                            auto at = var(crossings.get());
+            when(initPhase,
+                 [&]
+                 {
+                     ifThen(
+                         n.get() == 0u,
+                         [&]
+                         {
+                             phase = (int) resolvePhase;
+                             i = 0;
+                         },
+                         [&]
+                         {
+                             ifThen(
+                                 toUInt(i.get()) < n.get(),
+                                 [&]
+                                 {
+                                     write(scratch, runWord(i.get(), 0u), 0);
+                                     write(scratch, runWord(i.get(), 1u), 0);
+                                     write(scratch, runWord(i.get(), 2u), 0);
+                                     write(scratch, pieceWord(i.get(), 4u), 0);
+                                     i += 1;
+                                 },
+                                 [&]
+                                 {
+                                     auto column = var(toUInt(i.get()) - n.get());
 
-                            loop(
-                                at.get() > 0u,
-                                [&]
-                                {
-                                    auto previous =
-                                        var(crossBase.get()
-                                            + crossingWords * (at.get() - 1u));
-                                    auto pSum = toUInt(scratch[previous.get()]);
-                                    auto pXa = scratch[previous.get() + 1u];
-                                    auto pXb = scratch[previous.get() + 2u];
-                                    auto pDirection = scratch[previous.get() + 3u];
+                                     ifThen(
+                                         column.get() < width + 1u,
+                                         [&]
+                                         {
+                                             write(scratch,
+                                                   coverBase.get() + column.get(),
+                                                   0);
+                                             write(scratch,
+                                                   areaBase.get()
+                                                       + 2u * column.get(),
+                                                   0);
+                                             write(scratch,
+                                                   areaBase.get() + 2u * column.get()
+                                                       + 1u,
+                                                   0);
+                                             i += 1;
+                                         },
+                                         [&]
+                                         {
+                                             phase = (int) endsPhase;
+                                             i = 0;
+                                         });
+                                 });
+                         });
+                 });
 
-                                    auto before =
-                                        sum.get() < pSum
-                                        || (sum.get() == pSum
-                                            && (xa.get() < pXa
-                                                || (xa.get() == pXa
-                                                    && (xb.get() < pXb
-                                                        || (xb.get() == pXb
-                                                            && direction.get()
-                                                                   < pDirection)))));
+            when(endsPhase,
+                 [&]
+                 {
+                     ifThen(
+                         toUInt(i.get()) < n.get(),
+                         [&]
+                         {
+                             auto pys = var(pieceYs(first.get() + toUInt(i.get()),
+                                                    rowBase.get()));
+                             setYs(i.get() * 2, pys.get().x());
+                             setYs(i.get() * 2 + 1, pys.get().y());
+                             write(scratch,
+                                   pieceWord(i.get(), 5u),
+                                   select(pys.get().y() > pys.get().x(), 1, -1));
+                             i += 1;
+                         },
+                         [&]
+                         {
+                             count = toInt(n.get()) * 2;
+                             phase = (int) pairsPhase;
+                             i = 0;
+                             j = 1;
+                         });
+                 });
 
-                                    ifThen(!before, [&] { breakLoop(); });
+            when(pairsPhase,
+                 [&]
+                 {
+                     ifThen(
+                         toUInt(i.get()) + 1u >= n.get(),
+                         [&]
+                         {
+                             phase = (int) heapifyPhase;
+                             heap = count.get();
+                             sift = -1;
+                             i = count.get() / 2;
+                         },
+                         [&]
+                         {
+                             ifThen(
+                                 toUInt(j.get()) >= n.get(),
+                                 [&]
+                                 {
+                                     i += 1;
+                                     j = i.get() + 1;
+                                 },
+                                 [&]
+                                 {
+                                     spent = (int) CoverageCost::pairStep;
 
-                                    auto into = var(previous.get() + crossingWords);
-                                    forEach(unsignedInteger(crossingWords),
-                                            [&](const UInt& w)
-                                            {
-                                                write(scratch,
-                                                      into.get() + w,
-                                                      scratch[previous.get() + w]);
-                                            });
-                                    at -= 1u;
-                                });
+                                     auto ai = first.get() + toUInt(i.get());
+                                     auto bi = first.get() + toUInt(j.get());
+                                     auto axs = var(pieceXs(ai));
+                                     auto ays = var(pieceYs(ai, rowBase.get()));
+                                     auto bxs = var(pieceXs(bi));
+                                     auto bys = var(pieceYs(bi, rowBase.get()));
+                                     auto pa = ays.get();
+                                     auto pb = bys.get();
+                                     auto lo = var(max(min(pa.x(), pa.y()),
+                                                       min(pb.x(), pb.y())));
+                                     auto hi = var(min(max(pa.x(), pa.y()),
+                                                       max(pb.x(), pb.y())));
 
-                            auto into =
-                                var(crossBase.get() + crossingWords * at.get());
-                            write(scratch, into.get(), toInt(sum.get()));
-                            write(scratch, into.get() + 1u, xa.get());
-                            write(scratch, into.get() + 2u, xb.get());
-                            write(scratch, into.get() + 3u, direction.get());
-                            write(scratch, into.get() + 4u, toInt(i));
-                            crossings += 1u;
-                        });
-                });
+                                     ifThen(
+                                         hi.get() > lo.get(),
+                                         [&]
+                                         {
+                                             auto dLo = var(subtract64(
+                                                 xAt(axs.get(), ays.get(), lo.get()),
+                                                 xAt(bxs.get(),
+                                                     bys.get(),
+                                                     lo.get())));
+                                             auto dHi = var(subtract64(
+                                                 xAt(axs.get(), ays.get(), hi.get()),
+                                                 xAt(bxs.get(),
+                                                     bys.get(),
+                                                     hi.get())));
+                                             auto opposite =
+                                                 !isZero(dLo.get())
+                                                 && !isZero(dHi.get())
+                                                 && (isNegative(dLo.get())
+                                                     != isNegative(dHi.get()));
 
-            auto winding = var(0);
+                                             ifThen(
+                                                 opposite,
+                                                 [&]
+                                                 {
+                                                     auto divisor = var(subtract64(
+                                                         dLo.get(), dHi.get()));
+                                                     auto offset = var(roundDivide(
+                                                         multiplyWide(
+                                                             dLo.get(),
+                                                             hi.get() - lo.get()),
+                                                         abs64(divisor.get()),
+                                                         select(isNegative(
+                                                                    divisor.get()),
+                                                                1u,
+                                                                0u)));
+                                                     auto y = var(
+                                                         lo.get()
+                                                         + toInt(offset.get().x()));
 
-            forEach(
-                crossings.get(),
-                [&](const UInt& c)
-                {
-                    auto at = var(crossBase.get() + crossingWords * c);
-                    auto before = var(isInside(winding.get()));
-                    winding += scratch[at.get() + 3u];
-                    auto after = var(isInside(winding.get()));
+                                                     ifThen(lo.get() < y.get()
+                                                                && y.get()
+                                                                       < hi.get(),
+                                                            [&]
+                                                            {
+                                                                setYs(count.get(),
+                                                                      y.get());
+                                                                count += 1;
+                                                            });
+                                                 });
+                                         });
 
-                    ifThen(before.get() != after.get(),
-                           [&]
-                           {
-                               auto piece = var(toUInt(scratch[at.get() + 4u]));
-                               auto sign = var(select(after.get(), 1, -1));
-                               auto run =
-                                   var(runBase.get() + runWords * piece.get());
-                               auto extends = scratch[run.get() + 2u] == sign.get()
-                                              && scratch[run.get() + 1u] == ya.get();
+                                     j += 1;
+                                 });
+                         });
+                 });
 
-                               ifThen(
-                                   extends,
-                                   [&] { write(scratch, run.get() + 1u, yb.get()); },
-                                   [&]
-                                   {
-                                       flushRun(run.get(),
-                                                first.get() + piece.get(),
-                                                coverBase.get(),
-                                                areaBase.get(),
-                                                rowBase.get(),
-                                                width);
-                                       write(scratch, run.get(), ya.get());
-                                       write(scratch, run.get() + 1u, yb.get());
-                                       write(scratch, run.get() + 2u, sign.get());
-                                   });
-                           });
-                });
+            // One step of sifting ys[sift] down a max-heap of `heap` values.
+            auto siftStep = [&]
+            {
+                auto left = var(sift.get() * 2 + 1);
 
-            slab += 1u;
+                ifThen(
+                    left.get() >= heap.get(),
+                    [&] { sift = -1; },
+                    [&]
+                    {
+                        auto child = var(left.get());
+                        auto right = left.get() + 1;
+                        auto rightIndex = min(right, heap.get() - 1);
+
+                        ifThen(right < heap.get() && ys(rightIndex) > ys(left.get()),
+                               [&] { child = right; });
+
+                        auto childValue = var(ys(child.get()));
+                        auto value = var(ys(sift.get()));
+
+                        ifThen(
+                            childValue.get() > value.get(),
+                            [&]
+                            {
+                                setYs(child.get(), value.get());
+                                setYs(sift.get(), childValue.get());
+                                sift = child.get();
+                            },
+                            [&] { sift = -1; });
+                    });
+            };
+
+            when(heapifyPhase,
+                 [&]
+                 {
+                     ifThen(sift.get() >= 0,
+                            siftStep,
+                            [&]
+                            {
+                                ifThen(
+                                    i.get() > 0,
+                                    [&]
+                                    {
+                                        i -= 1;
+                                        sift = i.get();
+                                    },
+                                    [&] { phase = (int) heapsortPhase; });
+                            });
+                 });
+
+            when(heapsortPhase,
+                 [&]
+                 {
+                     ifThen(sift.get() >= 0,
+                            siftStep,
+                            [&]
+                            {
+                                ifThen(
+                                    heap.get() > 1,
+                                    [&]
+                                    {
+                                        auto top = var(ys(zero));
+                                        setYs(zero, ys(heap.get() - 1));
+                                        setYs(heap.get() - 1, top.get());
+                                        heap -= 1;
+                                        sift = 0;
+                                    },
+                                    [&]
+                                    {
+                                        phase = (int) uniquePhase;
+                                        i = 0;
+                                        distinct = 0;
+                                    });
+                            });
+                 });
+
+            when(uniquePhase,
+                 [&]
+                 {
+                     ifThen(
+                         i.get() < count.get(),
+                         [&]
+                         {
+                             auto y = var(ys(i.get()));
+                             auto last = max(distinct.get() - 1, 0);
+                             auto isNew = distinct.get() == 0 || ys(last) != y.get();
+
+                             ifThen(isNew,
+                                    [&]
+                                    {
+                                        setYs(distinct.get(), y.get());
+                                        distinct += 1;
+                                    });
+
+                             i += 1;
+                         },
+                         [&]
+                         {
+                             phase = (int) slabPhase;
+                             slab = 1;
+                             active = 0;
+                         });
+                 });
+
+            when(slabPhase,
+                 [&]
+                 {
+                     ifThen(
+                         slab.get() >= distinct.get(),
+                         [&]
+                         {
+                             phase = (int) finalPhase;
+                             i = 0;
+                         },
+                         [&]
+                         {
+                             phase = (int) filterPhase;
+                             i = 0;
+                             j = 0;
+                         });
+                 });
+
+            auto slabBottom = [&] { return ys(slab.get() - 1); };
+            auto slabTop = [&] { return ys(slab.get()); };
+
+            when(filterPhase,
+                 [&]
+                 {
+                     ifThen(
+                         i.get() < active.get(),
+                         [&]
+                         {
+                             auto piece = var(activeAt(i.get()));
+                             auto pys = var(pieceYs(
+                                 first.get() + toUInt(piece.get()), rowBase.get()));
+                             auto top = var(slabTop());
+                             auto spans =
+                                 min(pys.get().x(), pys.get().y()) <= slabBottom()
+                                 && max(pys.get().x(), pys.get().y()) >= top.get();
+
+                             ifThen(
+                                 spans,
+                                 [&]
+                                 {
+                                     spent = (int) CoverageCost::keepStep;
+                                     auto pxs = var(
+                                         pieceXs(first.get() + toUInt(piece.get())));
+                                     writeX(piece.get(), 0u, readX(piece.get(), 2u));
+                                     writeX(piece.get(),
+                                            2u,
+                                            xAt(pxs.get(), pys.get(), top.get()));
+                                     write(scratch,
+                                           pieceWord(piece.get(), 4u),
+                                           slab.get());
+                                     write(scratch,
+                                           at(activeBase, j.get()),
+                                           piece.get());
+                                     j += 1;
+                                 });
+
+                             i += 1;
+                         },
+                         [&]
+                         {
+                             active = j.get();
+                             phase = (int) addPhase;
+                             i = 0;
+                         });
+                 });
+
+            when(addPhase,
+                 [&]
+                 {
+                     ifThen(
+                         toUInt(i.get()) < n.get(),
+                         [&]
+                         {
+                             auto pys = var(pieceYs(first.get() + toUInt(i.get()),
+                                                    rowBase.get()));
+                             auto bottom = var(slabBottom());
+                             auto top = var(slabTop());
+                             auto spans =
+                                 min(pys.get().x(), pys.get().y()) <= bottom.get()
+                                 && max(pys.get().x(), pys.get().y()) >= top.get();
+                             auto isNew =
+                                 spans
+                                 && scratch[pieceWord(i.get(), 4u)] != slab.get();
+
+                             ifThen(
+                                 isNew,
+                                 [&]
+                                 {
+                                     spent = (int) CoverageCost::addStep;
+                                     auto pxs =
+                                         var(pieceXs(first.get() + toUInt(i.get())));
+                                     writeX(i.get(),
+                                            0u,
+                                            xAt(pxs.get(), pys.get(), bottom.get()));
+                                     writeX(i.get(),
+                                            2u,
+                                            xAt(pxs.get(), pys.get(), top.get()));
+                                     write(scratch,
+                                           pieceWord(i.get(), 4u),
+                                           slab.get());
+                                     write(scratch,
+                                           at(activeBase, active.get()),
+                                           i.get());
+                                     active += 1;
+                                 });
+
+                             i += 1;
+                         },
+                         [&]
+                         {
+                             phase = (int) sortPhase;
+                             i = 1;
+                             sortAt = -1;
+                         });
+                 });
+
+            // Insertion sort of the active pieces, kept in the last slab's order.
+            when(sortPhase,
+                 [&]
+                 {
+                     ifThen(
+                         sortAt.get() < 0,
+                         [&]
+                         {
+                             ifThen(
+                                 i.get() < active.get(),
+                                 [&]
+                                 {
+                                     sortPiece = activeAt(i.get());
+                                     sortAt = i.get();
+                                 },
+                                 [&]
+                                 {
+                                     phase = (int) windPhase;
+                                     i = 0;
+                                     winding = 0;
+                                 });
+                         },
+                         [&]
+                         {
+                             auto previous = var(activeAt(max(sortAt.get() - 1, 0)));
+                             auto moves = sortAt.get() > 0
+                                          && sortsBefore(sortPiece.get(),
+                                                         previous.get(),
+                                                         pieceBase.get())
+                                                 != 0u;
+
+                             ifThen(
+                                 moves,
+                                 [&]
+                                 {
+                                     write(scratch,
+                                           at(activeBase, sortAt.get()),
+                                           previous.get());
+                                     sortAt -= 1;
+                                 },
+                                 [&]
+                                 {
+                                     write(scratch,
+                                           at(activeBase, sortAt.get()),
+                                           sortPiece.get());
+                                     sortAt = -1;
+                                     i += 1;
+                                 });
+                         });
+                 });
+
+            when(windPhase,
+                 [&]
+                 {
+                     ifThen(
+                         i.get() < active.get(),
+                         [&]
+                         {
+                             auto piece = var(activeAt(i.get()));
+                             auto before = var(isInside(winding.get()));
+                             winding += scratch[pieceWord(piece.get(), 5u)];
+                             auto after = var(isInside(winding.get()));
+
+                             ifThen(
+                                 before.get() != after.get(),
+                                 [&]
+                                 {
+                                     auto sign = var(select(after.get(), 1, -1));
+                                     auto bottom = var(slabBottom());
+                                     auto top = var(slabTop());
+                                     auto runSign =
+                                         var(scratch[runWord(piece.get(), 2u)]);
+                                     auto extends =
+                                         runSign.get() == sign.get()
+                                         && scratch[runWord(piece.get(), 1u)]
+                                                == bottom.get();
+
+                                     ifThen(
+                                         extends,
+                                         [&]
+                                         {
+                                             write(scratch,
+                                                   runWord(piece.get(), 1u),
+                                                   top.get());
+                                             i += 1;
+                                         },
+                                         [&]
+                                         {
+                                             pendingFrom = bottom.get();
+                                             pendingTo = top.get();
+                                             pendingSign = sign.get();
+                                             pendingWrite = 1;
+
+                                             ifThen(
+                                                 runSign.get() != 0,
+                                                 [&]
+                                                 {
+                                                     spent = (int)
+                                                         CoverageCost::flushStep;
+                                                     startFlush(piece.get(),
+                                                                windPhase);
+                                                 },
+                                                 [&]
+                                                 {
+                                                     write(scratch,
+                                                           runWord(piece.get(), 0u),
+                                                           bottom.get());
+                                                     write(scratch,
+                                                           runWord(piece.get(), 1u),
+                                                           top.get());
+                                                     write(scratch,
+                                                           runWord(piece.get(), 2u),
+                                                           sign.get());
+                                                     i += 1;
+                                                 });
+                                         });
+                                 },
+                                 [&] { i += 1; });
+                         },
+                         [&]
+                         {
+                             slab += 1;
+                             phase = (int) slabPhase;
+                         });
+                 });
+
+            when(finalPhase,
+                 [&]
+                 {
+                     ifThen(
+                         toUInt(i.get()) < n.get(),
+                         [&]
+                         {
+                             ifThen(
+                                 scratch[runWord(i.get(), 2u)] != 0,
+                                 [&]
+                                 {
+                                     spent = (int) CoverageCost::flushStep;
+                                     pendingWrite = 0;
+                                     startFlush(i.get(), finalPhase);
+                                 },
+                                 [&] { i += 1; });
+                         },
+                         [&]
+                         {
+                             phase = (int) resolvePhase;
+                             i = 0;
+                             cumulative = 0;
+                         });
+                 });
+
+            when(flushPhase,
+                 [&]
+                 {
+                     auto rightward = lessSigned(xa.get(), xb.get());
+                     auto leftward = lessSigned(xb.get(), xa.get());
+                     auto crosses = (rightward && lessSigned(x.get(), xb.get()))
+                                    || (leftward && lessSigned(xb.get(), x.get()));
+
+                     ifThen(
+                         crosses,
+                         [&]
+                         {
+                             spent = (int) CoverageCost::columnStep;
+                             auto offset = var(roundDivide(
+                                 multiplyWide(subtract64(x.get(), xa.get()),
+                                              yb.get() - ya.get()),
+                                 abs64(subtract64(xb.get(), xa.get())),
+                                 select(leftward, 1u, 0u)));
+                             auto y = var(ya.get() + toInt(offset.get().x()));
+                             addWithinColumn(uint4(xu.get().x(),
+                                                   xu.get().y(),
+                                                   x.get().x(),
+                                                   x.get().y()),
+                                             int2(yu.get(), y.get()),
+                                             coverBase.get(),
+                                             areaBase.get(),
+                                             width);
+                             xu = x.get();
+                             yu = y.get();
+                             x = select(
+                                 rightward,
+                                 add64(x.get(),
+                                       uint2(unsignedInteger(finePixel), 0u)),
+                                 subtract64(x.get(),
+                                            uint2(unsignedInteger(finePixel), 0u)));
+                         },
+                         [&]
+                         {
+                             addWithinColumn(uint4(xu.get().x(),
+                                                   xu.get().y(),
+                                                   xb.get().x(),
+                                                   xb.get().y()),
+                                             int2(yu.get(), yb.get()),
+                                             coverBase.get(),
+                                             areaBase.get(),
+                                             width);
+
+                             auto keep = pendingWrite.get() != 0;
+                             write(scratch,
+                                   runWord(runPiece.get(), 0u),
+                                   select(keep, pendingFrom.get(), 0));
+                             write(scratch,
+                                   runWord(runPiece.get(), 1u),
+                                   select(keep, pendingTo.get(), 0));
+                             write(scratch,
+                                   runWord(runPiece.get(), 2u),
+                                   select(keep, pendingSign.get(), 0));
+                             i += 1;
+                             phase = flushReturn.get();
+                         });
+                 });
+
+            // min(floor(doubled area * 256 / 2), 255): the doubled area in units
+            // of 2^-40 pixel, shifted right by 33.
+            when(resolvePhase,
+                 [&]
+                 {
+                     ifThen(
+                         toUInt(i.get()) < width,
+                         [&]
+                         {
+                             auto column = toUInt(i.get());
+
+                             ifThen(
+                                 n.get() == 0u,
+                                 [&] { write(coverage, outRow.get() + column, 0u); },
+                                 [&]
+                                 {
+                                     cumulative += scratch[coverBase.get() + column];
+                                     auto c = cumulative.get();
+                                     auto covered =
+                                         uint2(toUInt(c) << 21u, toUInt(c >> 11));
+                                     auto area = uint2(
+                                         toUInt(
+                                             scratch[areaBase.get() + 2u * column]),
+                                         toUInt(scratch[areaBase.get() + 2u * column
+                                                        + 1u]));
+                                     auto doubled = var(subtract64(covered, area));
+                                     auto value = min(
+                                         max(toInt(doubled.get().y()) >> 1, 0), 255);
+                                     write(coverage,
+                                           outRow.get() + column,
+                                           toUInt(value));
+                                 });
+
+                             i += 1;
+                         },
+                         [&] { phase = (int) donePhase; });
+                 });
+
+            fuel -= spent.get();
         });
 
-    forEach(n,
-            [&](const UInt& i)
-            {
-                flushRun(runBase.get() + runWords * i,
-                         first.get() + i,
-                         coverBase.get(),
-                         areaBase.get(),
-                         rowBase.get(),
-                         width);
-            });
+    auto store = [&](int word, const Int& value)
+    { write(state, stateAt.get() + (unsigned) word, value); };
 
-    // min(floor(doubled area * 256 / 2), 255): the doubled area in units of
-    // 2^-40 pixel, shifted right by 33.
-    auto cumulative = var(0);
+    auto store64 = [&](int word, const UInt2& value)
+    {
+        store(word, toInt(value.x()));
+        store(word + 1, toInt(value.y()));
+    };
 
-    forEach(width,
-            [&](const UInt& x)
-            {
-                cumulative += scratch[coverBase.get() + x];
-                auto c = cumulative.get();
-                auto covered = uint2(toUInt(c) << 21u, toUInt(c >> 11));
-                auto area = uint2(toUInt(scratch[areaBase.get() + 2u * x]),
-                                  toUInt(scratch[areaBase.get() + 2u * x + 1u]));
-                auto doubled = var(add64(covered, negate64(area)));
-                auto value = min(max(toInt(doubled.get().y()) >> 1, 0), 255);
-                write(coverage, outRow.get() + x, toUInt(value));
-            });
+    store(phaseWord, phase.get());
+    store(iWord, i.get());
+    store(jWord, j.get());
+    store(countWord, count.get());
+    store(distinctWord, distinct.get());
+    store(slabWord, slab.get());
+    store(activeWord, active.get());
+    store(sortAtWord, sortAt.get());
+    store(sortPieceWord, sortPiece.get());
+    store(windingWord, winding.get());
+    store(returnWord, flushReturn.get());
+    store(runPieceWord, runPiece.get());
+    store64(xaWord, xa.get());
+    store(yaWord, ya.get());
+    store64(xbWord, xb.get());
+    store(ybWord, yb.get());
+    store64(xWord, x.get());
+    store64(xuWord, xu.get());
+    store(yuWord, yu.get());
+    store(fromWord, pendingFrom.get());
+    store(toWord, pendingTo.get());
+    store(signWord, pendingSign.get());
+    store(writeWord, pendingWrite.get());
+    store(heapWord, heap.get());
+    store(siftWord, sift.get());
+    store(cumulativeWord, cumulative.get());
+    store(usedWord, grant.get() - fuel.get());
 }
 
 PaintKernel::PaintKernel()

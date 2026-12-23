@@ -1,18 +1,53 @@
 #pragma once
 
+#include <eacp/Canvas/Edges.h>
 #include <eacp/GPU/GPU.h>
 
 namespace eacp::CanvasGPU
 {
-// Per pixel row, the words the coverage kernel's scratch buffer holds for a row
-// of `pieces` edge pieces on a bitmap `width` wide.
+// The coverage kernel's fuel: every iteration of its loop costs one, and a step
+// that divides costs `division` more per 64-bit division, a 32-step loop.
+namespace CoverageCost
+{
+constexpr std::int64_t division = 40;
+constexpr std::int64_t pairStep = 1 + 5 * division;
+constexpr std::int64_t keepStep = 1 + division;
+constexpr std::int64_t addStep = 1 + 2 * division;
+constexpr std::int64_t flushStep = 1 + 2 * division;
+constexpr std::int64_t columnStep = 1 + division;
+
+// A thread stops once its fuel is spent, so it may overrun by one step.
+constexpr std::int64_t maxStep = pairStep;
+} // namespace CoverageCost
+
+// The words of one row's resumable state, kept between dispatches.
+constexpr int coverageStateWords = 32;
+
+// The state word holding a row's phase; `coverageDone` once its coverage is
+// written.
+constexpr int coveragePhaseWord = 0;
+constexpr int coverageDone = 13;
+
+// The state word where a dispatch leaves the fuel the row spent in it.
+constexpr int coverageUsedWord = 30;
+
+// Per pixel row, the scratch words of a row of `pieces` edge pieces on a bitmap
+// `width` wide.
 std::int64_t coverageScratchWords(int pieces, int width);
 
-// accumulateCoverage of eacp-canvas for one fill, one thread per pixel row, in
-// 32-bit integers only. Rows are records of four words: the first piece, the
-// piece count and the row's scratch offset. Pieces are (x0, y0, x1, y1) in
-// 1/4096 pixel, as EdgePiece holds them. Writes every row's coverage,
-// rows from the top.
+// An upper bound on the fuel the kernel spends on one row, from the bounds of
+// its loops: its phases, every slab boundary a pair of pieces can add, every
+// piece in every slab and every column a run can cross.
+double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces, int width);
+
+// accumulateCoverage of eacp-canvas for one fill, in 32-bit integers only, as a
+// resumable program: a thread takes one row and works until its fuel is spent,
+// leaving its state for the next dispatch, then writes the row's coverage.
+//
+// items: (row slot, fuel) per thread. rows: per slot, the first piece, the
+// piece count, the scratch offset and the pixel row from the bottom. pieces:
+// (x0, y0, x1, y1) in 1/4096 pixel, as EdgePiece holds them. state:
+// coverageStateWords per slot, zero before the first dispatch.
 struct CoverageKernel final : GPU::ComputeProgram
 {
     CoverageKernel();
@@ -21,6 +56,8 @@ struct CoverageKernel final : GPU::ComputeProgram
 
     GPU::Uniform<GPU::IntInputBuffer> pieces;
     GPU::Uniform<GPU::UIntInputBuffer> rows;
+    GPU::Uniform<GPU::UIntInputBuffer> items;
+    GPU::Uniform<GPU::IntOutputBuffer> state;
     GPU::Uniform<GPU::IntOutputBuffer> scratch;
     GPU::Uniform<GPU::UIntOutputBuffer> coverage;
 
@@ -28,7 +65,8 @@ struct CoverageKernel final : GPU::ComputeProgram
     GPU::Uniform<GPU::UInt> height;
     GPU::Uniform<GPU::UInt> evenOdd;
 
-    EACP_SHADER(pieces, rows, scratch, coverage, width, height, evenOdd)
+    EACP_SHADER(
+        pieces, rows, items, state, scratch, coverage, width, height, evenOdd)
 };
 
 // One thread per pixel. paintMode: the coverage, multiplied by the clip when

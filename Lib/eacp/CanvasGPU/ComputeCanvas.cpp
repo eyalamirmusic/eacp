@@ -3,7 +3,11 @@
 
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <span>
+#include <stdexcept>
 
 namespace eacp::CanvasGPU
 {
@@ -11,35 +15,15 @@ using namespace Canvas;
 
 namespace
 {
-// One fill's pieces as the coverage kernel reads them.
-struct PieceTable
+// The rows of one group as the coverage kernel reads them: per slot (first
+// piece, piece count, scratch offset, pixel row).
+struct RowGroup
 {
     Vector<std::int32_t> pieces;
     Vector<std::uint32_t> rows;
     std::int64_t scratchWords = 0;
+    Vector<int> pixelRows;
 };
-
-PieceTable tabulate(const EdgePieces& edges)
-{
-    auto table = PieceTable {};
-
-    for (auto row = 0; row < edges.height; ++row)
-    {
-        const auto& rowPieces = edges.rows[row];
-        table.rows.add((std::uint32_t) (table.pieces.size() / 4));
-        table.rows.add((std::uint32_t) rowPieces.size());
-        table.rows.add((std::uint32_t) table.scratchWords);
-        table.rows.add(0u);
-
-        for (const auto& piece: rowPieces)
-            for (auto value: {piece.x0, piece.y0, piece.x1, piece.y1})
-                table.pieces.add((std::int32_t) value);
-
-        table.scratchWords += coverageScratchWords(rowPieces.size(), edges.width);
-    }
-
-    return table;
-}
 
 Vector<std::uint32_t> widen(const Mask& mask)
 {
@@ -62,13 +46,30 @@ std::span<const T> constSpanOf(const Vector<T>& values)
 {
     return {values.data(), (std::size_t) values.size()};
 }
+
+double secondsSince(std::chrono::steady_clock::time_point started)
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
+        .count();
+}
+
+void require(bool condition, const char* what)
+{
+    if (!condition)
+        throw std::logic_error(what);
+}
 } // namespace
 
 struct ComputeCanvas::Engine
 {
     virtual ~Engine() = default;
 
-    virtual void coverPieces(const PieceTable& table, FillRule rule) = 0;
+    virtual void beginCover(const RowGroup& group, FillRule rule) = 0;
+
+    // One submission of the coverage kernel; its seconds, commit to completion.
+    virtual double dispatchCover(const Vector<std::uint32_t>& items) = 0;
+    virtual Vector<std::int32_t> readState() = 0;
+
     virtual void setCoverage(const Vector<std::uint32_t>& coverage) = 0;
     virtual void paint(unsigned mode, bool hasClip) = 0;
     virtual Vector<std::uint32_t> readClip() = 0;
@@ -90,21 +91,33 @@ public:
         target.resize(width * height, 0u);
     }
 
-    void coverPieces(const PieceTable& table, FillRule rule) override
+    void beginCover(const RowGroup& groupToUse, FillRule rule) override
     {
+        group = &groupToUse;
         scratch.clear();
-        scratch.resize((int) table.scratchWords, 0);
-
-        auto bindings = GPU::CpuCompute::Bindings {};
-        bindings.set(coverageKernel.pieces, constSpanOf(table.pieces));
-        bindings.set(coverageKernel.rows, constSpanOf(table.rows));
-        bindings.set(coverageKernel.scratch, spanOf(scratch));
-        bindings.set(coverageKernel.coverage, spanOf(coverage));
+        scratch.resize((int) std::max(group->scratchWords, std::int64_t {1}), 0);
+        state.clear();
+        state.resize(std::max(group->pixelRows.size(), 1) * coverageStateWords, 0);
         coverageKernel.width = (unsigned) width;
         coverageKernel.height = (unsigned) height;
         coverageKernel.evenOdd = rule == FillRule::evenOdd ? 1u : 0u;
-        coverageExecutor.dispatch(bindings, height);
     }
+
+    double dispatchCover(const Vector<std::uint32_t>& items) override
+    {
+        auto started = std::chrono::steady_clock::now();
+        auto bindings = GPU::CpuCompute::Bindings {};
+        bindings.set(coverageKernel.pieces, constSpanOf(group->pieces));
+        bindings.set(coverageKernel.rows, constSpanOf(group->rows));
+        bindings.set(coverageKernel.items, constSpanOf(items));
+        bindings.set(coverageKernel.state, spanOf(state));
+        bindings.set(coverageKernel.scratch, spanOf(scratch));
+        bindings.set(coverageKernel.coverage, spanOf(coverage));
+        coverageExecutor.dispatch(bindings, items.size() / 2);
+        return secondsSince(started);
+    }
+
+    Vector<std::int32_t> readState() override { return state; }
 
     void setCoverage(const Vector<std::uint32_t>& words) override
     {
@@ -130,11 +143,13 @@ public:
 private:
     int width;
     int height;
+    const RowGroup* group = nullptr;
     CoverageKernel coverageKernel;
     PaintKernel paintKernel;
     GPU::CpuCompute::Executor coverageExecutor {coverageKernel};
     GPU::CpuCompute::Executor paintExecutor {paintKernel};
     Vector<std::int32_t> scratch;
+    Vector<std::int32_t> state;
     Vector<std::uint32_t> coverage;
     Vector<std::uint32_t> clip;
     Vector<std::uint32_t> target;
@@ -151,6 +166,10 @@ public:
         , coverage(device.makeBuffer(pixelBytes))
         , clip(device.makeBuffer(pixelBytes))
         , target(device.makeBuffer(pixelBytes))
+        , pieces(device.makeBuffer(4))
+        , rows(device.makeBuffer(4))
+        , scratch(device.makeBuffer(4))
+        , state(device.makeBuffer(4))
     {
         auto zeros = Vector<std::uint32_t> {};
         zeros.resize(std::max(width * height, 1), 0u);
@@ -161,21 +180,44 @@ public:
         paintKernel.prepare(device);
     }
 
-    void coverPieces(const PieceTable& table, FillRule rule) override
+    void beginCover(const RowGroup& group, FillRule rule) override
     {
-        auto pieces = bufferOf(table.pieces);
-        auto rows = bufferOf(table.rows);
-        auto scratch =
-            device.makeBuffer(4 * std::max(table.scratchWords, std::int64_t {1}));
+        slots = group.pixelRows.size();
+        pieces = bufferOf(group.pieces);
+        rows = bufferOf(group.rows);
+        scratch =
+            device.makeBuffer(4 * std::max(group.scratchWords, std::int64_t {1}));
+
+        auto zeros = Vector<std::int32_t> {};
+        zeros.resize(std::max(slots, 1) * coverageStateWords, 0);
+        state = bufferOf(zeros);
 
         coverageKernel.pieces = pieces;
         coverageKernel.rows = rows;
+        coverageKernel.state = state;
         coverageKernel.scratch = scratch;
         coverageKernel.coverage = coverage;
         coverageKernel.width = (unsigned) width;
         coverageKernel.height = (unsigned) height;
         coverageKernel.evenOdd = rule == FillRule::evenOdd ? 1u : 0u;
-        run(coverageKernel, height);
+    }
+
+    double dispatchCover(const Vector<std::uint32_t>& items) override
+    {
+        auto itemBuffer = bufferOf(items);
+        coverageKernel.items = itemBuffer;
+
+        auto started = std::chrono::steady_clock::now();
+        run(coverageKernel, items.size() / 2);
+        return secondsSince(started);
+    }
+
+    Vector<std::int32_t> readState() override
+    {
+        auto words = Vector<std::int32_t> {};
+        words.resize(std::max(slots, 1) * coverageStateWords, 0);
+        state.read(words.data(), 4 * words.size());
+        return words;
     }
 
     void setCoverage(const Vector<std::uint32_t>& words) override
@@ -214,6 +256,7 @@ private:
             values.data(), 4 * values.size(), GPU::BufferUsage::Storage);
     }
 
+    // Each call is a command buffer of its own, committed and waited for.
     void run(GPU::ComputeProgram& program, int count)
     {
         if (count == 0)
@@ -247,6 +290,11 @@ private:
     GPU::Buffer coverage;
     GPU::Buffer clip;
     GPU::Buffer target;
+    GPU::Buffer pieces;
+    GPU::Buffer rows;
+    GPU::Buffer scratch;
+    GPU::Buffer state;
+    int slots = 0;
     CoverageKernel coverageKernel;
     PaintKernel paintKernel;
 };
@@ -268,13 +316,57 @@ bool hasCurves(const Path& path)
 
     return false;
 }
+
+// Consecutive rows whose scratch fits the budget.
+Vector<RowGroup> groupRows(const EdgePieces& edges, std::int64_t scratchBudget)
+{
+    auto groups = Vector<RowGroup> {};
+
+    for (auto row = 0; row < edges.height; ++row)
+    {
+        const auto& rowPieces = edges.rows[row];
+        auto words = coverageScratchWords(rowPieces.size(), edges.width);
+
+        if (words > scratchBudget)
+            throw std::length_error("eacp-canvas-gpu: a row's coverage scratch "
+                                    "exceeds CoverageLimits::scratchWords");
+
+        if (groups.empty() || groups.back().scratchWords + words > scratchBudget)
+            groups.create();
+
+        auto& group = groups.back();
+        group.rows.add((std::uint32_t) (group.pieces.size() / 4));
+        group.rows.add((std::uint32_t) rowPieces.size());
+        group.rows.add((std::uint32_t) group.scratchWords);
+        group.rows.add((std::uint32_t) row);
+        group.pixelRows.add(row);
+
+        for (const auto& piece: rowPieces)
+            for (auto value: {piece.x0, piece.y0, piece.x1, piece.y1})
+                group.pieces.add((std::int32_t) value);
+
+        group.scratchWords += words;
+    }
+
+    return groups;
+}
 } // namespace
 
-ComputeCanvas::ComputeCanvas(int widthToUse, int heightToUse, Backend backend)
+ComputeCanvas::ComputeCanvas(int widthToUse,
+                             int heightToUse,
+                             Backend backend,
+                             CoverageLimits limitsToUse)
     : width(widthToUse)
     , height(heightToUse)
+    , limits(limitsToUse)
     , engine(makeEngine(widthToUse, heightToUse, backend))
 {
+    require(width <= largestWidth && height <= largestWidth,
+            "eacp-canvas-gpu: canvas larger than ComputeCanvas::largestWidth");
+    require(limits.threadFuel >= 1 && limits.threadFuel < (std::int64_t {1} << 30),
+            "eacp-canvas-gpu: threadFuel out of range");
+    require(limits.submissionFuel >= limits.threadFuel + CoverageCost::maxStep,
+            "eacp-canvas-gpu: submissionFuel below one thread's bound");
 }
 
 ComputeCanvas::~ComputeCanvas() = default;
@@ -289,6 +381,104 @@ std::string ComputeCanvas::deviceName()
     return hasDevice() ? GPU::Device::shared().name() : std::string {};
 }
 
+// Each submission grants every unfinished row an equal share of the
+// submission's fuel, at most threadFuel and never more than the row's
+// remaining work bound, and holds only as many rows as the submission's bound
+// allows. After it, the kernel's own count of what each row spent comes back
+// and is checked against its grant and the work bound.
+void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
+{
+    using CoverageCost::maxStep;
+
+    for (const auto& group: groupRows(edges, limits.scratchWords))
+    {
+        auto slots = group.pixelRows.size();
+        auto remaining = Vector<double> {};
+        auto done = Vector<char> {};
+
+        for (auto row: group.pixelRows)
+        {
+            remaining.add(coverageWorkBound(edges.rows[row], edges.width));
+            done.add(false);
+        }
+
+        engine->beginCover(group, rule);
+        auto unfinished = slots;
+
+        while (unfinished > 0)
+        {
+            auto share = std::clamp(limits.submissionFuel / unfinished - maxStep,
+                                    std::int64_t {1},
+                                    limits.threadFuel);
+            auto items = Vector<std::uint32_t> {};
+            auto grants = Vector<std::int64_t> {};
+            auto bound = std::int64_t {0};
+
+            for (auto slot = 0; slot < slots; ++slot)
+            {
+                if (done[slot])
+                    continue;
+
+                auto grant = (std::int64_t) std::min(
+                    (double) share, std::max(1.0, std::ceil(remaining[slot])));
+
+                if (bound + grant + maxStep > limits.submissionFuel)
+                    break;
+
+                items.add((std::uint32_t) slot);
+                items.add((std::uint32_t) grant);
+                grants.add(grant);
+                bound += grant + maxStep;
+            }
+
+            require(!grants.empty(), "eacp-canvas-gpu: a submission holds no row");
+            require(bound <= limits.submissionFuel,
+                    "eacp-canvas-gpu: submission bound exceeded");
+
+            auto seconds = engine->dispatchCover(items);
+            auto state = engine->readState();
+            auto submissionUsed = std::int64_t {0};
+
+            for (auto k = 0; k < grants.size(); ++k)
+            {
+                auto slot = (int) items[2 * k];
+                auto at = slot * coverageStateWords;
+                auto used = (std::int64_t) state[at + coverageUsedWord];
+                auto finished = state[at + coveragePhaseWord] == coverageDone;
+
+                require(used >= 0 && used < grants[k] + maxStep,
+                        "eacp-canvas-gpu: a thread overran its fuel");
+                require(finished || (double) grants[k] < remaining[slot],
+                        "eacp-canvas-gpu: a row exceeded its work bound");
+
+                remaining[slot] -= (double) used;
+                submissionUsed += used;
+                stats.largestGrant = std::max(stats.largestGrant, grants[k]);
+                stats.largestThreadUsed = std::max(stats.largestThreadUsed, used);
+
+                if (finished)
+                {
+                    done[slot] = true;
+                    --unfinished;
+                }
+            }
+
+            ++stats.submissions;
+            stats.largestSubmissionBound =
+                std::max(stats.largestSubmissionBound, bound);
+            stats.largestSubmissionUsed =
+                std::max(stats.largestSubmissionUsed, submissionUsed);
+            stats.coverageSeconds += seconds;
+
+            if (seconds > stats.longestSubmission)
+            {
+                stats.longestSubmission = seconds;
+                stats.longestSubmissionUsed = submissionUsed;
+            }
+        }
+    }
+}
+
 void ComputeCanvas::coverPath(const Path& path, FillRule rule)
 {
     auto polygons = flatten(path);
@@ -300,12 +490,12 @@ void ComputeCanvas::coverPath(const Path& path, FillRule rule)
             return;
         }
 
-    engine->coverPieces(tabulate(buildEdgePieces(polygons, width, height)), rule);
+    coverEdges(buildEdgePieces(polygons, width, height), rule);
 }
 
 void ComputeCanvas::cover(const Vector<Polygon>& polygons, FillRule rule)
 {
-    engine->coverPieces(tabulate(buildEdgePieces(polygons, width, height)), rule);
+    coverEdges(buildEdgePieces(polygons, width, height), rule);
 }
 
 void ComputeCanvas::paint()
