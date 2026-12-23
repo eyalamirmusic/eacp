@@ -6,9 +6,12 @@
 #include <eacp/Core/Utils/Environment.h>
 #include <NanoTest/NanoTest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -224,9 +227,41 @@ struct TextState
 template <typename CanvasType>
 concept PaintsInColor = requires(CanvasType canvas) {
     canvas.setFillColor(0.0, 0.0, 0.0, 1.0);
+    canvas.setStrokeColor(0.0, 0.0, 0.0, 1.0);
     canvas.setAlpha(1.0);
     canvas.setBlendMode(BlendMode::normal);
 };
+
+// The graphics state a scene's stroke commands set, saved and restored with the
+// canvas's own.
+struct StrokeState
+{
+    StrokeStyle style;
+    Transform transform;
+};
+
+inline std::optional<LineCap> lineCapNamed(int cap)
+{
+    if (cap < 0 || cap > 2)
+        return std::nullopt;
+
+    return (LineCap) cap;
+}
+
+inline std::optional<LineJoin> lineJoinNamed(int join)
+{
+    if (join < 0 || join > 2)
+        return std::nullopt;
+
+    return (LineJoin) join;
+}
+
+// The path as CGContextReplacePathWithStrokedPath leaves it, in the bitmap's
+// space.
+inline Path strokedPath(const Path& path, const StrokeState& state)
+{
+    return transformed(strokeOutline(path, state.style), state.transform);
+}
 
 // CGBlendMode's normal, clear and copy.
 inline std::optional<BlendMode> blendModeNamed(int mode)
@@ -252,6 +287,10 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 {
     auto path = Path {};
     auto text = TextState {};
+    auto strokeState = StrokeState {};
+    auto savedStrokeStates = Vector<StrokeState> {};
+    auto inDevice = [&](const Path& userPath)
+    { return transformed(userPath, strokeState.transform); };
 
     for (const auto& words: scene.commands)
     {
@@ -280,22 +319,84 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
             path.addRoundedRect(rect(1), number(5), number(6));
         else if (command == "fill" || command == "eofill")
         {
-            canvas.fill(path,
+            canvas.fill(inDevice(path),
                         command == "fill" ? FillRule::nonZero : FillRule::evenOdd);
             path.clear();
         }
         else if (command == "clip" || command == "eoclip")
         {
-            canvas.clip(path,
+            canvas.clip(inDevice(path),
                         command == "clip" ? FillRule::nonZero : FillRule::evenOdd);
             path.clear();
         }
+        else if (command == "stroke")
+        {
+            canvas.stroke(path, strokeState.style, strokeState.transform);
+            path.clear();
+        }
+        else if (command == "strokedfill")
+        {
+            canvas.fill(strokedPath(path, strokeState), FillRule::nonZero);
+            path.clear();
+        }
+        else if (command == "width")
+            strokeState.style.width = number(1);
+        else if (command == "cap" || command == "join")
+        {
+            auto cap = lineCapNamed((int) number(1));
+            auto join = lineJoinNamed((int) number(1));
+
+            if (!cap || !join)
+                return false;
+
+            if (command == "cap")
+                strokeState.style.cap = *cap;
+            else
+                strokeState.style.join = *join;
+        }
+        else if (command == "miter")
+            strokeState.style.miterLimit = number(1);
+        else if (command == "dash")
+        {
+            strokeState.style.dashPhase = number(1);
+            strokeState.style.dashes.clear();
+
+            for (auto i = 0; i < (int) number(2); ++i)
+                strokeState.style.dashes.add(number(3 + i));
+        }
+        else if (command == "ctm")
+            strokeState.transform = strokeState.transform.after(
+                {number(1), number(2), number(3), number(4), number(5), number(6)});
         else if (command == "fillrect")
+        {
+            if (!strokeState.transform.isIdentity())
+                return false;
+
             canvas.fillRect(rect(1));
+        }
         else if (command == "save")
+        {
             canvas.save();
+            savedStrokeStates.add(strokeState);
+        }
         else if (command == "restore")
+        {
             canvas.restore();
+
+            if (!savedStrokeStates.empty())
+            {
+                strokeState = savedStrokeStates.back();
+                savedStrokeStates.erase(savedStrokeStates.end() - 1,
+                                        savedStrokeStates.end());
+            }
+        }
+        else if (command == "strokecolor")
+        {
+            if constexpr (PaintsInColor<CanvasType>)
+                canvas.setStrokeColor(number(1), number(2), number(3), number(4));
+            else if (number(4) != 1.0)
+                return false;
+        }
         else if (command == "font" || command == "fontnamed")
         {
             text.fontFile = words[1];
@@ -335,11 +436,15 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
             auto outline = recordedOutline(records, text.fontFile, words[1]);
             auto inkFits = text.opaqueInk || PaintsInColor<CanvasType>;
 
-            if (!outline || !text.subpixel || !inkFits)
+            if (!outline || !text.subpixel || !inkFits
+                || !strokeState.transform.isIdentity())
                 return false;
 
             canvas.fillGlyph(*outline, text.style, point(2));
         }
+        else if (command == "pathinfo" || command == "strokeinfo"
+                 || command == "strokedinfo" || command == "dashinfo")
+            path.clear();
         else if (command.ends_with("info"))
             continue;
         else
@@ -615,6 +720,176 @@ inline GroupResult compareExactCoverage(const Vector<Scene>& scenes,
     }
 
     return result;
+}
+
+struct OutlineComparison
+{
+    bool sameElements = false;
+    double largestDistance = 0.0;
+};
+
+inline double distanceToSegment(Point p, Point a, Point b)
+{
+    auto dx = b.x - a.x;
+    auto dy = b.y - a.y;
+    auto lengthSquared = dx * dx + dy * dy;
+    auto t = lengthSquared == 0.0
+                 ? 0.0
+                 : std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared,
+                              0.0,
+                              1.0);
+    return std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+// The largest distance from a point of one outline, flattened finely, to the
+// other, both ways.
+inline double outlineDistance(const Path& a, const Path& b)
+{
+    constexpr auto fine = 1.0 / 4096.0;
+    auto pa = flatten(a, fine);
+    auto pb = flatten(b, fine);
+
+    auto oneWay = [](const Vector<Polygon>& from, const Vector<Polygon>& to)
+    {
+        auto worst = 0.0;
+
+        for (const auto& polygon: from)
+            for (const auto& point: polygon)
+            {
+                auto nearest = std::numeric_limits<double>::max();
+
+                for (const auto& other: to)
+                    for (auto i = 0; i < other.size(); ++i)
+                        nearest = std::min(
+                            nearest,
+                            distanceToSegment(
+                                point, other[i], other[(i + 1) % other.size()]));
+
+                worst = std::max(worst, nearest);
+            }
+
+        return worst;
+    };
+
+    if (pa.empty() || pb.empty())
+        return pa.empty() && pb.empty() ? 0.0 : std::numeric_limits<double>::max();
+
+    return std::max(oneWay(pa, pb), oneWay(pb, pa));
+}
+
+// The same verbs in the same order with every point within 1e-9, else the
+// largest distance between the two flattened outlines.
+inline OutlineComparison compareOutlines(const Path& ours, const Path& recorded)
+{
+    const auto& a = ours.getElements();
+    const auto& b = recorded.getElements();
+    auto comparison = OutlineComparison {};
+    auto sameVerbs = a.size() == b.size();
+
+    for (auto i = 0; sameVerbs && i < a.size(); ++i)
+        sameVerbs = a[i].verb == b[i].verb;
+
+    if (sameVerbs)
+    {
+        auto worst = 0.0;
+
+        for (auto i = 0; i < a.size(); ++i)
+            for (auto k = 0; k < 3; ++k)
+                worst = std::max(worst,
+                                 std::hypot(a[i].points[k].x - b[i].points[k].x,
+                                            a[i].points[k].y - b[i].points[k].y));
+
+        if (worst <= 1e-9)
+        {
+            comparison.sameElements = true;
+            comparison.largestDistance = worst;
+            return comparison;
+        }
+    }
+
+    comparison.largestDistance = outlineDistance(ours, recorded);
+    return comparison;
+}
+
+// Each outline record a scene's strokeinfo, strokedinfo and dashinfo commands
+// made, with eacp-canvas's own outline of the same path: visit(name, ours).
+template <typename Visit>
+void forEachOutline(const Scene& scene, Visit&& visit)
+{
+    auto path = Path {};
+    auto state = StrokeState {};
+
+    for (const auto& words: scene.commands)
+    {
+        auto number = [&](int i) { return std::strtod(words[i].c_str(), nullptr); };
+        auto point = [&](int i) { return Point {number(i), number(i + 1)}; };
+        auto rect = [&](int i)
+        { return Rect {number(i), number(i + 1), number(i + 2), number(i + 3)}; };
+        const auto& command = words[0];
+
+        if (command == "m")
+            path.moveTo(point(1));
+        else if (command == "l")
+            path.lineTo(point(1));
+        else if (command == "q")
+            path.quadTo(point(1), point(3));
+        else if (command == "c")
+            path.cubicTo(point(1), point(3), point(5));
+        else if (command == "z")
+            path.close();
+        else if (command == "rect")
+            path.addRect(rect(1));
+        else if (command == "ellipse")
+            path.addEllipse(rect(1));
+        else if (command == "rrect")
+            path.addRoundedRect(rect(1), number(5), number(6));
+        else if (command == "width")
+            state.style.width = number(1);
+        else if (command == "cap")
+            state.style.cap = lineCapNamed((int) number(1)).value_or(LineCap::butt);
+        else if (command == "join")
+            state.style.join =
+                lineJoinNamed((int) number(1)).value_or(LineJoin::miter);
+        else if (command == "miter")
+            state.style.miterLimit = number(1);
+        else if (command == "dash")
+        {
+            state.style.dashPhase = number(1);
+            state.style.dashes.clear();
+
+            for (auto i = 0; i < (int) number(2); ++i)
+                state.style.dashes.add(number(3 + i));
+        }
+        else if (command == "strokeinfo")
+        {
+            auto style = StrokeStyle {};
+            style.width = number(2);
+            style.cap = lineCapNamed((int) number(3)).value_or(LineCap::butt);
+            style.join = lineJoinNamed((int) number(4)).value_or(LineJoin::miter);
+            style.miterLimit = number(5);
+            visit(words[1], strokeOutline(path, style));
+            path.clear();
+        }
+        else if (command == "strokedinfo")
+        {
+            visit(words[1], strokeOutline(path, state.style));
+            path.clear();
+        }
+        else if (command == "dashinfo")
+        {
+            auto dashes = Vector<double> {};
+
+            for (auto i = 0; i < (int) number(3); ++i)
+                dashes.add(number(4 + i));
+
+            visit(words[1], dashPath(path, dashes, number(2)));
+            path.clear();
+        }
+        else if (command == "fill" || command == "eofill" || command == "stroke"
+                 || command == "strokedfill" || command == "clip"
+                 || command == "eoclip" || command.ends_with("info"))
+            path.clear();
+    }
 }
 
 inline std::string describe(const std::string& group, const GroupResult& r)

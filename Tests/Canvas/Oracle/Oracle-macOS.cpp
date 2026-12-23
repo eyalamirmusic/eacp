@@ -546,6 +546,13 @@ private:
             usePath([&] { CGContextStrokePath(context); });
         else if (command == "fillstroke")
             usePath([&] { CGContextDrawPath(context, kCGPathFillStroke); });
+        else if (command == "strokedfill")
+            usePath(
+                [&]
+                {
+                    CGContextReplacePathWithStrokedPath(context);
+                    CGContextFillPath(context);
+                });
         else if (command == "clip")
             usePath([&] { CGContextClip(context); });
         else if (command == "eoclip")
@@ -567,6 +574,35 @@ private:
             Ref<CGPathRef> stroked(CGPathCreateCopyByStrokingPath(
                 path, nullptr, width, cap, join, next(words)));
             output.text(name, pathText(stroked));
+            path = CGPathCreateMutable();
+        }
+        else if (command == "strokedinfo")
+        {
+            auto name = std::string {};
+            words >> name;
+            usePath(
+                [&]
+                {
+                    CGContextReplacePathWithStrokedPath(context);
+                    Ref<CGPathRef> stroked(CGContextCopyPath(context));
+                    output.text(name, pathText(stroked));
+                    CGContextBeginPath(context);
+                });
+        }
+        else if (command == "dashinfo")
+        {
+            auto name = std::string {};
+            words >> name;
+            auto phase = next(words);
+            auto count = (int) next(words);
+            auto lengths = std::vector<CGFloat> {};
+
+            for (auto i = 0; i < count; ++i)
+                lengths.push_back(next(words));
+
+            Ref<CGPathRef> dashed(CGPathCreateCopyByDashingPath(
+                path, nullptr, phase, lengths.data(), lengths.size()));
+            output.text(name, pathText(dashed));
             path = CGPathCreateMutable();
         }
         else

@@ -1,9 +1,11 @@
-// CanvasReplay [--diff] scenes.txt records.bin[+more.bin] [more pairs...]
+// CanvasReplay [--diff | --outlines | --outline name] scenes.txt
+// records.bin[+more.bin] [more pairs...]
 //
 // Replays every scene with eacp-canvas and prints one line per scene: its
 // name, size, an FNV-1a hash of the pixels and how many differ from the
 // recording (-1 with no record), or "unsupported". Two machines agree when
-// their outputs are identical.
+// their outputs are identical. --outlines compares the stroke and dash
+// outlines the scenes recorded instead; --outline also prints the named one.
 
 #include "Common.h"
 
@@ -115,17 +117,71 @@ void printDiffering(const Vector<std::uint8_t>& bytes,
                 channelsText(recorded + pixel * channels, channels).c_str());
         }
 }
+std::string printedOutline;
+
+void printPath(const Path& path)
+{
+    static constexpr const char* names[] = {"m", "l", "q", "c", "z"};
+    static constexpr int counts[] = {1, 1, 2, 3, 0};
+
+    for (const auto& element: path.getElements())
+    {
+        auto verb = (int) element.verb;
+        std::printf("  %s", names[verb]);
+
+        for (auto i = 0; i < counts[verb]; ++i)
+            std::printf(" %.17g %.17g", element.points[i].x, element.points[i].y);
+
+        std::printf("\n");
+    }
+}
+
+// Each outline record against eacp-canvas's outline: "name same|differs
+// distance", or "name missing".
+void printOutlines(const Scene& scene, const Records& records)
+{
+    forEachOutline(scene,
+                   [&](const std::string& name, const Path& ours)
+                   {
+                       auto found = records.find(name);
+
+                       if (found == records.end() || found->second.width != 0)
+                       {
+                           std::printf("%s missing\n", name.c_str());
+                           return;
+                       }
+
+                       auto comparison =
+                           compareOutlines(ours, parsePath(found->second.bytes));
+                       std::printf("%s %s %.6g\n",
+                                   name.c_str(),
+                                   comparison.sameElements ? "same" : "differs",
+                                   comparison.largestDistance);
+
+                       if (name == printedOutline)
+                           printPath(ours);
+                   });
+}
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    auto showPixels = argc > 1 && std::string_view {argv[1]} == "--diff";
-    auto first = showPixels ? 2 : 1;
+    auto option = std::string_view {argc > 1 ? argv[1] : ""};
+    auto showPixels = option == "--diff";
+    auto showOutlines = option == "--outlines" || option == "--outline";
+    auto first = showPixels || showOutlines ? 2 : 1;
+
+    if (option == "--outline" && argc > 2)
+    {
+        printedOutline = argv[2];
+        first = 3;
+    }
 
     if (argc - first < 2 || (argc - first) % 2 != 0)
     {
-        std::fprintf(stderr,
-                     "usage: CanvasReplay [--diff] scenes.txt records.bin ...\n");
+        std::fprintf(
+            stderr,
+            "usage: CanvasReplay [--diff | --outlines] scenes.txt records.bin ...\n");
         return 2;
     }
 
@@ -140,6 +196,14 @@ int main(int argc, char* argv[])
         {
             std::fprintf(stderr, "no scenes in %s\n", argv[arg]);
             return 1;
+        }
+
+        if (showOutlines)
+        {
+            for (const auto& scene: scenes)
+                printOutlines(scene, records);
+
+            continue;
         }
 
         for (const auto& scene: scenes)
