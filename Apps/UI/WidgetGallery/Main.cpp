@@ -194,6 +194,18 @@ std::string getEditorUndoKeysText()
     return "Ctrl+Z, Ctrl+Y: undo, redo until Return";
 }
 
+std::string makeNotes()
+{
+    auto result = std::string {
+        "Several lines, wrapped at the width of the box: type, drag past an edge, "
+        "turn the wheel, or press Page Up and Page Down.\n"};
+
+    for (auto line = 1; line <= 20; ++line)
+        result += Strings::format("\nNote {}", line);
+
+    return result;
+}
+
 struct ControlsPage final : UI::Component
 {
     ControlsPage()
@@ -241,6 +253,11 @@ struct ControlsPage final : UI::Component
         editor.onTextChange = [this](const std::string& text)
         { log.add("name", "text \"" + text + "\""); };
 
+        notesCaption.setThemeColour(UI::ThemeKeys::dimText);
+        notes.setMultiLine(true);
+        notes.setPadding({4.f, 8.f, 4.f, 8.f});
+        notes.setText(makeNotes());
+
         level.shapeControl = [](const UI::Rect& area)
         { return centredStrip(area, 22.f); };
 
@@ -256,6 +273,8 @@ struct ControlsPage final : UI::Component
                      editor,
                      editorMoveKeys,
                      editorUndoKeys,
+                     notesCaption,
+                     notes,
                      programCaption,
                      program});
     }
@@ -317,6 +336,11 @@ struct ControlsPage final : UI::Component
         program.setBounds(bottom.removeFromLeft(190.f));
         bottom.removeFromLeft(10.f);
         programCaption.setBounds(bottom);
+
+        area.removeFromTop(padding);
+        area.removeFromBottom(padding);
+        notesCaption.setBounds(area.removeFromLeft(editorCaptionWidth));
+        notes.setBounds(area);
     }
 
     EventLog log;
@@ -343,6 +367,9 @@ struct ControlsPage final : UI::Component
     UI::TextEditor editor;
     UI::Label editorMoveKeys {getEditorMoveKeysText()};
     UI::Label editorUndoKeys {getEditorUndoKeysText()};
+
+    UI::Label notesCaption {"Notes"};
+    UI::TextEditor notes;
 
     UI::Label programCaption {"40 items at the bottom edge: opens upward, scrolls"};
     UI::ComboBox program {"choose"};

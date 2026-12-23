@@ -104,6 +104,8 @@ struct Font
     // Points added between clusters, not after the last; negative tightens.
     float letterSpacing = 0.f;
 
+    bool operator==(const Font&) const = default;
+
     constexpr FontVariant variant() const
     {
         return {weight > 0 ? weightClass(weight) : (isBold(style) ? 700 : 400),

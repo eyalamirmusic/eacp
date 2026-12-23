@@ -97,6 +97,9 @@ public:
 
     virtual void resized();
 
+    // After the host's font is set, by its theme too. Must not delete a component.
+    virtual void hostFontChanged();
+
     // Rectangular by default.
     virtual bool hitTest(Point localPoint) const;
 

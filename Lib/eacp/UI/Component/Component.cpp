@@ -516,6 +516,8 @@ void Component::paintOverChildren(Graphics&) {}
 
 void Component::resized() {}
 
+void Component::hostFontChanged() {}
+
 void Component::mouseEnter(const MouseEvent&) {}
 
 void Component::mouseExit(const MouseEvent&) {}

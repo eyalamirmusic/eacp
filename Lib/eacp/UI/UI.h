@@ -30,6 +30,7 @@
 #include "Render/PathShape.h"
 #include "Render/ShapeBatch.h"
 #include "Widgets/ComboBox.h"
+#include "Widgets/EditorLines.h"
 #include "Widgets/ListBox.h"
 #include "Widgets/MenuBarComponent.h"
 #include "Widgets/PopupMenu.h"

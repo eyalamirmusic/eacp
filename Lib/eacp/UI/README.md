@@ -47,6 +47,8 @@ origin and clipped to its bounds.
 **Repainting.** A component's drawing is recorded once and replayed every
 frame until `repaint()` marks it stale; nothing else makes `paint()` run.
 Moving a component replays what it has; `setBounds` repaints on a resize.
+Setting the host's font repaints the tree, and calls `hostFontChanged()` on each
+component for one that keeps something measured in it.
 `repaint()` called inside `paint()` marks the next frame but does not request
 it, so a component with no other reason to redraw posts the call with
 `Threads::callAsync`.
@@ -410,6 +412,78 @@ Return and Escape keys with `onReturnKey` and `onEscapeKey`, and focus with
 
 Either may delete the editor, which counts as consuming the key.
 
+Three setters place the text in the editor's bounds, and the caret, selection,
+placeholder, mouse and scrolling follow:
+
+- `setPadding(insets)` is the space from the edges to the text, 6 points left
+  and right by default. Text that scrolls is clipped halfway into the left and
+  right padding.
+- `setLineMetrics({height, baseline})` gives the line a height, and a baseline
+  measured from its top. The line is centred between the top and bottom
+  padding, and the caret and selection are as tall as it. Unset, the default,
+  the font's own metrics place the text, and the caret and selection fill the
+  height between the paddings, less a small margin.
+- `setJustification` puts the text at the left, the centre or the right. Text
+  too wide for the space scrolls with the caret whatever the justification.
+
+**Several lines.** `setMultiLine(true)` makes the editor hold lines separated by
+LFs:
+
+- Return, with or without Shift, asks `onBeforeEdit` with `EditKind::LineBreak`
+  and `"\n"`, then inserts the newline as an undo step of its own. It never
+  calls `onReturnKey`. With Command or Control it passes on, and a read-only
+  editor takes it and does nothing.
+- CRLFs and CRs in `setText`, `applyEdit` and a paste become LFs. So do those in
+  a text the editor already holds when it is made multi-line, which keeps the
+  caret and selection on their characters and does not call `onTextChange`.
+- Lines run from the top of the padded area, each as tall as `setLineMetrics`
+  or the font says, and `setJustification` places each on its own.
+- Text wraps at the padded width, and spaces at a wrap hang past the edge.
+  `setWrapsLines(false)` ends lines only at newlines, and all of them scroll
+  sideways with the caret. `setLineBreaker` replaces the rule for where a line
+  may wrap, `EditorLines::defaultLineBreaks`: it is given one paragraph at a
+  time and returns ascending byte offsets.
+- A click picks the line under it, or the first or last beyond the text.
+- Up and Down keep the caret's horizontal place through shorter lines, until it
+  moves another way or the text changes. Up on the first line goes to the start
+  of the text, and Down on the last to its end. Without Shift they leave a
+  selection from its start and end.
+- The line keys go to the ends of the line as it is drawn. The end of a wrapped
+  line is also the start of the next: End draws the caret on the upper line, and
+  Home on the lower.
+- A line delete stops at the ends of the drawn line, and there takes the
+  character or newline beyond. A word delete stops at a newline, and takes it
+  when the caret is beside it.
+- Page Up and Down move the caret by the whole lines the box shows, less one,
+  and scroll by as many. They keep the caret's horizontal place as Up and Down
+  do, and past the first or last line go to that end of the text. A single line
+  passes them on.
+
+**Scrolling text.** `getScrollPosition` is how far the text has moved, in points
+from its top-left: x for text that does not wrap, y for several lines.
+`setScrollPosition` stops at zero and at `getMaximumScrollPosition`.
+`onScroll(position)` is called once for each change whatever made it, the app's
+own `setScrollPosition` included, and never when nothing moved.
+
+- Every caret move and edit, undo and paste included, scrolls the least that
+  shows the caret. Dragging a selection past the top or bottom scrolls each time
+  the pointer moves.
+- With several lines, a change of size, font (the host's included), line metrics,
+  padding or wrapping keeps the position as far as the text still allows, without
+  going to the caret. Wrapped text keeps its lines while the editor has no width.
+- `setText` goes back to the top-left, though the caret goes to the end.
+- The wheel scrolls a multi-line editor and leaves the caret alone. Once the text
+  can move no further that way, the wheel goes to the parent. Touch does not
+  scroll it.
+- A multi-line editor whose text is taller than its box draws the bar a
+  `ScrollPanel` does, which shows the position and takes no clicks.
+
+An app that scrolls the editor itself turns the last two off with
+`setScrollsByWheel(false)` and `setDrawsScrollbar(false)`, then calls
+`setScrollPosition` and draws from `onScroll`.
+
+A password character makes the editor a single line again, Return included.
+
 `TextEditor::KeyMap` picks the keys, by default the platform's own;
 `setKeyMap` overrides it. Shift with a movement key extends the selection, and
 Backspace or Delete over a selection takes only the selection.
@@ -417,6 +491,8 @@ Backspace or Delete over a selection takes only the selection.
 | Action | `KeyMap::Apple` | `KeyMap::Standard` | `EditKind` |
 | --- | --- | --- | --- |
 | Line start, end | Command-Left, Right; Home, End | Home, End | |
+| Line above, below (several lines) | Up, Down | Up, Down | |
+| Text start, end (several lines) | Command-Up, Down | Control-Home, End | |
 | Previous word start, next word end | Option-Left, Right | Control-Left, Right | |
 | Delete a character | Backspace; Delete | Backspace; Delete | `DeleteBackwards`; `DeleteForwards` |
 | Delete to the word's start | Option-Backspace | Control-Backspace | `DeleteWordBackwards` |
@@ -432,10 +508,12 @@ keys go to the ends of the line.
 **Undo.** A run of typing, or of deleting a character at a time, is one step;
 moving the caret, typing the start of a word, or any other edit begins the
 next. Undo and redo restore the caret and selection and report `onTextChange`.
-With nothing to undo or redo, the key passes on to the parent. Return, losing
-focus and `setText` clear the history; an app that commits a value some other
+With nothing to undo or redo, the key passes on to the parent. Losing focus,
+`setText` and a single line's Return clear the history; an app that commits a value some other
 way calls `clearUndo`. `applyEdit(text, caret)` is an edit the app makes, such
-as a completion: one undoable step, silent unless passed `notify = true`.
+as a completion: one undoable step, silent unless passed `notify = true`. A step
+holds only the text it changed. Past 16 MB of steps the oldest are dropped, but
+never the latest.
 
 **Popups.** An open `ComboBox` list or `PopupMenu` is a component over the
 whole root, not a native window, so it stays inside the tree's surface (a list
