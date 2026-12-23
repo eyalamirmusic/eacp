@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Glyph.h"
 #include "Rasterizer.h"
 
 #include <optional>
@@ -16,6 +17,9 @@ public:
 
     void fill(const Path& path, FillRule rule = FillRule::nonZero);
     void fillRect(const Rect& rect);
+
+    // CTFontDrawGlyphs of one glyph whose outline is `outline`, its pen at `pen`.
+    void fillGlyph(const Path& outline, const GlyphStyle& style, Point pen);
 
     // Intersects the clip with the path's coverage until the matching restore.
     void clip(const Path& path, FillRule rule = FillRule::nonZero);

@@ -24,7 +24,12 @@ EACP_CANVAS_REFERENCE_DIR=/path/to/oracle build/Tests/Canvas/CanvasTests
 `EACP_CANVAS_HELDOUT_DIR` holds `heldout2.txt` and `heldout2.bin`. A case
 without its data prints `[SKIPPED]`, which CTest reports as skipped. A group
 labelled `[exact]` must match every pixel; one labelled `[approximate]` must
-stay within the differing-pixel count and worst difference measured for it.
+stay within the differing-pixel count and worst difference measured for it,
+and says why it differs.
+
+Glyphs replay from the `outline/<glyph>` records of the same recording (or
+`outline/<font file>/<glyph>`), when subpixel positioning is on and the ink
+is opaque.
 
 ## Scene file
 

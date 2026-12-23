@@ -33,7 +33,8 @@ const auto& mask = canvas.getMask();
 | `RectRaster.h` | `findAxisAlignedBox`, `rasterizeBox`, `rasterizeFillRect`: the rectangle routes. |
 | `Rasterizer.h` | `rasterize(path or polygons, rule, w, h)`: picks the route. |
 | `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |
-| `AlphaCanvas.h` | `fill`, `fillRect`, `clip`, `save`/`restore` on one mask. |
+| `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
+| `AlphaCanvas.h` | `fill`, `fillRect`, `fillGlyph`, `clip`, `save`/`restore` on one mask. |
 
 ## The rules
 
@@ -71,3 +72,26 @@ const auto& mask = canvas.getMask();
   length and multiplies the two, divided by 255.
 - Clips multiply in order, `(a * b + 127) / 255`, and the fill is multiplied
   by the result; each fill lands source-over, `src + dst * (255 - src) / 255`.
+
+## Glyphs
+
+A glyph is drawn from its outline (taken at `GlyphStyle::outlineEm`, 2048 by
+default) scaled to `size` pixels per em. These rules hold for unhinted sizes:
+fractional sizes, 6 and below, and 19 and above. CoreText grid-fits integer
+sizes from 7 to 18 vertically, which this does not do.
+
+- The pen's x moves down onto one of `clamp(ceil((100 / 3) / size), 1, 5)`
+  phases per pixel, `floor((x + 0.001) * phases) / phases`; its y moves down
+  to a whole pixel, `floor(y + 0.001)`. Nothing else shifts or scales.
+- Quads are halved at t = 1/2 until the larger of `|P0 - 2 P1 + P2|` per
+  axis is at most 0.8 pixel, 16 halvings at most; cubics until both of their
+  second differences are.
+- The contours fill by the general route with the non-zero rule, never the
+  box route.
+- Font smoothing has a level from the ink's luminance, Rec. 709 weights on
+  the sRGB-decoded channels: the number of 1/8, 3/8, 5/8 and 7/8 it reaches.
+- Smoothing moves each flattened edge outwards by `a` along each axis its
+  outward normal points into, `a * (sign(nx), sign(ny))`, and joins two
+  edges whose moves differ with a straight line between the two moved
+  copies of their shared point. Everything then moves up by `a`. `a` is
+  `min(size * (0.0058083 + 0.0025 * level), 0.3002)` pixel.

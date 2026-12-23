@@ -126,14 +126,73 @@ inline Vector<Scene> readScenes(const FilePath& path)
     return scenes;
 }
 
+// A path's elements as the oracle writes them: one "m", "l", "q", "c" or "z"
+// a line.
+inline Path parsePath(const std::string& text)
+{
+    auto path = Path {};
+    auto stream = std::istringstream {text};
+
+    for (auto line = std::string {}; std::getline(stream, line);)
+    {
+        auto words = wordsOf(line);
+
+        if (words.empty())
+            continue;
+
+        auto point = [&](int i)
+        {
+            return Point {std::strtod(words[i].c_str(), nullptr),
+                          std::strtod(words[i + 1].c_str(), nullptr)};
+        };
+
+        if (words[0] == "m")
+            path.moveTo(point(1));
+        else if (words[0] == "l")
+            path.lineTo(point(1));
+        else if (words[0] == "q")
+            path.quadTo(point(1), point(3));
+        else if (words[0] == "c")
+            path.cubicTo(point(1), point(3), point(5));
+        else if (words[0] == "z")
+            path.close();
+    }
+
+    return path;
+}
+
+// The outline the oracle recorded for a glyph at a size of 2048:
+// "outline/<font file>/<glyph>", else "outline/<glyph>".
+inline std::optional<Path> recordedOutline(const Records& records,
+                                           const std::string& fontFile,
+                                           const std::string& glyph)
+{
+    for (const auto& name: {"outline/" + fontFile + "/" + glyph, "outline/" + glyph})
+        if (auto found = records.find(name);
+            found != records.end() && found->second.width == 0)
+            return parsePath(found->second.bytes);
+
+    return std::nullopt;
+}
+
+struct TextState
+{
+    std::string fontFile;
+    GlyphStyle style;
+    bool subpixel = false;
+    bool opaqueInk = true;
+};
+
 // The bitmap a scene draws, or nullopt when it uses what AlphaCanvas lacks.
-inline std::optional<Mask> replay(const Scene& scene)
+// Glyphs take their outlines from `records`.
+inline std::optional<Mask> replay(const Scene& scene, const Records& records = {})
 {
     if (scene.format != "alpha")
         return std::nullopt;
 
     auto canvas = AlphaCanvas {scene.width, scene.height};
     auto path = Path {};
+    auto text = TextState {};
 
     for (const auto& words: scene.commands)
     {
@@ -178,6 +237,32 @@ inline std::optional<Mask> replay(const Scene& scene)
             canvas.save();
         else if (command == "restore")
             canvas.restore();
+        else if (command == "font")
+        {
+            text.fontFile = words[1];
+            text.style.size = number(2);
+        }
+        else if (command == "smooth")
+            text.style.smoothing = number(1) != 0.0;
+        else if (command == "subpixel")
+            text.subpixel = number(1) != 0.0;
+        else if (command == "fillcolor")
+        {
+            text.style.smoothingLevel =
+                smoothingLevelOf(number(1), number(2), number(3));
+            text.opaqueInk = number(4) == 1.0;
+        }
+        else if (command == "glyph")
+        {
+            auto outline = recordedOutline(records, text.fontFile, words[1]);
+
+            if (!outline || !text.subpixel || !text.opaqueInk)
+                return std::nullopt;
+
+            canvas.fillGlyph(*outline, text.style, point(2));
+        }
+        else if (command.ends_with("info"))
+            continue;
         else
             return std::nullopt;
     }
@@ -220,7 +305,7 @@ inline GroupResult compareGroup(const Vector<Scene>& scenes,
             continue;
         }
 
-        auto mask = replay(scene);
+        auto mask = replay(scene, records);
 
         if (!mask)
         {
@@ -290,6 +375,7 @@ struct Expectation
     bool exact = true;
     std::int64_t maxDifferingPixels = 0;
     int maxDifference = 0;
+    std::string why = {};
 };
 
 inline void checkExpectation(const Vector<Scene>& scenes,
@@ -297,7 +383,11 @@ inline void checkExpectation(const Vector<Scene>& scenes,
                              const Expectation& expectation)
 {
     auto result = compareGroup(scenes, records, expectation.group);
-    auto label = expectation.exact ? "exact" : "approximate";
+    auto label = std::string {expectation.exact ? "exact" : "approximate"};
+
+    if (!expectation.why.empty())
+        label += ", " + expectation.why;
+
     Console::print(
         Strings::format("[{}] {}", label, describe(expectation.group, result)));
 

@@ -5,6 +5,7 @@ target_sources(eacp-canvas PRIVATE
         Coverage.cpp
         Edges.cpp
         Flatten.cpp
+        Glyph.cpp
         Mask.cpp
         Path.cpp
         Rasterizer.cpp

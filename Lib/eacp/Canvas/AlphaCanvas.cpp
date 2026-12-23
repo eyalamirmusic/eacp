@@ -17,6 +17,11 @@ void AlphaCanvas::fillRect(const Rect& rect)
     paint(rasterizeFillRect(rect, target.width, target.height));
 }
 
+void AlphaCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point pen)
+{
+    paint(rasterizeGlyph(outline, style, pen, target.width, target.height));
+}
+
 void AlphaCanvas::clip(const Path& path, FillRule rule)
 {
     auto coverage = rasterize(path, rule, target.width, target.height);
