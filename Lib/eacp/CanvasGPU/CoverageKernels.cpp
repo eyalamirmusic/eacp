@@ -431,9 +431,10 @@ void CoverageKernel::define()
             [&](const UInt& i)
             {
                 auto y = var(scratch[ysBase.get() + i]);
+                auto last = select(
+                    distinct.get() == 0u, distinct.get(), distinct.get() - 1u);
                 auto isNew =
-                    distinct.get() == 0u
-                    || scratch[ysBase.get() + distinct.get() - 1u] != y.get();
+                    distinct.get() == 0u || scratch[ysBase.get() + last] != y.get();
 
                 ifThen(isNew,
                        [&]

@@ -41,6 +41,14 @@ the reference glyphs and `gheldout2`), `h-box1.txt`/`.bin` (boxes of a
 synthesized font at every fitted size) and `h-heldout2.txt`/`.bin` (fonts not
 used to work out the fit). Their fonts are symlinks in `hfonts/` beside them.
 
+`CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
+the replayed pixels and how many differ from the recording (`--diff` lists
+them), so two machines or builds compare by their output alone.
+`CanvasComputeTests` and `CanvasComputeReplay executor|device ...`, built with
+`EACP_HAS_GPU`, do the same for `eacp-canvas-gpu`'s kernels against
+`eacp-canvas`, byte for byte (`Lib/eacp/CanvasGPU/README.md`); the device cases
+print `[SKIPPED]` with no adapter.
+
 ## Scene file
 
 One command a line. `scene name width height format` starts a new bitmap, its
