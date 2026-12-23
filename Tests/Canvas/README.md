@@ -30,7 +30,16 @@ and says why it differs.
 
 Glyphs replay from the `outline/<glyph>` records of the same recording (or
 `outline/<font file>/<glyph>`), when subpixel positioning is on and the ink
-is opaque.
+is opaque. A `zones/<font>` record (`zoneinfo zones/<font>` after the font
+command) gives the font's zones, so glyphs of that font are grid-fitted at
+fitted sizes; without one they are not. `fontnamed <PostScript name> <size>`
+selects an installed font by name.
+
+The fitted cases (`Canvas/Fitted/...`) read these from
+`EACP_CANVAS_HELDOUT_DIR`: `h-zones-dejavu.bin` (DejaVu Sans's zones, added to
+the reference glyphs and `gheldout2`), `h-box1.txt`/`.bin` (boxes of a
+synthesized font at every fitted size) and `h-heldout2.txt`/`.bin` (fonts not
+used to work out the fit). Their fonts are symlinks in `hfonts/` beside them.
 
 ## Scene file
 

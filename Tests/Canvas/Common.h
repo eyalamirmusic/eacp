@@ -175,6 +175,43 @@ inline std::optional<Path> recordedOutline(const Records& records,
     return std::nullopt;
 }
 
+// The heights the oracle recorded for a font at a size of 2048, as
+// "zones/<font file>".
+inline std::optional<GlyphZones> recordedZones(const Records& records,
+                                               const std::string& fontFile)
+{
+    auto found = records.find("zones/" + fontFile);
+
+    if (found == records.end() || found->second.width != 0)
+        return std::nullopt;
+
+    auto zones = GlyphZones {};
+    auto text = std::string {found->second.bytes.begin(), found->second.bytes.end()};
+    auto stream = std::istringstream {text};
+
+    for (auto line = std::string {}; std::getline(stream, line);)
+    {
+        auto words = wordsOf(line);
+
+        if (words.size() != 2)
+            continue;
+
+        auto value = std::strtod(words[1].c_str(), nullptr);
+
+        if (words[0] == "xHeightTop")
+            zones.xHeightTop = value;
+        else if (words[0] == "capTop")
+            zones.capTop = value;
+        else if (words[0] == "fontTop")
+            zones.fontTop = value;
+    }
+
+    if (zones.xHeightTop <= 0.0 || zones.capTop <= 0.0)
+        return std::nullopt;
+
+    return zones;
+}
+
 struct TextState
 {
     std::string fontFile;
@@ -237,10 +274,11 @@ inline std::optional<Mask> replay(const Scene& scene, const Records& records = {
             canvas.save();
         else if (command == "restore")
             canvas.restore();
-        else if (command == "font")
+        else if (command == "font" || command == "fontnamed")
         {
             text.fontFile = words[1];
             text.style.size = number(2);
+            text.style.zones = recordedZones(records, text.fontFile);
         }
         else if (command == "smooth")
             text.style.smoothing = number(1) != 0.0;

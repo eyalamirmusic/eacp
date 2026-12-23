@@ -235,8 +235,8 @@ private:
         auto format = std::string {};
         words >> scene.name >> scene.width >> scene.height >> format;
         scene.channels = format == "alpha" ? 1 : 4;
-        scene.bytes.assign(
-            (std::size_t) scene.width * scene.height * scene.channels, 0);
+        scene.bytes.assign((std::size_t) scene.width * scene.height * scene.channels,
+                           0);
 
         auto alphaOnly = scene.channels == 1;
         auto info = alphaOnly ? (CGBitmapInfo) kCGImageAlphaOnly
@@ -281,11 +281,8 @@ private:
         auto size = next(words);
 
         auto full = fontDirectory + "/" + file;
-        Ref<CFURLRef> url(
-            CFURLCreateFromFileSystemRepresentation(nullptr,
-                                                    (const UInt8*) full.data(),
-                                                    (CFIndex) full.size(),
-                                                    false));
+        Ref<CFURLRef> url(CFURLCreateFromFileSystemRepresentation(
+            nullptr, (const UInt8*) full.data(), (CFIndex) full.size(), false));
         Ref<CGDataProviderRef> provider(CGDataProviderCreateWithURL(url));
         Ref<CGFontRef> graphicsFont(CGFontCreateWithDataProvider(provider));
 
@@ -296,6 +293,42 @@ private:
         }
 
         font = CTFontCreateWithGraphicsFont(graphicsFont, size, nullptr, nullptr);
+    }
+
+    void setNamedFont(std::istream& words)
+    {
+        auto name = std::string {};
+        words >> name;
+        auto size = next(words);
+        font = CTFontCreateWithName(toCFString(name), size, nullptr);
+    }
+
+    double glyphTop(const char* glyphName) const
+    {
+        Ref<CGFontRef> graphicsFont(CTFontCopyGraphicsFont(font, nullptr));
+        Ref<CFStringRef> name(
+            CFStringCreateWithCString(nullptr, glyphName, kCFStringEncodingUTF8));
+        auto glyph = CGFontGetGlyphWithGlyphName(graphicsFont, name);
+
+        if (glyph == 0)
+            return 0.0;
+
+        auto bounds = CGRect {};
+        CTFontGetBoundingRectsForGlyphs(
+            font, kCTFontOrientationHorizontal, &glyph, &bounds, 1);
+        return CGRectGetMaxY(bounds);
+    }
+
+    void describeZones(std::istream& words)
+    {
+        auto name = std::string {};
+        words >> name;
+
+        auto out = std::ostringstream {};
+        out << "xHeightTop " << number(glyphTop("o")) << "\ncapTop "
+            << number(glyphTop("X")) << "\nfontTop "
+            << number(CGRectGetMaxY(CTFontGetBoundingBox(font))) << "\n";
+        output.text(name, out.str());
     }
 
     static std::string restOf(std::istream& words)
@@ -377,8 +410,8 @@ private:
             CTRunGetAdvances(run, all, advances.data());
             CTRunGetStringIndices(run, all, indices.data());
 
-            auto runFont = (CTFontRef) CFDictionaryGetValue(
-                CTRunGetAttributes(run), kCTFontAttributeName);
+            auto runFont = (CTFontRef) CFDictionaryGetValue(CTRunGetAttributes(run),
+                                                            kCTFontAttributeName);
             Ref<CFStringRef> runFontName(CTFontCopyPostScriptName(runFont));
             out << "run " << toString(runFontName) << " " << CTRunGetStatus(run)
                 << "\n";
@@ -621,8 +654,7 @@ private:
             auto from = point(words);
             auto to = point(words);
             auto options = (CGGradientDrawingOptions) next(words);
-            CGContextDrawLinearGradient(
-                context, gradient(words), from, to, options);
+            CGContextDrawLinearGradient(context, gradient(words), from, to, options);
         }
         else if (command == "radial")
         {
@@ -631,18 +663,17 @@ private:
             auto to = point(words);
             auto toRadius = next(words);
             auto options = (CGGradientDrawingOptions) next(words);
-            CGContextDrawRadialGradient(context,
-                                        gradient(words),
-                                        from,
-                                        fromRadius,
-                                        to,
-                                        toRadius,
-                                        options);
+            CGContextDrawRadialGradient(
+                context, gradient(words), from, fromRadius, to, toRadius, options);
         }
         else if (command == "font")
             setFont(words);
+        else if (command == "fontnamed")
+            setNamedFont(words);
         else if (command == "fontinfo")
             describeFont(words);
+        else if (command == "zoneinfo")
+            describeZones(words);
         else if (command == "glyph")
             drawGlyph(words);
         else if (command == "glyphinfo")
