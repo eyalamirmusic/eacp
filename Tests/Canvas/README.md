@@ -41,6 +41,14 @@ the reference glyphs and `gheldout2`), `h-box1.txt`/`.bin` (boxes of a
 synthesized font at every fitted size) and `h-heldout2.txt`/`.bin` (fonts not
 used to work out the fit). Their fonts are symlinks in `hfonts/` beside them.
 
+The cubic cases (`Canvas/Cubic/...`) read, from the same directory,
+`h-cubicfit.txt`/`.bin` (synthesized CFF fonts, each glyph a few cubics, in
+`hfonts/`), LibreBodoni's scenes of `h-unfit2` and `h-cubic1-bylevel.bin`
+(CFF fonts not used to work out the flattening, at 19 pixels and up and at
+10 to 18 points under a 2x CTM). Its scenes replay from
+`h-cubic1-bylevel-replay.txt`, which draws the 2x scenes at twice the size
+without the CTM, as CoreText draws them identically.
+
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists
 them), so two machines or builds compare by their output alone.
