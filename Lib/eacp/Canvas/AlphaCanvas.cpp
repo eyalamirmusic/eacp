@@ -17,6 +17,18 @@ void AlphaCanvas::fillRect(const Rect& rect)
     paint(rasterizeFillRect(rect, target.width, target.height));
 }
 
+void AlphaCanvas::stroke(const Path& path,
+                         const StrokeStyle& style,
+                         const Transform& transform)
+{
+    auto device = deviceStroke(path, style, transform);
+
+    if (!device)
+        return;
+
+    paint(strokeCoverage(*device, target.width, target.height));
+}
+
 void AlphaCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point pen)
 {
     paint(rasterizeGlyph(outline, style, pen, target.width, target.height));

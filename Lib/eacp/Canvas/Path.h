@@ -68,4 +68,28 @@ private:
     Point current;
     bool open = false;
 };
+
+// An affine map as CGAffineTransform: x' = a x + c y + tx, y' = b x + d y + ty.
+struct Transform
+{
+    double a = 1.0;
+    double b = 0.0;
+    double c = 0.0;
+    double d = 1.0;
+    double tx = 0.0;
+    double ty = 0.0;
+
+    Point apply(Point point) const;
+
+    // This transform applied after `first`.
+    Transform after(const Transform& first) const;
+
+    bool isIdentity() const;
+
+    // The scale of a rotation, reflection and uniform scale, or 0 for any
+    // other map.
+    double similarityScale() const;
+};
+
+Path transformed(const Path& path, const Transform& transform);
 } // namespace eacp::Canvas

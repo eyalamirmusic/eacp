@@ -12,7 +12,8 @@ target_sources(eacp-canvas PRIVATE
         Mask.cpp
         Path.cpp
         Rasterizer.cpp
-        RectRaster.cpp)
+        RectRaster.cpp
+        Stroke.cpp)
 
 target_link_libraries(eacp-canvas PUBLIC eacp-core)
 

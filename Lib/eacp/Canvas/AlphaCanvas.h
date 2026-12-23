@@ -2,6 +2,7 @@
 
 #include "Glyph.h"
 #include "Rasterizer.h"
+#include "Stroke.h"
 
 #include <optional>
 
@@ -17,6 +18,12 @@ public:
 
     void fill(const Path& path, FillRule rule = FillRule::nonZero);
     void fillRect(const Rect& rect);
+
+    // CGContextStrokePath with the path and style in user space, mapped to the
+    // bitmap by `transform`.
+    void stroke(const Path& path,
+                const StrokeStyle& style,
+                const Transform& transform = {});
 
     // CTFontDrawGlyphs of one glyph whose outline is `outline`, its pen at `pen`.
     void fillGlyph(const Path& outline, const GlyphStyle& style, Point pen);

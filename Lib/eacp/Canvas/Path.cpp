@@ -112,4 +112,70 @@ void Path::clear()
     current = {};
     open = false;
 }
+
+Point Transform::apply(Point point) const
+{
+    return {a * point.x + c * point.y + tx, b * point.x + d * point.y + ty};
+}
+
+Transform Transform::after(const Transform& first) const
+{
+    return {a * first.a + c * first.b,
+            b * first.a + d * first.b,
+            a * first.c + c * first.d,
+            b * first.c + d * first.d,
+            a * first.tx + c * first.ty + tx,
+            b * first.tx + d * first.ty + ty};
+}
+
+bool Transform::isIdentity() const
+{
+    return a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && tx == 0.0 && ty == 0.0;
+}
+
+double Transform::similarityScale() const
+{
+    auto rotates = a == d && b == -c;
+    auto reflects = a == -d && b == c;
+
+    if (!rotates && !reflects)
+        return 0.0;
+
+    return std::sqrt(a * a + b * b);
+}
+
+Path transformed(const Path& path, const Transform& transform)
+{
+    if (transform.isIdentity())
+        return path;
+
+    auto result = Path {};
+
+    for (const auto& element: path.getElements())
+    {
+        const auto& p = element.points;
+        auto map = [&](int i) { return transform.apply(p[i]); };
+
+        switch (element.verb)
+        {
+            case Verb::move:
+                result.moveTo(map(0));
+                break;
+            case Verb::line:
+                result.lineTo(map(0));
+                break;
+            case Verb::quad:
+                result.quadTo(map(0), map(1));
+                break;
+            case Verb::cubic:
+                result.cubicTo(map(0), map(1), map(2));
+                break;
+            case Verb::close:
+                result.close();
+                break;
+        }
+    }
+
+    return result;
+}
 } // namespace eacp::Canvas
