@@ -81,7 +81,7 @@ EACP_CANVAS_HELDOUT_TEST(
 EACP_CANVAS_HELDOUT_TEST(
     tHeldOutside, "Canvas/HeldOut/outside", "held/outside", false, 60, 2);
 EACP_CANVAS_HELDOUT_TEST(
-    tHeldClip, "Canvas/HeldOut/clip", "held/clip", false, 47, 2);
+    tHeldClip, "Canvas/HeldOut/clip", "held/clip", false, 24, 1);
 
 const std::optional<HeldOutData>& glyphHeldOutData()
 {

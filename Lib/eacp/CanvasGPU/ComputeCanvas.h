@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Canvas/AlphaCanvas.h>
+#include <eacp/Canvas/ColorCanvas.h>
 
 #include <memory>
 #include <optional>
@@ -113,23 +114,107 @@ public:
     struct Batch;
     struct Fill;
 
+    // How a fill's coverage lands: PaintKernel's mode, clip rule, colour and
+    // blend.
+    struct Paint
+    {
+        unsigned mode = 0;
+        unsigned clipRule = 0;
+        std::uint32_t color = 0;
+        unsigned blend = 0;
+
+        // Whether it paints the target, rather than the clip.
+        bool paints() const;
+    };
+
 private:
-    void coverPath(const Canvas::Path& path, Canvas::FillRule rule, unsigned mode);
+    friend class ComputeColorCanvas;
+
+    struct SavedClip
+    {
+        std::optional<Vector<std::uint32_t>> words;
+        std::optional<Canvas::Rect> rect;
+    };
+
+    void drawPath(const Canvas::Path& path, Canvas::FillRule rule, Paint how);
+    void drawRect(const Canvas::Rect& rect, Paint how);
+    void drawGlyph(const Canvas::Path& outline,
+                   const Canvas::GlyphStyle& style,
+                   Canvas::Point pen,
+                   Paint how);
+    unsigned clipRuleFor(bool coverageIsBox) const;
     void coverEdges(const Canvas::EdgePieces& edges,
                     Canvas::FillRule rule,
-                    unsigned mode);
-    void coverMask(const Canvas::Mask& coverage, unsigned mode);
+                    const Paint& how);
+    void coverMask(const Canvas::Mask& coverage, const Paint& how);
     void enqueue(Fill& fill);
     void runAlone(Fill& fill);
     void flush() const;
+    Vector<std::uint32_t> readPixels() const;
 
     int width;
     int height;
     CoverageLimits limits;
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Batch> batch;
+
+    // The clip as Canvas::ClipRegion keeps it: its mask in the clip buffer, and
+    // while every clip has been an axis-aligned box, their intersection.
     bool hasClip = false;
-    Vector<std::optional<Vector<std::uint32_t>>> savedClips;
+    std::optional<Canvas::Rect> clipRect;
+    Vector<SavedClip> savedClips;
     mutable CoverageStatistics stats;
+};
+
+// Draws what Canvas::ColorCanvas draws, byte for byte, on the same coverage,
+// windows and batches as ComputeCanvas: one premultiplied RGBA pixel per
+// uint, red in the low byte. The fill colour converts once per fill on the
+// CPU (Canvas::premultiply); the blends are integer kernels.
+class ComputeColorCanvas
+{
+public:
+    ComputeColorCanvas(int width,
+                       int height,
+                       Backend backend,
+                       CoverageLimits limits = CoverageLimits {});
+
+    void setFillColor(double red, double green, double blue, double alpha = 1.0);
+    void setAlpha(double alpha);
+    void setBlendMode(Canvas::BlendMode mode);
+
+    void fill(const Canvas::Path& path,
+              Canvas::FillRule rule = Canvas::FillRule::nonZero);
+    void fillRect(const Canvas::Rect& rect);
+    void fillGlyph(const Canvas::Path& outline,
+                   const Canvas::GlyphStyle& style,
+                   Canvas::Point pen);
+    void clip(const Canvas::Path& path,
+              Canvas::FillRule rule = Canvas::FillRule::nonZero);
+
+    // Saves and restores the clip, fill colour, alpha and blend mode.
+    void save();
+    void restore();
+
+    // Reads the canvas back.
+    Canvas::ColorBitmap getBitmap() const;
+
+    const CoverageStatistics& statistics() const;
+
+private:
+    struct State
+    {
+        double red = 0.0;
+        double green = 0.0;
+        double blue = 0.0;
+        double alpha = 1.0;
+        double globalAlpha = 1.0;
+        Canvas::BlendMode mode = Canvas::BlendMode::normal;
+    };
+
+    ComputeCanvas::Paint paint() const;
+
+    ComputeCanvas canvas;
+    State state;
+    Vector<State> savedStates;
 };
 } // namespace eacp::CanvasGPU

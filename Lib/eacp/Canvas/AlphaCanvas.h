@@ -1,10 +1,9 @@
 #pragma once
 
+#include "Clip.h"
 #include "Glyph.h"
 #include "Rasterizer.h"
 #include "Stroke.h"
-
-#include <optional>
 
 namespace eacp::Canvas
 {
@@ -37,10 +36,10 @@ public:
     const Mask& getMask() const { return target; }
 
 private:
-    void paint(Mask coverage);
+    void paint(const Mask& coverage);
 
     Mask target;
-    std::optional<Mask> clipMask;
-    Vector<std::optional<Mask>> savedClips;
+    ClipRegion clipRegion;
+    Vector<ClipRegion> savedClips;
 };
 } // namespace eacp::Canvas

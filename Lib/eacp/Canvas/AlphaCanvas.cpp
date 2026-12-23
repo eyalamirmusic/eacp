@@ -9,12 +9,12 @@ AlphaCanvas::AlphaCanvas(int width, int height)
 
 void AlphaCanvas::fill(const Path& path, FillRule rule)
 {
-    paint(rasterize(path, rule, target.width, target.height));
+    paint(clipRegion.fill(path, rule, target.width, target.height));
 }
 
 void AlphaCanvas::fillRect(const Rect& rect)
 {
-    paint(rasterizeFillRect(rect, target.width, target.height));
+    paint(clipRegion.fillRect(rect, target.width, target.height));
 }
 
 void AlphaCanvas::stroke(const Path& path,
@@ -26,27 +26,30 @@ void AlphaCanvas::stroke(const Path& path,
     if (!device)
         return;
 
-    paint(strokeCoverage(*device, target.width, target.height));
+    if (!device->contoursApart)
+    {
+        paint(clipRegion.fill(
+            device->outline, FillRule::nonZero, target.width, target.height));
+        return;
+    }
+
+    paint(clipRegion.apply(strokeCoverage(*device, target.width, target.height)));
 }
 
 void AlphaCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point pen)
 {
-    paint(rasterizeGlyph(outline, style, pen, target.width, target.height));
+    paint(clipRegion.apply(
+        rasterizeGlyph(outline, style, pen, target.width, target.height)));
 }
 
 void AlphaCanvas::clip(const Path& path, FillRule rule)
 {
-    auto coverage = rasterize(path, rule, target.width, target.height);
-
-    if (clipMask)
-        multiply(*clipMask, coverage);
-    else
-        clipMask = std::move(coverage);
+    clipRegion.intersect(path, rule, target.width, target.height);
 }
 
 void AlphaCanvas::save()
 {
-    savedClips.add(clipMask);
+    savedClips.add(clipRegion);
 }
 
 void AlphaCanvas::restore()
@@ -54,15 +57,12 @@ void AlphaCanvas::restore()
     if (savedClips.empty())
         return;
 
-    clipMask = std::move(savedClips.back());
+    clipRegion = std::move(savedClips.back());
     savedClips.erase(savedClips.end() - 1, savedClips.end());
 }
 
-void AlphaCanvas::paint(Mask coverage)
+void AlphaCanvas::paint(const Mask& coverage)
 {
-    if (clipMask)
-        multiply(coverage, *clipMask);
-
     compositeOver(target, coverage);
 }
 } // namespace eacp::Canvas

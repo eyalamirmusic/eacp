@@ -24,7 +24,14 @@ std::optional<SubpixelBox> boxRouteOf(const Path& path,
     return findAxisAlignedBox(polygons);
 }
 
-Rect boundsOf(const Polygon& polygon)
+void multiplyRoundingDown(Mask& target, const Mask& other)
+{
+    for (auto i = 0; i < target.pixels.size(); ++i)
+        target.pixels[i] = (std::uint8_t) (target.pixels[i] * other.pixels[i] / 255);
+}
+} // namespace
+
+Rect clipBoundsOf(const Polygon& polygon)
 {
     auto left = polygon[0].x;
     auto right = left;
@@ -42,7 +49,7 @@ Rect boundsOf(const Polygon& polygon)
     return {left, bottom, right - left, top - bottom};
 }
 
-Rect intersection(const Rect& a, const Rect& b)
+Rect intersectClipRects(const Rect& a, const Rect& b)
 {
     auto left = std::max(a.x, b.x);
     auto bottom = std::max(a.y, b.y);
@@ -50,13 +57,6 @@ Rect intersection(const Rect& a, const Rect& b)
     auto top = std::min(a.y + a.height, b.y + b.height);
     return {left, bottom, std::max(right - left, 0.0), std::max(top - bottom, 0.0)};
 }
-
-void multiplyRoundingDown(Mask& target, const Mask& other)
-{
-    for (auto i = 0; i < target.pixels.size(); ++i)
-        target.pixels[i] = (std::uint8_t) (target.pixels[i] * other.pixels[i] / 255);
-}
-} // namespace
 
 void ClipRegion::intersect(const Path& path, FillRule rule, int width, int height)
 {
@@ -66,8 +66,8 @@ void ClipRegion::intersect(const Path& path, FillRule rule, int width, int heigh
 
     if (box && (isFirst || rect))
     {
-        auto bounds = boundsOf(polygons[0]);
-        rect = isFirst ? bounds : intersection(*rect, bounds);
+        auto bounds = clipBoundsOf(polygons[0]);
+        rect = isFirst ? bounds : intersectClipRects(*rect, bounds);
         mask = rasterizeFillRect(*rect, width, height);
         return;
     }

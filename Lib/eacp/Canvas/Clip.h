@@ -6,6 +6,11 @@
 
 namespace eacp::Canvas
 {
+// The rect a box clip becomes: its polygon's bounds, and two such rects'
+// intersection, empty when they miss.
+Rect clipBoundsOf(const Polygon& polygon);
+Rect intersectClipRects(const Rect& a, const Rect& b);
+
 // The intersection of the clips set so far, and fills' coverage through it. While
 // every clip is an axis-aligned box it stays a rect, which box and fillRect fills
 // meet side by side; otherwise it is a mask.

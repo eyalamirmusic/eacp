@@ -75,9 +75,9 @@ const auto& mask = canvas.getMask();
 - `fillRect` snaps to 1/256 pixel, takes one unit off each axis's covered
   length and multiplies the two, divided by 255.
 - Clips multiply in order, `(a * b + 127) / 255`; each fill lands
-  source-over, `src + dst * (255 - src) / 255`. `AlphaCanvas` multiplies
-  every fill by the clip that way; `ClipRegion`, which `ColorCanvas` uses,
-  follows the next two rules, which match CoreGraphics more closely.
+  source-over, `src + dst * (255 - src) / 255`. Fills meet the clip through
+  `ClipRegion`, which `AlphaCanvas` and `ColorCanvas` both use, by the next
+  two rules.
 - While every clip is an axis-aligned box, the clip is a rect: the boxes'
   intersection in doubles, snapped to 1/256 pixel as `fillRect` snaps. A box
   or `fillRect` fill inside it takes, per axis and pixel, the 8-bit coverage

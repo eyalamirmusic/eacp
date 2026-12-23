@@ -86,15 +86,27 @@ struct CoverageKernel final : GPU::ComputeProgram
 
 // One thread per pixel of a rectangle of the canvas (rows from the top).
 // Within the window, the coverage is `coverage` from `coverageBase` on, a row of
-// windowWidth words after another; outside it the coverage is zero. paintMode:
-// the coverage, multiplied by the clip when hasClip, lands source-over on the
-// target. clipMode: the clip is multiplied by the coverage. setClipMode: the
-// clip becomes the coverage.
+// windowWidth words after another; outside it the coverage is zero.
+// clipMode: the clip is multiplied by the coverage, to nearest. setClipMode:
+// the clip becomes the coverage. paintMode and colorMode first multiply the
+// coverage by the clip by `clipRule`; then paintMode lands it source-over on
+// an alpha target, and colorMode blends `color` (premultiplied RGBA, red in
+// the low byte) by `blend` into an RGBA target where the coverage is not zero.
 struct PaintKernel final : GPU::ComputeProgram
 {
     static constexpr unsigned paintMode = 0;
     static constexpr unsigned clipMode = 1;
     static constexpr unsigned setClipMode = 2;
+    static constexpr unsigned colorMode = 3;
+
+    static constexpr unsigned noClip = 0;
+    static constexpr unsigned clipToNearest = 1;
+    static constexpr unsigned clipRoundingDown = 2;
+
+    // Canvas::BlendMode's normal, copy and clear.
+    static constexpr unsigned normalBlend = 0;
+    static constexpr unsigned copyBlend = 1;
+    static constexpr unsigned clearBlend = 2;
 
     PaintKernel();
 
@@ -120,7 +132,9 @@ struct PaintKernel final : GPU::ComputeProgram
     GPU::Uniform<GPU::UInt> windowRows;
     GPU::Uniform<GPU::UInt> coverageBase;
     GPU::Uniform<GPU::UInt> mode;
-    GPU::Uniform<GPU::UInt> hasClip;
+    GPU::Uniform<GPU::UInt> clipRule;
+    GPU::Uniform<GPU::UInt> color;
+    GPU::Uniform<GPU::UInt> blend;
 
     EACP_SHADER(coverage,
                 clip,
@@ -137,6 +151,8 @@ struct PaintKernel final : GPU::ComputeProgram
                 windowRows,
                 coverageBase,
                 mode,
-                hasClip)
+                clipRule,
+                color,
+                blend)
 };
 } // namespace eacp::CanvasGPU

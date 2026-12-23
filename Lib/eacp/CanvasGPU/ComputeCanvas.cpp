@@ -25,8 +25,7 @@ constexpr int batchPaints = 1024;
 struct PaintCall
 {
     bool uploaded = false;
-    unsigned mode = PaintKernel::paintMode;
-    bool hasClip = false;
+    ComputeCanvas::Paint how;
     std::uint32_t base = 0;
     int rectLeft = 0;
     int rectTop = 0;
@@ -77,8 +76,10 @@ void setPaint(Kernel& kernel, const PaintCall& paint, int width, std::int64_t fi
     kernel.windowWidth = (unsigned) paint.windowWidth;
     kernel.windowRows = (unsigned) paint.windowRows;
     kernel.coverageBase = paint.base;
-    kernel.mode = paint.mode;
-    kernel.hasClip = paint.hasClip ? 1u : 0u;
+    kernel.mode = paint.how.mode;
+    kernel.clipRule = paint.how.clipRule;
+    kernel.color = paint.how.color;
+    kernel.blend = paint.how.blend;
 }
 } // namespace
 
@@ -439,6 +440,15 @@ bool hasCurves(const Path& path)
 
     return false;
 }
+
+std::optional<SubpixelBox> boxRouteOf(const Path& path,
+                                      const Vector<Polygon>& polygons)
+{
+    if (hasCurves(path))
+        return std::nullopt;
+
+    return findAxisAlignedBox(polygons);
+}
 } // namespace
 
 // One fill or clip as it waits: the band of rows (from the bottom) and the
@@ -446,8 +456,7 @@ bool hasCurves(const Path& path)
 // edge pieces for the kernel or coverage the CPU worked out.
 struct ComputeCanvas::Fill
 {
-    unsigned mode = PaintKernel::paintMode;
-    bool hasClip = false;
+    Paint how;
     bool evenOdd = false;
     int firstRow = 0;
     int lastRow = -1;
@@ -578,6 +587,11 @@ std::string ComputeCanvas::deviceName()
     return hasDevice() ? GPU::Device::shared().name() : std::string {};
 }
 
+bool ComputeCanvas::Paint::paints() const
+{
+    return mode == PaintKernel::paintMode || mode == PaintKernel::colorMode;
+}
+
 const CoverageStatistics& ComputeCanvas::statistics() const
 {
     flush();
@@ -595,8 +609,7 @@ PaintCall paintOf(const ComputeCanvas::Fill& fill,
 {
     auto paint = PaintCall {};
     paint.uploaded = !fill.uploaded.empty();
-    paint.mode = fill.mode;
-    paint.hasClip = fill.hasClip;
+    paint.how = fill.how;
     paint.base = base;
 
     if (!fill.isEmpty())
@@ -607,7 +620,7 @@ PaintCall paintOf(const ComputeCanvas::Fill& fill,
         paint.windowRows = fill.rows();
     }
 
-    if (fill.mode == PaintKernel::paintMode)
+    if (fill.how.paints())
     {
         paint.rectLeft = paint.windowLeft;
         paint.rectTop = paint.windowTop;
@@ -770,12 +783,13 @@ bool coverRows(ComputeCanvas::Engine& engine,
 }
 } // namespace
 
-void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule, unsigned mode)
+void ComputeCanvas::coverEdges(const EdgePieces& edges,
+                               FillRule rule,
+                               const Paint& how)
 {
     auto planned = std::chrono::steady_clock::now();
     auto fill = Fill {};
-    fill.mode = mode;
-    fill.hasClip = hasClip;
+    fill.how = how;
     fill.evenOdd = rule == FillRule::evenOdd;
     fill.edges = &edges;
 
@@ -832,11 +846,10 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule, unsigned 
     enqueue(fill);
 }
 
-void ComputeCanvas::coverMask(const Mask& coverage, unsigned mode)
+void ComputeCanvas::coverMask(const Mask& coverage, const Paint& how)
 {
     auto fill = Fill {};
-    fill.mode = mode;
-    fill.hasClip = hasClip;
+    fill.how = how;
 
     auto top = height;
     auto bottom = -1;
@@ -887,7 +900,7 @@ void ComputeCanvas::enqueue(Fill& fill)
 
     ++stats.fills;
 
-    if (fill.isEmpty() && fill.mode == PaintKernel::paintMode)
+    if (fill.isEmpty() && fill.how.paints())
         return;
 
     auto paint = paintOf(fill, 0, width, height);
@@ -1027,64 +1040,128 @@ void ComputeCanvas::runAlone(Fill& fill)
     ++stats.paints;
 }
 
-void ComputeCanvas::coverPath(const Path& path, FillRule rule, unsigned mode)
+// The clip rule of a fill through the clip so far, as ClipRegion applies it: a
+// box or fillRect fill rounds down, any other fill too while the clip is a
+// rect, and to nearest otherwise.
+unsigned ComputeCanvas::clipRuleFor(bool coverageIsBox) const
+{
+    if (!hasClip)
+        return PaintKernel::noClip;
+
+    return coverageIsBox || clipRect ? PaintKernel::clipRoundingDown
+                                     : PaintKernel::clipToNearest;
+}
+
+void ComputeCanvas::drawPath(const Path& path, FillRule rule, Paint how)
 {
     auto started = std::chrono::steady_clock::now();
     auto polygons = flatten(path);
+    auto box = boxRouteOf(path, polygons);
 
-    if (!hasCurves(path))
-        if (auto box = findAxisAlignedBox(polygons))
-        {
-            auto coverage = rasterizeBox(*box, width, height);
-            stats.edgeSeconds += secondsSince(started);
-            coverMask(coverage, mode);
-            return;
-        }
+    if (box)
+    {
+        auto coverage = clipRect ? rasterizeBox(*box, *clipRect, width, height)
+                                 : rasterizeBox(*box, width, height);
+        stats.edgeSeconds += secondsSince(started);
+        how.clipRule = clipRect ? PaintKernel::noClip : clipRuleFor(true);
+        coverMask(coverage, how);
+        return;
+    }
 
     auto edges = buildEdgePieces(polygons, width, height);
     stats.edgeSeconds += secondsSince(started);
-    coverEdges(edges, rule, mode);
+    how.clipRule = clipRuleFor(false);
+    coverEdges(edges, rule, how);
+}
+
+void ComputeCanvas::drawRect(const Rect& rect, Paint how)
+{
+    auto started = std::chrono::steady_clock::now();
+    auto coverage = clipRect ? rasterizeFillRect(rect, *clipRect, width, height)
+                             : rasterizeFillRect(rect, width, height);
+    stats.edgeSeconds += secondsSince(started);
+    how.clipRule = clipRect ? PaintKernel::noClip : clipRuleFor(true);
+    coverMask(coverage, how);
+}
+
+void ComputeCanvas::drawGlyph(const Path& outline,
+                              const GlyphStyle& style,
+                              Point pen,
+                              Paint how)
+{
+    auto started = std::chrono::steady_clock::now();
+    auto edges = buildEdgePieces(
+        glyphContours(outline, style, glyphOrigin(pen, style.size)), width, height);
+    stats.edgeSeconds += secondsSince(started);
+    how.clipRule = clipRuleFor(false);
+    coverEdges(edges, FillRule::nonZero, how);
 }
 
 void ComputeCanvas::fill(const Path& path, FillRule rule)
 {
-    coverPath(path, rule, PaintKernel::paintMode);
+    drawPath(path, rule, {});
 }
 
 void ComputeCanvas::fillRect(const Rect& rect)
 {
-    auto started = std::chrono::steady_clock::now();
-    auto coverage = rasterizeFillRect(rect, width, height);
-    stats.edgeSeconds += secondsSince(started);
-    coverMask(coverage, PaintKernel::paintMode);
+    drawRect(rect, {});
 }
 
 void ComputeCanvas::fillGlyph(const Path& outline,
                               const GlyphStyle& style,
                               Point pen)
 {
-    auto started = std::chrono::steady_clock::now();
-    auto edges = buildEdgePieces(
-        glyphContours(outline, style, glyphOrigin(pen, style.size)), width, height);
-    stats.edgeSeconds += secondsSince(started);
-    coverEdges(edges, FillRule::nonZero, PaintKernel::paintMode);
+    drawGlyph(outline, style, pen, {});
 }
 
+// ClipRegion::intersect: while every clip is an axis-aligned box the clip is
+// their intersection, a rect, whose fillRect coverage replaces the clip;
+// otherwise the clip is multiplied by the path's coverage to nearest.
 void ComputeCanvas::clip(const Path& path, FillRule rule)
 {
-    coverPath(
-        path, rule, hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode);
+    auto started = std::chrono::steady_clock::now();
+    auto polygons = flatten(path);
+    auto box = boxRouteOf(path, polygons);
+    auto how =
+        Paint {.mode = hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode};
+
+    if (box && (!hasClip || clipRect))
+    {
+        auto bounds = clipBoundsOf(polygons[0]);
+        clipRect = hasClip ? intersectClipRects(*clipRect, bounds) : bounds;
+        auto coverage = rasterizeFillRect(*clipRect, width, height);
+        stats.edgeSeconds += secondsSince(started);
+        hasClip = true;
+        coverMask(coverage, {.mode = PaintKernel::setClipMode});
+        return;
+    }
+
+    clipRect.reset();
     hasClip = true;
+
+    if (box)
+    {
+        auto coverage = rasterizeBox(*box, width, height);
+        stats.edgeSeconds += secondsSince(started);
+        coverMask(coverage, how);
+        return;
+    }
+
+    auto edges = buildEdgePieces(polygons, width, height);
+    stats.edgeSeconds += secondsSince(started);
+    coverEdges(edges, rule, how);
 }
 
 void ComputeCanvas::save()
 {
     flush();
+    auto saved = SavedClip {};
+    saved.rect = clipRect;
 
     if (hasClip)
-        savedClips.add(engine->readClip());
-    else
-        savedClips.add(std::nullopt);
+        saved.words = engine->readClip();
+
+    savedClips.add(std::move(saved));
 }
 
 void ComputeCanvas::restore()
@@ -1095,21 +1172,131 @@ void ComputeCanvas::restore()
     flush();
     auto saved = std::move(savedClips.back());
     savedClips.erase(savedClips.end() - 1, savedClips.end());
-    hasClip = saved.has_value();
+    hasClip = saved.words.has_value();
+    clipRect = saved.rect;
 
-    if (saved)
-        engine->writeClip(*saved);
+    if (saved.words)
+        engine->writeClip(*saved.words);
+}
+
+Vector<std::uint32_t> ComputeCanvas::readPixels() const
+{
+    flush();
+    return engine->readTarget();
 }
 
 Mask ComputeCanvas::getMask() const
 {
-    flush();
     auto mask = Mask {width, height};
-    auto words = engine->readTarget();
+    auto words = readPixels();
 
     for (auto i = 0; i < mask.pixels.size(); ++i)
         mask.pixels[i] = (std::uint8_t) words[i];
 
     return mask;
+}
+
+ComputeColorCanvas::ComputeColorCanvas(int width,
+                                       int height,
+                                       Backend backend,
+                                       CoverageLimits limits)
+    : canvas(width, height, backend, limits)
+{
+}
+
+void ComputeColorCanvas::setFillColor(double red,
+                                      double green,
+                                      double blue,
+                                      double alpha)
+{
+    state.red = red;
+    state.green = green;
+    state.blue = blue;
+    state.alpha = alpha;
+}
+
+void ComputeColorCanvas::setAlpha(double alpha)
+{
+    state.globalAlpha = alpha;
+}
+
+void ComputeColorCanvas::setBlendMode(BlendMode mode)
+{
+    state.mode = mode;
+}
+
+// The fill colour premultiplied once on the CPU, as ColorCanvas does, and
+// packed red in the low byte.
+ComputeCanvas::Paint ComputeColorCanvas::paint() const
+{
+    auto source = premultiply(
+        state.red, state.green, state.blue, state.alpha * state.globalAlpha);
+    auto blend = state.mode == BlendMode::copy    ? PaintKernel::copyBlend
+                 : state.mode == BlendMode::clear ? PaintKernel::clearBlend
+                                                  : PaintKernel::normalBlend;
+    return {.mode = PaintKernel::colorMode,
+            .color = (std::uint32_t) source.r | ((std::uint32_t) source.g << 8)
+                     | ((std::uint32_t) source.b << 16)
+                     | ((std::uint32_t) source.a << 24),
+            .blend = blend};
+}
+
+void ComputeColorCanvas::fill(const Path& path, FillRule rule)
+{
+    canvas.drawPath(path, rule, paint());
+}
+
+void ComputeColorCanvas::fillRect(const Rect& rect)
+{
+    canvas.drawRect(rect, paint());
+}
+
+void ComputeColorCanvas::fillGlyph(const Path& outline,
+                                   const GlyphStyle& style,
+                                   Point pen)
+{
+    auto inked = style;
+    inked.smoothingLevel = smoothingLevelOf(state.red, state.green, state.blue);
+    canvas.drawGlyph(outline, inked, pen, paint());
+}
+
+void ComputeColorCanvas::clip(const Path& path, FillRule rule)
+{
+    canvas.clip(path, rule);
+}
+
+void ComputeColorCanvas::save()
+{
+    canvas.save();
+    savedStates.add(state);
+}
+
+void ComputeColorCanvas::restore()
+{
+    if (savedStates.empty())
+        return;
+
+    canvas.restore();
+    state = savedStates.back();
+    savedStates.erase(savedStates.end() - 1, savedStates.end());
+}
+
+ColorBitmap ComputeColorCanvas::getBitmap() const
+{
+    auto bitmap = ColorBitmap {canvas.width, canvas.height};
+    auto words = canvas.readPixels();
+
+    for (auto i = 0; i < bitmap.pixels.size(); ++i)
+        bitmap.pixels[i] = {(std::uint8_t) words[i],
+                            (std::uint8_t) (words[i] >> 8),
+                            (std::uint8_t) (words[i] >> 16),
+                            (std::uint8_t) (words[i] >> 24)};
+
+    return bitmap;
+}
+
+const CoverageStatistics& ComputeColorCanvas::statistics() const
+{
+    return canvas.statistics();
 }
 } // namespace eacp::CanvasGPU

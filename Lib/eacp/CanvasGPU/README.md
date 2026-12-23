@@ -1,16 +1,26 @@
 # CanvasGPU
 
-`eacp-canvas-gpu` (`eacp::CanvasGPU`) draws what `Canvas::AlphaCanvas` draws,
-byte for byte, with the coverage of the general route and every blend run as
-EACP compute kernels in 32-bit integers. It is a separate target so that
-`eacp-canvas` keeps depending on `eacp-core` alone; it is built where
-`EACP_HAS_GPU` is on.
+`eacp-canvas-gpu` (`eacp::CanvasGPU`) draws what `Canvas::AlphaCanvas` and
+`Canvas::ColorCanvas` draw, byte for byte, with the coverage of the general
+route and every blend run as EACP compute kernels in 32-bit integers. It is a
+separate target so that `eacp-canvas` keeps depending on `eacp-core` alone; it
+is built where `EACP_HAS_GPU` is on.
 
 ```cpp
 auto canvas = CanvasGPU::ComputeCanvas {width, height, CanvasGPU::Backend::device};
 canvas.fill(path, Canvas::FillRule::evenOdd);
 auto mask = canvas.getMask();
+
+auto colour = CanvasGPU::ComputeColorCanvas {width, height, CanvasGPU::Backend::device};
+colour.setFillColor(0.2, 0.4, 0.8, 0.5);
+colour.fill(path, Canvas::FillRule::nonZero);
+auto bitmap = colour.getBitmap();
 ```
+
+`ComputeColorCanvas` has `ColorCanvas`'s calls: solid fills of paths, rects
+and glyphs (plain and smoothed), normal, copy and clear, `setAlpha`, clips,
+`save` and `restore`; its bitmap is the same for the `rgba` and `opaque`
+formats.
 
 `Backend::device` runs the kernels on `GPU::Device::shared()` (Metal, Vulkan or
 D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
@@ -28,9 +38,21 @@ D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
   their column crossings, and cover and area per column, then
   `min(floor(256 * area), 255)`.
 - `PaintKernel`, one thread per pixel, at most `PaintKernel::paintPixels`
-  (2^21) pixels a dispatch: the clip multiplied in, `(a * b + 127) / 255`, and
-  the fill landed source-over, `src + dst * (255 - src) / 255`, on a canvas of
-  one `uint` per pixel.
+  (2^21) pixels a dispatch: the clip multiplied in, and the fill landed on a
+  canvas of one `uint` per pixel. The alpha canvas lands it source-over,
+  `src + dst * (255 - src) / 255`; the colour canvas holds premultiplied RGBA
+  packed in the `uint` (red in the low byte) and blends by the integer
+  formulas of `ColorCanvas`, the colour converted once per fill on the CPU by
+  `Canvas::premultiply`, every intermediate below 2^24.
+
+The clip follows `ClipRegion` on both canvases. While every clip is an
+axis-aligned box the clip is a rect: box and `fillRect` fills are cut against
+it on the CPU (`rasterizeBox` and `rasterizeFillRect` with the rect) and paint
+unclipped, and any other fill is multiplied by the rect's mask rounding down.
+Under any other clip a box or `fillRect` fill is multiplied rounding down and
+any other fill to nearest, `(a * b + 127) / 255`. A box clip while the clip is
+still a rect replaces the mask with the rect's; any other clip multiplies the
+mask to nearest.
 
 ## Windows and batches
 
@@ -50,7 +72,8 @@ grant each of the batch's rows one unit of fuel, the batch paints at most
 `submissionFuel` pixels and its rows' scratch fits `scratchWords`, up to 1024
 fills; otherwise the batch is submitted first. A fill beyond one submission on
 its own runs alone, its paint in submissions of at most `submissionFuel`
-pixels. `getMask`, `save`, `restore` and `statistics` submit the batch first.
+pixels. `getMask`, `getBitmap`, `save`, `restore` and `statistics` submit the
+batch first.
 Buffers grow as needed and are kept.
 
 ## Bounded submissions
@@ -177,5 +200,6 @@ either way. Such ties are two coincident pieces of one direction, and no scene
 recorded so far differs on it.
 
 `CanvasComputeTests` checks the kernels against `eacp-canvas` on every
-recording and on random paths, on the executor and the GPU;
+recording and on random paths and random colour scenes, on the executor and
+the GPU;
 `CanvasComputeReplay` prints a hash per scene (`Tests/Canvas/README.md`).

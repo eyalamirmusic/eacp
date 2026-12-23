@@ -1422,17 +1422,65 @@ void PaintKernel::define()
             ifThen(mode == clipMode,
                    [&] { write(clip, i, (clip[i] * source.get() + 127u) / 255u); });
 
+            ifThen(mode == paintMode || mode == colorMode,
+                   [&]
+                   {
+                       ifThen(clipRule == clipToNearest,
+                              [&]
+                              { source = (source.get() * clip[i] + 127u) / 255u; });
+                       ifThen(clipRule == clipRoundingDown,
+                              [&] { source = source.get() * clip[i] / 255u; });
+                   });
+
+            ifThen(mode == paintMode,
+                   [&]
+                   {
+                       auto destination = target[i];
+                       write(target,
+                             i,
+                             source.get()
+                                 + destination * (255u - source.get()) / 255u);
+                   });
+
+            // The formulas of Canvas::blend; every product stays below 2^24.
             ifThen(
-                mode == paintMode,
+                mode == colorMode && source.get() != 0u,
                 [&]
                 {
-                    ifThen(hasClip != 0u,
-                           [&] { source = (source.get() * clip[i] + 127u) / 255u; });
+                    auto m = var(source.get());
+                    auto destination = var(target[i]);
+                    auto sourceAlpha = var(color >> 24u);
+                    auto interpolates = var(select(
+                        blend == copyBlend
+                            || (blend == normalBlend && sourceAlpha.get() == 255u),
+                        1u,
+                        0u));
+                    auto scaledAlpha =
+                        var((sourceAlpha.get() * m.get() + 127u) / 255u);
+                    auto result = var(0u);
 
-                    auto destination = target[i];
-                    write(target,
-                          i,
-                          source.get() + destination * (255u - source.get()) / 255u);
+                    for (auto shift: {0u, 8u, 16u, 24u})
+                    {
+                        auto s = var((color >> shift) & 255u);
+                        auto d = var((destination.get() >> shift) & 255u);
+                        auto interpolated =
+                            var((((s.get() * m.get() * 257u) >> 8u)
+                                 + ((d.get() * (255u - m.get()) * 257u) >> 8u) + 2u)
+                                >> 8u);
+                        auto over = var(
+                            (s.get() * m.get() + 127u) / 255u
+                            + (d.get() * (255u - scaledAlpha.get()) + 127u) / 255u);
+                        auto cleared =
+                            var((d.get() * (255u - m.get()) + 127u) / 255u);
+                        auto channel = var(select(blend == clearBlend,
+                                                  cleared.get(),
+                                                  select(interpolates.get() != 0u,
+                                                         interpolated.get(),
+                                                         over.get())));
+                        result = result.get() | ((channel.get() & 255u) << shift);
+                    }
+
+                    write(target, i, result.get());
                 });
         });
 }
