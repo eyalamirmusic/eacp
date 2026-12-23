@@ -355,7 +355,7 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
             else if (auto device = deviceStroke(
                          path, strokeState.style, strokeState.transform))
             {
-                if (device->contoursApart)
+                if (device->thin)
                     return false;
 
                 canvas.fill(device->outline, FillRule::nonZero);

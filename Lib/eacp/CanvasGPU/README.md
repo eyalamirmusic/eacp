@@ -24,8 +24,8 @@ the `rgba` and `opaque` formats.
 
 Both canvases stroke as the CPU canvases do when the stroke is a fill: the
 device-space outline of `Canvas::deviceStroke` filled with the non-zero rule.
-A line at most one pixel wide, which the CPU canvases draw a segment at a time
-with its coverage scaled (`DeviceStroke::contoursApart`), is not drawn:
+A line at most one pixel wide, which the CPU canvases draw a pixel column at a
+time (`DeviceStroke::thin`), is not drawn:
 `stroke` returns false and leaves the canvas as it was.
 
 `Backend::device` runs the kernels on `GPU::Device::shared()` (Metal, Vulkan or

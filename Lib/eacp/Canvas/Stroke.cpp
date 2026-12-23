@@ -309,38 +309,20 @@ public:
         out.close();
     }
 
-    // One closed contour a segment, without joins, butt ended except at the
-    // ends of an open subpath.
-    void strokeApart(const Subpath& subpath)
+    // One closed butt-ended contour for each curve segment, without joins.
+    void strokeCurvesApart(const Subpath& subpath)
     {
-        const auto& segments = subpath.segments;
-
-        if (segments.empty())
+        for (const auto& segment: subpath.segments)
         {
-            if (subpath.drawn)
-                drawDot(subpath.start, subpath.dotDirection);
+            if (segment.isLine)
+                continue;
 
-            return;
-        }
-
-        auto last = (int) segments.size() - 1;
-
-        for (auto i = 0; i <= last; ++i)
-        {
-            const auto& segment = segments[i];
             auto back = reversed(segment);
-            auto capped = segment.isLine
-                          && (segment.p[0].x == segment.p[3].x
-                              || segment.p[0].y == segment.p[3].y);
-            auto endCap =
-                capped && !subpath.closed && i == last ? style.cap : LineCap::butt;
-            auto startCap =
-                capped && !subpath.closed && i == 0 ? style.cap : LineCap::butt;
             out.moveTo(segment.p[0] + normalAt(startTangent(segment)));
             offset(segment);
-            cap(segment.p[3], unit(endTangent(segment)), endCap);
+            cap(segment.p[3], unit(endTangent(segment)), LineCap::butt);
             offset(back);
-            cap(segment.p[0], unit(endTangent(back)), startCap);
+            cap(segment.p[0], unit(endTangent(back)), LineCap::butt);
             out.close();
         }
     }
@@ -807,6 +789,46 @@ private:
     double remaining = 0.0;
     bool inDash = false;
 };
+
+// The runs of straight segments of each subpath, a curve ending a run.
+Vector<Polyline> polylinesOf(const Vector<Subpath>& subpaths)
+{
+    auto lines = Vector<Polyline> {};
+
+    for (const auto& subpath: subpaths)
+    {
+        auto line = Polyline {};
+
+        auto finish = [&]
+        {
+            if (line.size() > 1)
+                lines.add(std::move(line));
+
+            line = {};
+        };
+
+        for (const auto& segment: subpath.segments)
+        {
+            if (!segment.isLine)
+            {
+                finish();
+                continue;
+            }
+
+            if (line.size() == 0 || !(line.back() == segment.p[0]))
+            {
+                finish();
+                line.add(segment.p[0]);
+            }
+
+            line.add(segment.p[3]);
+        }
+
+        finish();
+    }
+
+    return lines;
+}
 } // namespace
 
 Path dashPath(const Path& path, const Vector<double>& dashes, double phase)
@@ -849,29 +871,43 @@ std::optional<DeviceStroke> deviceStroke(const Path& path,
 
     if (scale > 0.0 && deviceWidth <= 1.0)
     {
-        auto onePixel = style;
-        onePixel.width = 1.0 / scale;
         auto source = isValidDash(style.dashes)
                           ? dashPath(path, style.dashes, style.dashPhase)
                           : path;
-        auto out = Path {};
-        auto builder = OutlineBuilder {out, onePixel};
+        auto onePixel = style;
+        onePixel.width = 1.0 / scale;
+        auto ribbons = Path {};
+        auto builder = OutlineBuilder {ribbons, onePixel};
 
         for (const auto& subpath: subpathsOf(source))
-            builder.strokeApart(subpath);
+            builder.strokeCurvesApart(subpath);
 
-        return DeviceStroke {transformed(out, transform), deviceWidth, true};
+        auto device = DeviceStroke {};
+        device.thin = true;
+        device.hairlines = polylinesOf(subpathsOf(transformed(source, transform)));
+        device.curveRibbons = transformed(ribbons, transform);
+        device.hairlineWidth = deviceWidth;
+        device.capExtension = style.cap == LineCap::butt ? 0.0 : deviceWidth / 2.0;
+        return device;
     }
 
-    return DeviceStroke {transformed(strokeOutline(path, style), transform)};
+    auto device = DeviceStroke {};
+    device.outline = transformed(strokeOutline(path, style), transform);
+    return device;
 }
 
 Mask strokeCoverage(const DeviceStroke& stroke, int width, int height)
 {
-    if (!stroke.contoursApart)
+    if (!stroke.thin)
         return rasterize(stroke.outline, FillRule::nonZero, width, height);
 
-    auto sum = std::vector<int>(width * height, 0);
+    auto result = hairlineCoverage(
+        stroke.hairlines, stroke.hairlineWidth, stroke.capExtension, width, height);
+
+    if (stroke.curveRibbons.isEmpty())
+        return result;
+
+    auto sum = std::vector<int>(result.pixels.size(), 0);
     auto contour = Path {};
 
     auto addContour = [&]
@@ -887,7 +923,7 @@ Mask strokeCoverage(const DeviceStroke& stroke, int width, int height)
         contour.clear();
     };
 
-    for (const auto& element: stroke.outline.getElements())
+    for (const auto& element: stroke.curveRibbons.getElements())
     {
         const auto& p = element.points;
 
@@ -914,11 +950,11 @@ Mask strokeCoverage(const DeviceStroke& stroke, int width, int height)
 
     addContour();
 
-    auto result = Mask {width, height};
-
     for (auto i = std::size_t {0}; i < sum.size(); ++i)
-        result.pixels[i] =
-            (std::uint8_t) std::floor(std::min(sum[i], 255) * stroke.coverageScale);
+    {
+        auto ribbon = std::floor(std::min(sum[i], 255) * stroke.hairlineWidth);
+        result.pixels[i] = (std::uint8_t) std::min(255.0, result.pixels[i] + ribbon);
+    }
 
     return result;
 }

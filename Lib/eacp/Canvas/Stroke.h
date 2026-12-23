@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Hairline.h"
 #include "Mask.h"
 #include "Path.h"
 
@@ -45,18 +46,22 @@ Path dashPath(const Path& path, const Vector<double>& dashes, double phase);
 Path strokeOutline(const Path& path, const StrokeStyle& style);
 
 // A stroke as CGContextStrokePath draws it: the device-space outline to fill
-// with the non-zero rule, or with contoursApart each contour filled on its own
-// and their coverage added; the coverage then multiplied by coverageScale.
+// with the non-zero rule, or for a thin line its straight runs for
+// hairlineCoverage and a one-pixel butt-ended contour for each curve segment,
+// each filled on its own, their coverage added and scaled by the width.
 struct DeviceStroke
 {
     Path outline;
-    double coverageScale = 1.0;
-    bool contoursApart = false;
+    bool thin = false;
+    Vector<Polyline> hairlines;
+    Path curveRibbons;
+    double hairlineWidth = 1.0;
+    double capExtension = 0.0;
 };
 
 // Nothing for a width of 0. A line at most one pixel wide under a similarity
-// transform is drawn a segment at a time, one pixel wide and without joins,
-// its coverage scaled by its width.
+// transform is thin, dashed first, without joins, and without caps except on
+// a single horizontal or vertical segment.
 std::optional<DeviceStroke> deviceStroke(const Path& path,
                                          const StrokeStyle& style,
                                          const Transform& transform);

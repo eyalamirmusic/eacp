@@ -64,7 +64,10 @@ unsupported.
 
 The stroke cases (`Canvas/Stroke/...`) replay the `stroke/...` scenes of the
 reference recording and, from `EACP_CANVAS_HELDOUT_DIR`, `s-probe1` to
-`s-probe6` (`.txt`/`.bin`), the sweeps the stroke rules were read from, and
+`s-probe10` (`.txt`/`.bin`), the sweeps the stroke rules were read from
+(`s-probe7` to `s-probe9` thin lines: sub-pixel position, slope, ends,
+widths, overlaps and joints; `s-probe10` offset curves by width and
+curvature), and
 `s-heldout2`, random strokes recorded afterwards by
 `Oracle/MakeStrokeScenes.py` with seed 31337: polylines, closed polygons,
 curves, rects, ellipses and rounded rects, dashes, transforms, and colour

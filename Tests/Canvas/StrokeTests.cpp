@@ -163,8 +163,9 @@ void checkOutlineGroup(const std::string& test,
                 "largest distance within the measured bound");
 }
 
-constexpr auto thinRoute =
-    "lines at most a pixel wide: CoreGraphics' line profile not modelled";
+constexpr auto thinRoute = "lines at most a pixel wide: column profile a level or "
+                           "two apart, joins between x- and y-stepped segments "
+                           "and thin curves not modelled";
 constexpr auto offsetCurves =
     "offset curves approximated, CoreGraphics' subdivision not replicated";
 constexpr auto outlineFill = "the outline filled, a level apart on edge pixels";
@@ -193,8 +194,8 @@ EACP_CANVAS_STROKE_TEST(tStrokeRefWidth,
                         referenceSet,
                         "stroke/width",
                         false,
-                        144,
-                        41,
+                        134,
+                        43,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeRefStyle,
                         "Canvas/Stroke/referenceStyle",
@@ -252,8 +253,8 @@ EACP_CANVAS_STROKE_TEST(tStrokeStyle,
                         probe1,
                         "p1/style",
                         false,
-                        765,
-                        47,
+                        675,
+                        3,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeClosed,
                         "Canvas/Stroke/closed",
@@ -374,25 +375,25 @@ EACP_CANVAS_STROKE_TEST(tStrokeWidth,
                         probe1,
                         "p1/width",
                         false,
-                        1411,
+                        1396,
                         73,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(
-    tStrokeAxis, "Canvas/Stroke/axis", probe1, "p1/axis", false, 101, 2, thinRoute);
+    tStrokeAxis, "Canvas/Stroke/axis", probe1, "p1/axis", false, 3, 1, thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeAxisRect,
                         "Canvas/Stroke/axisRect",
                         probe1,
                         "p1/axisrect",
                         false,
-                        179,
-                        47,
+                        7,
+                        35,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeThin,
                         "Canvas/Stroke/thinLines",
                         probe2,
                         "p2/thin",
                         false,
-                        6411,
+                        5266,
                         64,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeDashLine,
@@ -444,7 +445,7 @@ EACP_CANVAS_STROKE_TEST(tStrokeTransform,
                         probe4,
                         "p4/ctm",
                         false,
-                        1606,
+                        1585,
                         17,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeTransformKinds,
@@ -452,8 +453,8 @@ EACP_CANVAS_STROKE_TEST(tStrokeTransformKinds,
                         probe5,
                         "p5/ctm",
                         false,
-                        917,
-                        36,
+                        774,
+                        30,
                         thinRoute);
 
 // Random scenes recorded after the rules were fixed.
@@ -462,31 +463,31 @@ EACP_CANVAS_STROKE_TEST(tStrokeHeldPolyline,
                         heldOut,
                         "hs/polyline",
                         false,
-                        1365,
-                        103,
+                        1183,
+                        33,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldClosed,
                         "Canvas/Stroke/heldOutClosed",
                         heldOut,
                         "hs/closed",
                         false,
-                        1354,
-                        57,
+                        1042,
+                        25,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldCurve,
                         "Canvas/Stroke/heldOutCurve",
                         heldOut,
                         "hs/curve",
                         false,
-                        3919,
-                        120,
+                        3867,
+                        115,
                         offsetCurves);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldShape,
                         "Canvas/Stroke/heldOutShape",
                         heldOut,
                         "hs/shape",
                         false,
-                        1297,
+                        1206,
                         73,
                         offsetCurves);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldDash,
@@ -494,7 +495,7 @@ EACP_CANVAS_STROKE_TEST(tStrokeHeldDash,
                         heldOut,
                         "hs/dash",
                         false,
-                        1619,
+                        1337,
                         211,
                         offsetCurves);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldThin,
@@ -502,24 +503,225 @@ EACP_CANVAS_STROKE_TEST(tStrokeHeldThin,
                         heldOut,
                         "hs/thin",
                         false,
-                        2568,
-                        90,
+                        2062,
+                        103,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldTransform,
                         "Canvas/Stroke/heldOutTransform",
                         heldOut,
                         "hs/ctm",
                         false,
-                        1482,
-                        74,
+                        1325,
+                        84,
                         thinRoute);
 EACP_CANVAS_STROKE_TEST(tStrokeHeldColour,
                         "Canvas/Stroke/heldOutColour",
                         heldOut,
                         "hs/colour",
                         false,
-                        323,
+                        293,
                         94,
+                        thinRoute);
+
+// Thin lines: sub-pixel sweeps, ends, widths, overlaps and joints.
+const auto probe7 = strokeSet("s-probe7");
+const auto probe8 = strokeSet("s-probe8");
+const auto probe9 = strokeSet("s-probe9");
+const auto probe10 = strokeSet("s-probe10");
+
+EACP_CANVAS_STROKE_TEST(
+    tThinHorizontal, "Canvas/Stroke/thinHorizontal", probe7, "p7/h", true);
+EACP_CANVAS_STROKE_TEST(
+    tThinVertical, "Canvas/Stroke/thinVertical", probe7, "p7/v", true);
+EACP_CANVAS_STROKE_TEST(
+    tThinEnd, "Canvas/Stroke/thinLevelEnd", probe7, "p7/end", true);
+EACP_CANVAS_STROKE_TEST(
+    tThinStart, "Canvas/Stroke/thinLevelStart", probe7, "p7/start", true);
+EACP_CANVAS_STROKE_TEST(tThinOffAxis,
+                        "Canvas/Stroke/thinOffAxisLevel",
+                        probe7,
+                        "p7/hx",
+                        false,
+                        50,
+                        1,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinSlopes,
+                        "Canvas/Stroke/thinSlopes",
+                        probe7,
+                        "p7/s",
+                        false,
+                        8442,
+                        3,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinSlopedEnd,
+                        "Canvas/Stroke/thinSlopedEnd",
+                        probe7,
+                        "p7/endd",
+                        false,
+                        840,
+                        1,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinShort,
+                        "Canvas/Stroke/thinShortLevel",
+                        probe7,
+                        "p7/short",
+                        false,
+                        12,
+                        1,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinShortSloped,
+                        "Canvas/Stroke/thinShortSloped",
+                        probe7,
+                        "p7/shortd",
+                        false,
+                        100,
+                        36,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinWidths,
+                        "Canvas/Stroke/thinWidths",
+                        probe7,
+                        "p7/w",
+                        false,
+                        2045,
+                        10,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinTinyWidths,
+                        "Canvas/Stroke/thinTinyWidths",
+                        probe7,
+                        "p7/wtiny",
+                        false,
+                        3,
+                        1,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinTransforms,
+                        "Canvas/Stroke/thinTransforms",
+                        probe7,
+                        "p7/ctm",
+                        false,
+                        104,
+                        9,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(
+    tThinCaps, "Canvas/Stroke/thinCaps", probe7, "p7/cap", false, 45, 2, thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinStartSweep,
+                        "Canvas/Stroke/thinStartSweep",
+                        probe8,
+                        "p8/start",
+                        false,
+                        1276,
+                        6,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinEndSweep,
+                        "Canvas/Stroke/thinEndSweep",
+                        probe8,
+                        "p8/end",
+                        false,
+                        1049,
+                        9,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinReversed,
+                        "Canvas/Stroke/thinReversed",
+                        probe8,
+                        "p8/rev",
+                        false,
+                        1276,
+                        6,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinGrid,
+                        "Canvas/Stroke/thinGrid",
+                        probe8,
+                        "p8/grid",
+                        false,
+                        305,
+                        8,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinJoints,
+                        "Canvas/Stroke/thinJoints",
+                        probe8,
+                        "p8/joint",
+                        false,
+                        112,
+                        66,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinNarrowJoints,
+                        "Canvas/Stroke/thinNarrowJoints",
+                        probe8,
+                        "p8/jointw",
+                        false,
+                        67,
+                        33,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinCrossings,
+                        "Canvas/Stroke/thinCrossings",
+                        probe8,
+                        "p8/cross",
+                        false,
+                        223,
+                        19,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinOverlaps,
+                        "Canvas/Stroke/thinOverlaps",
+                        probe8,
+                        "p8/overlap",
+                        false,
+                        94,
+                        28,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinTriangle,
+                        "Canvas/Stroke/thinTriangle",
+                        probe8,
+                        "p8/tri",
+                        false,
+                        70,
+                        6,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinRightTriangle,
+                        "Canvas/Stroke/thinRightTriangle",
+                        probe8,
+                        "p8/trih",
+                        false,
+                        44,
+                        8,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinColour,
+                        "Canvas/Stroke/thinColour",
+                        probe8,
+                        "p8/color",
+                        false,
+                        160,
+                        9,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinScaledTransforms,
+                        "Canvas/Stroke/thinScaledTransforms",
+                        probe8,
+                        "p8/ctm",
+                        false,
+                        142,
+                        2,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinJointSweep,
+                        "Canvas/Stroke/thinJointSweep",
+                        probe9,
+                        "p9/joint",
+                        false,
+                        5892,
+                        116,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinJointFirst,
+                        "Canvas/Stroke/thinJointFirstSegment",
+                        probe9,
+                        "p9/first",
+                        false,
+                        3200,
+                        12,
+                        thinRoute);
+EACP_CANVAS_STROKE_TEST(tThinJointSecond,
+                        "Canvas/Stroke/thinJointSecondSegment",
+                        probe9,
+                        "p9/second",
+                        false,
+                        2863,
+                        59,
                         thinRoute);
 
 // Outlines against CGPathCreateCopyByStrokingPath and
@@ -777,4 +979,34 @@ EACP_CANVAS_OUTLINE_TEST(tDashesHeld,
                          46,
                          0.18,
                          curveDashes);
+
+// A quarter arc and a gentle cubic, by width and by curvature.
+EACP_CANVAS_OUTLINE_TEST(tOutlineArcWidths,
+                         "Canvas/Stroke/outlineArcWidths",
+                         probe10,
+                         "p10o/arcw",
+                         false,
+                         79,
+                         0.0082,
+                         offsetCurves);
+EACP_CANVAS_OUTLINE_TEST(tOutlineArcRadii,
+                         "Canvas/Stroke/outlineArcRadii",
+                         probe10,
+                         "p10o/arcr",
+                         false,
+                         76,
+                         0.00085,
+                         offsetCurves);
+EACP_CANVAS_OUTLINE_TEST(tOutlineGentleWidths,
+                         "Canvas/Stroke/outlineGentleWidths",
+                         probe10,
+                         "p10o/gentlew");
+EACP_CANVAS_OUTLINE_TEST(tOutlineGentleHeights,
+                         "Canvas/Stroke/outlineGentleHeights",
+                         probe10,
+                         "p10o/gentleh",
+                         false,
+                         32,
+                         0.068,
+                         offsetCurves);
 } // namespace CanvasStrokeTests

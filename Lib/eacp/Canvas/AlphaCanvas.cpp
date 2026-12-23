@@ -26,7 +26,7 @@ void AlphaCanvas::stroke(const Path& path,
     if (!device)
         return;
 
-    if (!device->contoursApart)
+    if (!device->thin)
     {
         paint(clipRegion.fill(
             device->outline, FillRule::nonZero, target.width, target.height));

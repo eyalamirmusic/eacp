@@ -9,6 +9,7 @@ target_sources(eacp-canvas PRIVATE
         Edges.cpp
         Flatten.cpp
         Glyph.cpp
+        Hairline.cpp
         Mask.cpp
         Path.cpp
         Rasterizer.cpp

@@ -38,6 +38,7 @@ const auto& mask = canvas.getMask();
 | `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `clip`, `save`/`restore` on an RGBA bitmap. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
 | `Stroke.h` | `StrokeStyle` (width, `LineCap`, `LineJoin`, miter limit, dashes); `strokeOutline` and `dashPath`, as `CGPathCreateCopyByStrokingPath` and `CGPathCreateCopyByDashingPath` build them; `deviceStroke` and `strokeCoverage`, a stroke as `CGContextStrokePath` draws it. |
+| `Hairline.h` | `hairlineCoverage(lines, width, capExtension, w, h)`: polylines at most one pixel wide, stepped a pixel column at a time as `CGContextStrokePath` draws them. |
 | `AlphaCanvas.h` | `fill`, `fillRect`, `fillGlyph`, `stroke`, `clip`, `save`/`restore` on one mask. |
 
 ## The rules
@@ -122,10 +123,38 @@ CoreGraphics strokes wider lines. The outline is the one
   cut by de Casteljau.
 
 A line at most one pixel wide under a rotation, reflection or uniform scale
-draws differently: each segment alone, one pixel wide without joins, butt
-ended except axis-aligned ends, their coverage added and then multiplied by
-the width. This is an approximation; CoreGraphics' thin lines have a profile
-of their own.
+is drawn by `hairlineCoverage` (`Hairline.h`), after dashing, in device
+space, without joins:
+
+- A stroke that is one horizontal or vertical segment covers the exact area
+  `a` of its rectangle of the device width, lengthened by half the width at
+  each end for square and round caps, as `ceil(256 a) - 1`.
+- Any other segment steps along its major axis, y when `|dy| = |dx|`, a pixel
+  column (row) at a time. Column `c` holds `P(row) = floor(256 * area)` of a
+  band of thickness `hypot(1, slope)`, centred on the line at the column's
+  centre; a level segment inside a longer path puts `floor(256 a) + 1` in the
+  row holding its upper edge and the rest of 256 in the row below. The
+  columns the segment ends in take `floor(P * share)` of the share of the
+  column the segment covers; each value is then `floor(value * width)`.
+- Where whole columns of several segments meet, the largest counts in full
+  and each other a quarter; the end columns of segments add. The total is
+  clamped to 255. Separate strokes are composited one over the other.
+- Curve segments are one-pixel butt-ended outlines filled one at a time,
+  their coverage added, clamped and multiplied by the width, and added to
+  the lines'.
+
+The column profile is a level or two off CoreGraphics' near the peak and in
+the tails; joins between an x-stepped and a y-stepped segment, the start of a
+segment that ends in its first column, and thin curves differ by more.
+
+Compared with filling each segment's one-pixel outline and scaling it by the
+width, this route has fewer differing pixels in every thin-line group with
+straight segments; `p1/curve/thin`, curves only, is unchanged. Three worst
+differences are larger, and their test limits are raised:
+`referenceWidth` (`stroke/width`) from 41 to 43, at the first row of a
+near-diagonal y-stepped segment; `heldOutThin` (`hs/thin`) from 90 to 103, at
+a join between an x-stepped and a y-stepped segment; `heldOutTransform`
+(`hs/ctm`) from 74 to 84, where a thin curve crosses a line.
 
 ## Colour
 

@@ -100,7 +100,7 @@ public:
 
     // CGContextStrokePath as Canvas::AlphaCanvas::stroke draws it, by filling
     // the device-space outline. A line at most one pixel wide, which the CPU
-    // canvases draw a segment at a time (Canvas::DeviceStroke::contoursApart),
+    // canvases draw a pixel column at a time (Canvas::DeviceStroke::thin),
     // is not drawn here: false, and the canvas is left as it was.
     bool stroke(const Canvas::Path& path,
                 const Canvas::StrokeStyle& style,

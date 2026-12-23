@@ -1117,7 +1117,7 @@ bool ComputeCanvas::drawStroke(const Path& path,
     if (!device)
         return true;
 
-    if (device->contoursApart)
+    if (device->thin)
         return false;
 
     drawPath(device->outline, FillRule::nonZero, how);
