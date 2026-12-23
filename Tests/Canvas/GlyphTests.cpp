@@ -131,4 +131,105 @@ auto tQuadFlattening = nano::test("Canvas/Glyph/quadsHalveToPointEightPixel") = 
     nano::check(flattenGlyph(flatEnough, style, {0, 0})[0].size() == 2);
     nano::check(flattenGlyph(bent, style, {0, 0})[0].size() == 3);
 };
+
+const auto dejaVuZones = GlyphZones {1147.0, 1493.0, 2524.0};
+
+FittedZones dejaVuFit(double size, double thickening = 0.0)
+{
+    auto scale = size / 2048.0;
+    return fitZones(dejaVuZones.xHeightTop * scale,
+                    dejaVuZones.capTop * scale,
+                    dejaVuZones.fontTop * scale,
+                    size,
+                    thickening);
+}
+
+bool near(double a, double b)
+{
+    return std::abs(a - b) < 1e-9;
+}
+
+auto tFittedSizes = nano::test("Canvas/Glyph/fittedSizesAreWhole7To18") = []
+{
+    nano::check(isFittedSize(7.0));
+    nano::check(isFittedSize(12.0));
+    nano::check(isFittedSize(18.0));
+    nano::check(!isFittedSize(6.0));
+    nano::check(!isFittedSize(19.0));
+    nano::check(!isFittedSize(12.5));
+    nano::check(!isFittedSize(12.0 + 1e-12));
+};
+
+auto tFitDecisions = nano::test("Canvas/Glyph/zoneDecisions") = []
+{
+    auto at13 = dejaVuFit(13.0);
+    nano::check(at13.fittedXHeight == 8.0);
+    nano::check(at13.fittedCapHeight == 10.0);
+
+    auto at10 = dejaVuFit(10.0);
+    nano::check(at10.fittedXHeight == 6.0);
+    nano::check(at10.fittedCapHeight == 8.0);
+
+    auto thickening = 2 * smoothingOutset(10.0, 1);
+    auto smoothed10 = dejaVuFit(10.0, thickening);
+    nano::check(smoothed10.fittedXHeight == 6.0);
+    nano::check(near(smoothed10.fittedCapHeight, smoothed10.capHeight + thickening));
+
+    auto smoothed11 = dejaVuFit(11.0, 2 * smoothingOutset(11.0, 1));
+    nano::check(smoothed11.fittedXHeight == 6.0);
+    nano::check(smoothed11.fittedCapHeight == 8.0);
+};
+
+auto tFitMap = nano::test("Canvas/Glyph/fitMapIsPiecewiseLinear") = []
+{
+    auto zones = dejaVuFit(13.0);
+    auto band = (zones.capHeight - zones.xHeight) / 2;
+
+    nano::check(fitHeight(zones, -2.0) == -2.0);
+    nano::check(fitHeight(zones, band) == band);
+    nano::check(near(fitHeight(zones, zones.xHeight), 8.0));
+    nano::check(
+        near(fitHeight(zones, (band + zones.xHeight) / 2), (band + 8.0) / 2));
+    nano::check(near(fitHeight(zones, zones.xHeight + band),
+                     zones.xHeight + band + 10.0 - zones.capHeight));
+    nano::check(near(fitHeight(zones, zones.capHeight), 10.0));
+    nano::check(near(fitHeight(zones, zones.fontTop), zones.fontTop));
+
+    auto thickening = 2 * smoothingOutset(13.0, 1);
+    auto smoothed = dejaVuFit(13.0, thickening);
+    nano::check(near(fitHeight(smoothed, smoothed.xHeight), 8.0 - thickening));
+    nano::check(near(fitHeight(smoothed, smoothed.capHeight), 10.0 - thickening));
+};
+
+auto tFitGlyph = nano::test("Canvas/Glyph/fittingMovesOnlyHeights") = []
+{
+    auto box = Path {};
+    box.moveTo({100, 0});
+    box.lineTo({900, 0});
+    box.lineTo({900, 1147});
+    box.lineTo({100, 1147});
+    box.close();
+
+    auto top = [&](double size)
+    {
+        auto style = GlyphStyle {.size = size, .zones = dejaVuZones};
+        auto highest = -1e9;
+        auto widest = 0.0;
+
+        auto contours = glyphContours(box, style, {0, 0});
+
+        for (const auto& point: contours[0])
+        {
+            highest = std::max(highest, point.y);
+            widest = std::max(widest, point.x);
+        }
+
+        nano::check(near(widest, 900 * size / 2048));
+        return highest;
+    };
+
+    nano::check(near(top(13.0), 8.0));
+    nano::check(near(top(10.0), 6.0));
+    nano::check(near(top(12.5), 1147 * 12.5 / 2048));
+};
 } // namespace CanvasGlyphTests

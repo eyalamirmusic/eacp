@@ -76,9 +76,8 @@ const auto& mask = canvas.getMask();
 ## Glyphs
 
 A glyph is drawn from its outline (taken at `GlyphStyle::outlineEm`, 2048 by
-default) scaled to `size` pixels per em. These rules hold for unhinted sizes:
-fractional sizes, 6 and below, and 19 and above. CoreText grid-fits integer
-sizes from 7 to 18 vertically, which this does not do.
+default) scaled to `size` pixels per em. These rules hold at every size; at
+whole sizes from 7 to 18 the glyph is also fitted vertically, as below.
 
 - The pen's x moves down onto one of `clamp(ceil((100 / 3) / size), 1, 5)`
   phases per pixel, `floor((x + 0.001) * phases) / phases`; its y moves down
@@ -95,3 +94,39 @@ sizes from 7 to 18 vertically, which this does not do.
   edges whose moves differ with a straight line between the two moved
   copies of their shared point. Everything then moves up by `a`. `a` is
   `min(size * (0.0058083 + 0.0025 * level), 0.3002)` pixel.
+
+### Grid fitting
+
+CoreText fits a glyph vertically when its pixels per em (point size times
+the font matrix and CTM scale) is exactly a whole number from 7 to 18 and
+the scale is uniform and positive: so at 2x, 3.5 to 9 points in half points,
+never 9.5 and above. Antialiasing off, `CTFontCreatePathForGlyph` and
+fractional sizes are never fitted. A font is fitted only if it has glyphs
+named `o` and `X`; their tops `x` and `c` and the font's bounding-box top
+`t` (`GlyphStyle::zones`, in outline units) are all the fit reads.
+
+Every glyph of a font and size gets the same map of heights `y` above the
+baseline; x never changes. With `a` the smoothing outset (0 unsmoothed),
+`T = 2a`, and `h = (c - x) / 2` (all in pixels):
+
+- `X = floor(x + 0.0175 * size + 0.5)`, from the unsmoothed `x`.
+- With `r1 = (X - h) / (x + T - h)`, the cap height moves to the first of
+  `ceil(c + T)` and `floor(c + T)` whose `r2 = (C - X - h) / h` has
+  `r2 >= 0.75` and `r2 - r1 <= 0.3`; with neither it stays at `C = c + T`.
+- The shift `y' - y` is piecewise linear through `(h, 0)`,
+  `(x, X - x - T)`, `(x + h - T, C - c - T)`, `(c, C - c - T)` and
+  `(max(t, c), 0)`, constant beyond the ends: descenders and everything
+  below `h` never move.
+- Unsmoothed, the map moves the outline's points, control points included,
+  before the curves are flattened.
+- Smoothed, each curve piece first moves whole by the smoothing offset of
+  its chord, as above, then the map moves every point with `y` taken `a`
+  below it, then the curves are flattened: the smoothed tops of `o` and `X`
+  land on `X` and `C`.
+
+The map holds to the pixel on boxes at every fitted size. Not modelled:
+smoothed round tops at the x-height come out up to 48/255 short; the cap
+decision is an approximation (it misses some sizes, more often smoothed);
+fonts whose glyph tops lie between the zones fit less closely (Helvetica,
+Times, Menlo, Geneva); and CFF cubics flatten differently from the rule
+above even unfitted.

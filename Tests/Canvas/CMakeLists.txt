@@ -13,7 +13,8 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
         "Directory holding held-out recordings, heldout<N>.txt and heldout<N>.bin")
 
 nano_add_executable(CanvasTests
-        SOURCES GlyphTests.cpp HeldOutTests.cpp RasterizerTests.cpp ReferenceTests.cpp
+        SOURCES FittedTests.cpp GlyphTests.cpp HeldOutTests.cpp RasterizerTests.cpp
+            ReferenceTests.cpp
         TARGETS eacp-canvas
         GROUP_BY CASE
         PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")

@@ -5,9 +5,19 @@
 #include "Path.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace eacp::Canvas
 {
+// The heights CoreText fits glyphs to, in the outline's units: the tops of the
+// glyphs named "o" and "X", and the top of the font's bounding box.
+struct GlyphZones
+{
+    double xHeightTop = 0.0;
+    double capTop = 0.0;
+    double fontTop = 0.0;
+};
+
 struct GlyphStyle
 {
     // Pixels per em.
@@ -21,7 +31,42 @@ struct GlyphStyle
 
     // 0 to 4, from smoothingLevelOf(ink).
     int smoothingLevel = 0;
+
+    // Without zones, glyphs are never fitted to the pixel grid.
+    std::optional<GlyphZones> zones;
 };
+
+// A font's zones in pixels above the baseline, as outlined, with how much
+// smoothing thickens them and the whole pixels their thickened tops move to; a
+// cap height left unfitted keeps its thickened height.
+struct FittedZones
+{
+    double xHeight = 0.0;
+    double capHeight = 0.0;
+    double fontTop = 0.0;
+    double thickening = 0.0;
+    double fittedXHeight = 0.0;
+    double fittedCapHeight = 0.0;
+};
+
+// Whether CoreText fits glyphs of this many pixels per em: whole sizes 7 to 18.
+bool isFittedSize(double size);
+
+// Fits zone heights in pixels for a glyph of `size` pixels per em whose
+// smoothing thickens it by `thickening` (twice the outset, 0 unsmoothed).
+FittedZones fitZones(double xHeight,
+                     double capHeight,
+                     double fontTop,
+                     double size,
+                     double thickening = 0.0);
+
+// The zones fitted for the style, or nullopt when its glyphs are not fitted.
+std::optional<FittedZones> fittedZonesFor(const GlyphStyle& style);
+
+// Where the fit moves a height `y` pixels above the baseline of the outline
+// before smoothing: a piecewise-linear map shared by every glyph of the font
+// and size.
+double fitHeight(const FittedZones& zones, double y);
 
 // The x positions within a pixel a glyph of this size is drawn at: 5 below
 // 20/3 pixels, down to 1 from 100/3.
@@ -36,13 +81,18 @@ int smoothingLevelOf(double red, double green, double blue);
 // How far smoothing moves each edge, in pixels.
 double smoothingOutset(double size, int level);
 
-// The outline, scaled to the style's size and placed at `origin`, flattened
-// the way glyphs are.
+// The outline, scaled to the style's size, placed at `origin` and flattened
+// the way glyphs are, neither fitted nor smoothed.
 Vector<Polygon>
     flattenGlyph(const Path& outline, const GlyphStyle& style, Point origin);
 
 // Thickens flattened glyph contours by `outset` pixels, as font smoothing does.
 Vector<Polygon> smoothGlyph(const Vector<Polygon>& contours, double outset);
+
+// The contours a glyph fills: flattened, smoothed when the style asks, and
+// fitted at fitted sizes.
+Vector<Polygon>
+    glyphContours(const Path& outline, const GlyphStyle& style, Point origin);
 
 // A glyph's coverage on a width x height bitmap, its pen at `pen`.
 Mask rasterizeGlyph(
