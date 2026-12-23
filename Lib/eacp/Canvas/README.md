@@ -124,9 +124,15 @@ baseline; x never changes. With `a` the smoothing outset (0 unsmoothed),
   below it, then the curves are flattened: the smoothed tops of `o` and `X`
   land on `X` and `C`.
 
-The map holds to the pixel on boxes at every fitted size. Not modelled:
-smoothed round tops at the x-height come out up to 48/255 short; the cap
-decision is an approximation (it misses some sizes, more often smoothed);
-fonts whose glyph tops lie between the zones fit less closely (Helvetica,
-Times, Menlo, Geneva); and CFF cubics flatten differently from the rule
-above even unfitted.
+Unsmoothed, the map holds to 1/255 on synthetic boxes at every fitted size
+and on DejaVu Sans, Georgia and Times New Roman wherever the cap decision is
+right. The decision is wrong at 4 of the 24 font and size pairs of Georgia
+and Times New Roman (Georgia 13 and 16, Times New Roman 11 and 17), where
+CoreText leaves the cap height unfitted; no threshold on `r1` and `r2`
+separates them.
+Smoothed text is approximate: round tops at the x-height come out up to
+48/255 short and the cap decision misses more often.
+
+Not modelled: Helvetica, Times, Menlo and Geneva are fitted some other way,
+and the rule is up to 255/255 off on them at most sizes. CFF cubics flatten
+differently from the rule above even unfitted.
