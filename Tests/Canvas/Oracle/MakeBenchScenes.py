@@ -1,0 +1,156 @@
+"""Scenes for CanvasComputeBench, drawn with the glyph outlines of gheldout2.
+
+usage: MakeBenchScenes.py gheldout2.txt scenes.txt
+
+bench/shapes1080 and bench/shapes4k are mixed shapes at 1080p and 4K;
+bench/page/plain and bench/page/smooth are pages of 13 pt text at 2x (26 px
+glyphs, 50 lines of up to 70) in black, unsmoothed and smoothed;
+bench/colorpage/plain and bench/colorpage/smooth are the same text in five
+colours on a background with translucent panels, in rgba. Replay them with
+gheldout2.bin as the records.
+"""
+import math
+import random
+import sys
+
+FONT = "DejaVuSans.ttf"
+WIDTH, HEIGHT = 1224, 1584
+
+
+def glyphsOf(path):
+    ids = set()
+    font = None
+    for line in open(path):
+        w = line.split()
+        if not w:
+            continue
+        if w[0] == "font":
+            font = w[1]
+        elif w[0] == "scene":
+            font = None
+        elif w[0] == "glyph" and font == FONT:
+            ids.add(w[1])
+    return sorted(ids)
+
+
+def text(lines, r, ids, inks=None):
+    for row in range(50):
+        if inks and row % 5 == 0:
+            lines.append(f"fillcolor {inks[(row // 5) % len(inks)]}")
+        y = HEIGHT - 80 - row * 29.5
+        x = 72.0
+        for col in range(70):
+            if r.random() < 0.16:
+                x += 8.3
+                continue
+            lines.append(f"glyph {r.choice(ids)} {x:.2f} {y:.2f}")
+            x += r.uniform(9, 17)
+            if x > WIDTH - 80:
+                break
+
+
+def page(lines, ids, name, smooth):
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} alpha")
+    lines.append(f"font {FONT} 26")
+    lines.append(f"smooth {smooth}")
+    lines.append("subpixel 1")
+    lines.append("fillcolor 0.0 0.0 0.0 1.0")
+    text(lines, random.Random(7), ids)
+
+
+def colorPage(lines, ids, name, smooth):
+    r = random.Random(11)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+    lines.append("fillcolor 0.96 0.94 0.89 1.0")
+    lines.append(f"fillrect 0 0 {WIDTH} {HEIGHT}")
+
+    for k in range(14):
+        red, green, blue = r.random(), r.random(), r.random()
+        alpha = r.uniform(0.15, 0.55)
+        lines.append(f"fillcolor {red:.3f} {green:.3f} {blue:.3f} {alpha:.3f}")
+        x, y = r.uniform(-100, WIDTH - 200), r.uniform(-100, HEIGHT - 200)
+        w, h = r.uniform(200, 700), r.uniform(120, 600)
+        if k % 3 == 0:
+            lines.append(f"fillrect {x:.2f} {y:.2f} {w:.2f} {h:.2f}")
+        else:
+            lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 18 18")
+            lines.append("fill")
+
+    lines.append(f"font {FONT} 26")
+    lines.append(f"smooth {smooth}")
+    lines.append("subpixel 1")
+    inks = [
+        "0.05 0.05 0.08 1.0",
+        "0.70 0.10 0.12 1.0",
+        "0.10 0.30 0.70 1.0",
+        "0.05 0.45 0.20 0.85",
+        "0.40 0.20 0.55 0.7",
+    ]
+    text(lines, r, ids, inks)
+
+
+def shape(lines, rng, w, h, size):
+    kind = rng.randint(0, 5)
+    cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+    s = size * rng.uniform(0.3, 1.0)
+    if kind == 0:
+        lines.append(f"rect {cx:.2f} {cy:.2f} {s:.2f} {s * 0.6:.2f}")
+    elif kind == 1:
+        lines.append(f"ellipse {cx:.2f} {cy:.2f} {s:.2f} {s * 0.7:.2f}")
+    elif kind == 2:
+        lines.append(
+            f"rrect {cx:.2f} {cy:.2f} {s:.2f} {s * 0.8:.2f} {s * 0.1:.2f} {s * 0.1:.2f}"
+        )
+    elif kind == 3:
+        n = rng.randint(3, 9)
+        pts = [
+            (
+                cx + s * math.cos(2 * math.pi * k / n) * rng.uniform(0.5, 1),
+                cy + s * math.sin(2 * math.pi * k / n) * rng.uniform(0.5, 1),
+            )
+            for k in range(n)
+        ]
+        lines.append(f"m {pts[0][0]:.2f} {pts[0][1]:.2f}")
+        for x, y in pts[1:]:
+            lines.append(f"l {x:.2f} {y:.2f}")
+        lines.append("z")
+    elif kind == 4:
+        lines.append(f"m {cx:.2f} {cy:.2f}")
+        lines.append(
+            f"c {cx + s:.2f} {cy + s:.2f} {cx - s:.2f} {cy + s:.2f} {cx:.2f} {cy - s:.2f}"
+        )
+        lines.append(f"q {cx + s:.2f} {cy - s:.2f} {cx:.2f} {cy:.2f}")
+        lines.append("z")
+    else:
+        lines.append(f"m {cx:.2f} {cy + s:.2f}")
+        for k in range(1, 5):
+            a = math.pi / 2 + k * 4 * math.pi / 5
+            lines.append(f"l {cx + s * math.cos(a):.2f} {cy + s * math.sin(a):.2f}")
+        lines.append("z")
+    lines.append(rng.choice(["fill", "fill", "eofill"]))
+
+
+def main():
+    glyphSource, out = sys.argv[1:3]
+    ids = glyphsOf(glyphSource)
+    rng = random.Random(20261223)
+    lines = []
+
+    lines.append("scene bench/shapes1080 1920 1080 alpha")
+    for k in range(300):
+        shape(lines, rng, 1920, 1080, 120)
+
+    lines.append("scene bench/shapes4k 3840 2160 alpha")
+    for k in range(30):
+        shape(lines, rng, 3840, 2160, 1400)
+    for k in range(200):
+        shape(lines, rng, 3840, 2160, 60)
+
+    page(lines, ids, "bench/page/plain", 0)
+    page(lines, ids, "bench/page/smooth", 1)
+    colorPage(lines, ids, "bench/colorpage/plain", 0)
+    colorPage(lines, ids, "bench/colorpage/smooth", 1)
+    open(out, "w").write("\n".join(lines) + "\n")
+
+
+main()

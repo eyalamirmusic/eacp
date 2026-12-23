@@ -125,10 +125,16 @@ build/Tests/Canvas/CanvasComputeTests --test-group Canvas  # all, one process
 ```
 
 `CanvasComputeBench executor|device repeats scenes.txt records.bin ...` times
-each scene on `eacp-canvas` and on `ComputeCanvas` (the median of `repeats`),
-says whether the pixels are identical, and prints where the compute canvas
-spent its time (`CoverageStatistics`) with the largest grant, thread use,
-submission bound and use, and the longest submission.
+each scene on `eacp-canvas` and on `ComputeCanvas` or, for `rgba` and `opaque`
+scenes, `ComputeColorCanvas` (the median of `repeats`), says whether the bytes
+are identical, and prints where the compute canvas spent its time
+(`CoverageStatistics`) with the largest grant, thread use, submission bound
+and use, and the longest submission. `Oracle/MakeBenchScenes.py gheldout2.txt
+scenes.txt` writes its scenes: mixed shapes at 1080p and 4K, a page of 2,932
+black glyphs plain and smoothed, and a colour page of 2,956 glyphs in five
+colours over a background with translucent panels; replay them with
+`gheldout2.bin`. On an M4 Max (Metal) the colour page takes about 90 ms
+plain and 100 ms smoothed against 1.55 s on `ColorCanvas`.
 
 ## Scene file
 

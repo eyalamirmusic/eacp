@@ -1,8 +1,9 @@
 // CanvasComputeBench executor|device repeats scenes.txt records.bin [more pairs]
 //
-// Times every scene on eacp-canvas and on ComputeCanvas, `repeats` times each,
-// and prints per scene the median of each, whether the pixels are identical,
-// and where the compute canvas's median run spent its time (milliseconds).
+// Times every scene on eacp-canvas and on ComputeCanvas (alpha scenes) or
+// ComputeColorCanvas (rgba and opaque), `repeats` times each, and prints per
+// scene the median of each, whether the bytes are identical, and where the
+// compute canvas's median run spent its time (milliseconds).
 
 #include "Common.h"
 #include "ComputeCommon.h"
@@ -31,8 +32,36 @@ struct Run
     double seconds = 0;
     double targetSeconds = 0;
     CanvasGPU::CoverageStatistics stats;
-    Mask mask;
+    Vector<std::uint8_t> bytes;
 };
+
+Mask pixelsOf(CanvasGPU::ComputeCanvas& canvas)
+{
+    return canvas.getMask();
+}
+
+ColorBitmap pixelsOf(CanvasGPU::ComputeColorCanvas& canvas)
+{
+    return canvas.getBitmap();
+}
+
+template <typename CanvasType>
+void drawOnce(Run& run,
+              const Scene& scene,
+              const Records& records,
+              CanvasGPU::Backend backend)
+{
+    auto pixels = std::optional<decltype(pixelsOf(std::declval<CanvasType&>()))> {};
+    run.seconds = secondsOf(
+        [&]
+        {
+            auto canvas = CanvasType {scene.width, scene.height, backend};
+            replayOn(canvas, scene, records);
+            run.targetSeconds = secondsOf([&] { pixels = pixelsOf(canvas); });
+            run.stats = canvas.statistics();
+        });
+    run.bytes = bytesOf(*pixels);
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -77,34 +106,30 @@ int main(int argc, char* argv[])
 
         for (const auto& scene: scenes)
         {
-            auto expected = std::optional<Mask> {};
+            auto replayed = std::optional<std::pair<Vector<std::uint8_t>, int>> {};
             auto cpuTimes = Vector<double> {};
 
             for (auto r = 0; r < repeats; ++r)
-                cpuTimes.add(secondsOf([&] { expected = replay(scene, records); }));
+                cpuTimes.add(
+                    secondsOf([&] { replayed = replayBytes(scene, records); }));
 
-            if (!expected)
+            if (!replayed)
             {
                 std::printf("%s unsupported\n", scene.name.c_str());
                 continue;
             }
 
+            const auto* expected = &replayed->first;
+
             auto runs = Vector<Run> {};
 
             for (auto r = 0; r < repeats; ++r)
-            {
-                auto& run = runs.create();
-                run.seconds = secondsOf(
-                    [&]
-                    {
-                        auto canvas = CanvasGPU::ComputeCanvas {
-                            scene.width, scene.height, backend};
-                        replayOn(canvas, scene, records);
-                        run.targetSeconds =
-                            secondsOf([&] { run.mask = canvas.getMask(); });
-                        run.stats = canvas.statistics();
-                    });
-            }
+                if (isColorFormat(scene.format))
+                    drawOnce<CanvasGPU::ComputeColorCanvas>(
+                        runs.create(), scene, records, backend);
+                else
+                    drawOnce<CanvasGPU::ComputeCanvas>(
+                        runs.create(), scene, records, backend);
 
             std::sort(cpuTimes.begin(), cpuTimes.end());
             std::sort(runs.begin(),
@@ -115,16 +140,18 @@ int main(int argc, char* argv[])
             const auto& median = runs[runs.size() / 2];
             const auto& s = median.stats;
             auto differing = 0;
+            auto channels = isColorFormat(scene.format) ? 4 : 1;
 
-            for (auto i = 0; i < median.mask.pixels.size(); ++i)
-                if (median.mask.pixels[i] != expected->pixels[i] && differing++ < 4)
+            for (auto i = 0; i < median.bytes.size(); ++i)
+                if (median.bytes[i] != (*expected)[i] && differing++ < 4)
                     std::fprintf(stderr,
-                                 "%s differs at %d %d: %d, not %d\n",
+                                 "%s differs at %d %d channel %d: %d, not %d\n",
                                  scene.name.c_str(),
-                                 i % scene.width,
-                                 i / scene.width,
-                                 median.mask.pixels[i],
-                                 expected->pixels[i]);
+                                 i / channels % scene.width,
+                                 i / channels / scene.width,
+                                 i % channels,
+                                 median.bytes[i],
+                                 (*expected)[i]);
             auto ms = [](double seconds) { return 1000 * seconds; };
 
             std::printf(
@@ -135,7 +162,7 @@ int main(int argc, char* argv[])
                 scene.height,
                 ms(cpuTimes[cpuTimes.size() / 2]),
                 ms(median.seconds),
-                median.mask.pixels == expected->pixels ? "yes" : "NO",
+                median.bytes == *expected ? "yes" : "NO",
                 s.fills,
                 s.submissions,
                 s.paints,
