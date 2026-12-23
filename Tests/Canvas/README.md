@@ -8,6 +8,24 @@ python3 Tests/Canvas/Oracle/MakeScenes.py scenes.txt
 CanvasOracle scenes.txt ThirdParty/DejaVu reference.bin
 ```
 
+## CanvasTests
+
+`CanvasTests` replays the alpha scenes with `eacp-canvas` and compares every
+pixel. The recordings stay outside the repository: point the cache variables,
+or the environment variables of the same names, at them.
+
+```bash
+cmake -B build -DEACP_CANVAS_REFERENCE_DIR=/path/to/oracle \
+      -DEACP_CANVAS_HELDOUT_DIR=/path/to/heldout
+EACP_CANVAS_REFERENCE_DIR=/path/to/oracle build/Tests/Canvas/CanvasTests
+```
+
+`EACP_CANVAS_REFERENCE_DIR` holds `scenes.txt` and `reference.bin`;
+`EACP_CANVAS_HELDOUT_DIR` holds `heldout2.txt` and `heldout2.bin`. A case
+without its data prints `[SKIPPED]`, which CTest reports as skipped. A group
+labelled `[exact]` must match every pixel; one labelled `[approximate]` must
+stay within the differing-pixel count and worst difference measured for it.
+
 ## Scene file
 
 One command a line. `scene name width height format` starts a new bitmap, its
