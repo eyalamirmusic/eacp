@@ -1,0 +1,18 @@
+add_library(eacp-canvas STATIC)
+
+target_sources(eacp-canvas PRIVATE
+        AlphaCanvas.cpp
+        Coverage.cpp
+        Edges.cpp
+        Flatten.cpp
+        Mask.cpp
+        Path.cpp
+        Rasterizer.cpp
+        RectRaster.cpp)
+
+target_link_libraries(eacp-canvas PUBLIC eacp-core)
+
+set_default_target_setting(eacp-canvas)
+eacp_enable_unity_build(eacp-canvas)
+eacp_force_optimization(eacp-canvas)
+add_ide_sources(eacp-canvas)

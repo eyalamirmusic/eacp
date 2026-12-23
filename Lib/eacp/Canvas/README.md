@@ -1,0 +1,69 @@
+# Canvas
+
+`eacp-canvas` (`eacp::Canvas`) fills paths into 8-bit coverage on the CPU, pixel
+for pixel the way CoreGraphics fills them into an alpha-only bitmap. It
+depends on `eacp-core` alone.
+
+```cpp
+auto path = Canvas::Path {};
+path.addEllipse({2.5, 2.5, 20, 20});
+
+auto canvas = Canvas::AlphaCanvas {32, 32};
+canvas.fill(path, Canvas::FillRule::evenOdd);
+const auto& mask = canvas.getMask();
+```
+
+## Conventions
+
+- Coordinates are pixels with CoreGraphics' orientation: the origin at the
+  bitmap's bottom-left corner, y up. Pixel `(x, r)` covers
+  `[x, x + 1] x [r, r + 1]`.
+- A `Mask` stores its rows from the top, as a bitmap in memory does:
+  `mask.at(x, rowFromTop)`.
+- Coverage is opaque: a pixel fully inside is 255.
+
+## Pieces
+
+| Header | What it does |
+| --- | --- |
+| `Path.h` | `Path`: move, line, quad, cubic, close; rect, ellipse and rounded rect in CoreGraphics' element order. `Point`, `Rect`, `FillRule`. |
+| `Flatten.h` | `flatten(path)`: closed `Polygon`s in doubles. |
+| `Edges.h` | `buildEdgePieces(polygons, w, h)`: every edge clipped, snapped to 1/4096 pixel and stepped into `EdgePiece`s, each inside one pixel row. Integer from here on. |
+| `Coverage.h` | `accumulateCoverage(pieces, rule)`: the area inside the fill in each pixel. |
+| `RectRaster.h` | `findAxisAlignedBox`, `rasterizeBox`, `rasterizeFillRect`: the rectangle routes. |
+| `Rasterizer.h` | `rasterize(path or polygons, rule, w, h)`: picks the route. |
+| `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |
+| `AlphaCanvas.h` | `fill`, `fillRect`, `clip`, `save`/`restore` on one mask. |
+
+## The rules
+
+- Flattening: quads are raised to cubics; a cubic is halved at t = 1/2 until
+  the largest of `|P0 - 2 P1 + P2|` and `|P1 - 2 P2 + P3|`, per axis, is at
+  most 1/15 pixel, 16 halvings at most.
+- Edges are clipped to the bitmap in doubles before snapping: cut at y = 0
+  and y = height; a part left of x = 0 moves onto x = 0, a part right of the
+  bitmap onto x = width, both still counting towards the winding.
+- Vertices snap to `floor(v * 4096 + 0.5)`.
+- Each edge is stepped from its lower end along its major axis
+  (`|dy| >= |dx|` is steep) with a slope of 12 fractional bits,
+  `trunc(dMinor * 4096 / |dMajor|)`, the minor coordinate at a major
+  boundary `start + floor(slope * distance / 4096)`. A steep edge ends at its
+  stepped x; a shallow one at its true end, unless it was cut at the top.
+  Crossings of the minor axis's pixel boundaries come from the inverse slope,
+  stepped from the same start and kept inside their step.
+- A shallow edge whose slope truncates to zero becomes two horizontal halves
+  joined by a vertical step at its middle x; a steep one, two vertical halves.
+- Per row, the pieces are cut where they end or cross, and only the pieces
+  where the winding changes between inside and outside count, so overlapping
+  contours add no coverage under the non-zero rule.
+- A pixel's value is `min(floor(256 * area), 255)`.
+- A path of one four-corner contour of lines whose sides, snapped, run
+  horizontal and vertical (a vertical side may lean less than 1 in 4096)
+  fills its bounds by the box route: per axis and pixel an 8-bit length,
+  `floor(low / 16)` off the bottom and `ceil(high / 16) - 1` at the top, the
+  two multiplied and divided by 255, rounding down. A side ending at 254 in a
+  pixel its other edge fills reads 255 when the other axis is full.
+- `fillRect` snaps to 1/256 pixel, takes one unit off each axis's covered
+  length and multiplies the two, divided by 255.
+- Clips multiply in order, `(a * b + 127) / 255`, and the fill is multiplied
+  by the result; each fill lands source-over, `src + dst * (255 - src) / 255`.

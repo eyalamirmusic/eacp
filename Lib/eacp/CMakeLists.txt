@@ -1,6 +1,9 @@
 add_subdirectory(Core)
 add_subdirectory(Network)
 
+# A CPU rasterizer matching CoreGraphics' coverage, portable C++ on eacp-core.
+add_subdirectory(Canvas)
+
 # The build-time tool that lists what a Windows hot-reload app exports to its
 # module (CMake/EacpExportList.cmake), and the library its tests link.
 if (WIN32 AND NOT CMAKE_CROSSCOMPILING)

@@ -1,0 +1,31 @@
+#pragma once
+
+#include "Edges.h"
+#include "Mask.h"
+
+#include <optional>
+
+namespace eacp::Canvas
+{
+// An axis-aligned box in subpixel units, y up.
+struct SubpixelBox
+{
+    std::int64_t left = 0;
+    std::int64_t bottom = 0;
+    std::int64_t right = 0;
+    std::int64_t top = 0;
+};
+
+// The bounds of a single four-corner contour whose sides, once snapped, run
+// alternately horizontal and vertical. A side counts as vertical when it
+// leans less than one pixel in 4096 rows; a horizontal one must be exact.
+std::optional<SubpixelBox> findAxisAlignedBox(const Vector<Polygon>& polygons);
+
+// A box filled the way a rectangular path is: 8-bit coverage a side, then
+// multiplied across.
+Mask rasterizeBox(const SubpixelBox& box, int width, int height);
+
+// CGContextFillRect: the rect in 1/256 pixel, one unit off each side's
+// coverage, then multiplied across.
+Mask rasterizeFillRect(const Rect& rect, int width, int height);
+} // namespace eacp::Canvas
