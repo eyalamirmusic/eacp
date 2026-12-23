@@ -57,7 +57,13 @@ them), so two machines or builds compare by their output alone.
 `eacp-canvas`, byte for byte (`Lib/eacp/CanvasGPU/README.md`); the device cases
 print `[SKIPPED]` with no adapter. On D3D12, `EACP_CANVAS_DXC_DIRECTORY` (the
 folder holding `dxcompiler.dll`) has `CanvasComputeReplay` compile through DXC
-in place of FXC.
+in place of FXC. `EACP_CANVAS_THREAD_FUEL` and `EACP_CANVAS_SUBMISSION_FUEL` set
+its `CoverageLimits`; it prints how many submissions each slow scene took and
+the largest fuel and longest time of one submission. The `BoundedAdversarial`
+cases draw rows whose every pair of steep pieces crosses, and `WideShapes`
+edges and curves across canvases up to 6200 pixels wide, and check both the
+pixels and that no thread or submission spent more than its limits allow; the
+executor cases need no GPU.
 
 ## Scene file
 
