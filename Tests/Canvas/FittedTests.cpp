@@ -158,7 +158,7 @@ constexpr auto boxesCapDecision = "fitted map; a smoothed cap decision differs";
 constexpr auto heldOutFitted =
     "held out; zone decisions and in-between heights not exactly modelled";
 constexpr auto heldOutCubic =
-    "held out; cubic flattening not modelled, plus zone decisions";
+    "held out; zone decisions of a font with cubic outlines";
 
 EACP_CANVAS_FITTED_TEST(tFitted7Plain,
                         "Canvas/Fitted/glyphs7Plain",
@@ -371,7 +371,7 @@ EACP_CANVAS_FITTED_FONTS_TEST(tFittedLibreBodoni,
                               "Canvas/Fitted/heldOutLibreBodoni",
                               "hh2/LibreBodoni-Regular.otf",
                               false,
-                              22751,
+                              8364,
                               251,
                               heldOutCubic);
 } // namespace CanvasFittedTests

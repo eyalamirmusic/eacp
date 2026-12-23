@@ -15,7 +15,9 @@ constexpr auto sizeOfOnePhase = 100.0 / 3.0;
 constexpr auto maxPhases = 5;
 constexpr auto positionBias = 0.001;
 
-constexpr auto maxQuadSecondDifference = 0.8;
+constexpr auto maxSecondDerivative = 1.6;
+constexpr auto quadSecondDerivativePerSecondDifference = 2.0;
+constexpr auto cubicSecondDerivativePerSecondDifference = 6.0;
 constexpr auto maxHalvings = 16;
 
 constexpr auto outsetPerPixelOfSize = 0.0058083;
@@ -68,8 +70,11 @@ double largestSecondDifference(Point p0, Point p1, Point p2)
 
 void addQuad(Point p0, Point p1, Point p2, int depth, Polygon& out)
 {
-    if (depth >= maxHalvings
-        || largestSecondDifference(p0, p1, p2) <= maxQuadSecondDifference)
+    auto flatEnough =
+        quadSecondDerivativePerSecondDifference * largestSecondDifference(p0, p1, p2)
+        <= maxSecondDerivative;
+
+    if (depth >= maxHalvings || flatEnough)
     {
         out.add(p2);
         return;
@@ -84,9 +89,10 @@ void addQuad(Point p0, Point p1, Point p2, int depth, Polygon& out)
 
 void addCubic(Point p0, Point p1, Point p2, Point p3, int depth, Polygon& out)
 {
-    auto flatEnough =
-        largestSecondDifference(p0, p1, p2) <= maxQuadSecondDifference
-        && largestSecondDifference(p1, p2, p3) <= maxQuadSecondDifference;
+    auto flatEnough = cubicSecondDerivativePerSecondDifference
+                          * std::max(largestSecondDifference(p0, p1, p2),
+                                     largestSecondDifference(p1, p2, p3))
+                      <= maxSecondDerivative;
 
     if (depth >= maxHalvings || flatEnough)
     {

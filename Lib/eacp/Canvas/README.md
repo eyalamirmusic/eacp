@@ -82,9 +82,11 @@ whole sizes from 7 to 18 the glyph is also fitted vertically, as below.
 - The pen's x moves down onto one of `clamp(ceil((100 / 3) / size), 1, 5)`
   phases per pixel, `floor((x + 0.001) * phases) / phases`; its y moves down
   to a whole pixel, `floor(y + 0.001)`. Nothing else shifts or scales.
-- Quads are halved at t = 1/2 until the larger of `|P0 - 2 P1 + P2|` per
-  axis is at most 0.8 pixel, 16 halvings at most; cubics until both of their
-  second differences are.
+- Curves are halved at t = 1/2, 16 halvings at most, until their second
+  derivative is at most 1.6 pixels along each axis: for a quad, twice the
+  larger of `|P0 - 2 P1 + P2|` per axis; for a cubic, six times the larger of
+  its two second differences, so 0.8 and 0.2667 pixel. Hinting in CFF fonts
+  (stems, blue zones) changes nothing.
 - The contours fill by the general route with the non-zero rule, never the
   box route.
 - Font smoothing has a level from the ink's luminance, Rec. 709 weights on
@@ -134,5 +136,4 @@ Smoothed text is approximate: round tops at the x-height come out up to
 48/255 short and the cap decision misses more often.
 
 Not modelled: Helvetica, Times, Menlo and Geneva are fitted some other way,
-and the rule is up to 255/255 off on them at most sizes. CFF cubics flatten
-differently from the rule above even unfitted.
+and the rule is up to 255/255 off on them at most sizes.
