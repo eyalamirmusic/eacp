@@ -13,6 +13,16 @@ namespace
 constexpr int glyphPadding = 1;
 constexpr int maxShapedStrings = 16384;
 constexpr int maxPhasesPerPixel = 16;
+
+FontMetrics inPoints(const FontMetrics& pixels, float sourceScale)
+{
+    const auto scale = sourceScale > 0.f ? sourceScale : 1.f;
+
+    return {pixels.ascent / scale,
+            pixels.descent / scale,
+            pixels.leading / scale,
+            pixels.advance / scale};
+}
 } // namespace
 
 void GlyphAtlas::Page::markDirty(int x, int y, int width, int height)
@@ -157,13 +167,21 @@ FontMetrics GlyphAtlas::metrics(const FontVariant& variant, int face) const
 
     const auto& source = faces[face].source;
 
-    auto pixels = source->metrics(variant);
-    const auto scale = source->scale() > 0.f ? source->scale() : 1.f;
+    return inPoints(source->metrics(variant), source->scale());
+}
 
-    return {pixels.ascent / scale,
-            pixels.descent / scale,
-            pixels.leading / scale,
-            pixels.advance / scale};
+FaceMetrics
+    GlyphAtlas::faceMetrics(int font, const FontVariant& variant, int face) const
+{
+    if (face < 0 || face >= faces.size())
+        return {};
+
+    const auto& source = faces[face].source;
+
+    auto result = source->faceMetrics(font, variant);
+    result.metrics = inPoints(result.metrics, source->scale());
+
+    return result;
 }
 
 FontMetrics GlyphAtlas::metrics(FontStyle style, int face) const

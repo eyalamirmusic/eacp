@@ -199,6 +199,84 @@ auto tFallbackRunsAreNumbered = test("Shaping/fallbackFacesAreNumbered") = []
     check(again.glyphs[0].key.font == run.glyphs[1].key.font);
 };
 
+auto tFaceMetrics = test("Shaping/fallbackFacesReportTheirOwnMetrics") = []
+{
+    const auto small = GlyphRasterizer {requestFor(fallbackFamily(), 32.f)};
+    const auto large = GlyphRasterizer {requestFor(fallbackFamily(), 64.f)};
+
+    if (!hasFamily(small, fallbackFamily()))
+        return;
+
+    const auto requested = small.faceMetrics(0, {});
+
+    check(requested.family == small.resolvedFamily());
+    check(requested.metrics.ascent == small.metrics(FontVariant {}).ascent);
+    check(requested.metrics.descent == small.metrics(FontVariant {}).descent);
+    check(small.faceMetrics(1000, {}).family == requested.family,
+          "a font the source never numbered is answered for as the requested one");
+
+    const auto fallbackOf = [](const GlyphRasterizer& rasterizer)
+    {
+        const auto run = rasterizer.shape(fallbackCodepoint(), {});
+
+        return rasterizer.faceMetrics(run.glyphs[0].key.font, {});
+    };
+
+    const auto fallback = fallbackOf(small);
+    const auto doubled = fallbackOf(large);
+
+    check(!fallback.family.empty());
+    check(fallback.family != requested.family);
+    check(fallback.metrics.ascent > 0.f);
+    check(fallback.metrics.ascent != requested.metrics.ascent
+          || fallback.metrics.descent != requested.metrics.descent
+          || fallback.metrics.advance != requested.metrics.advance);
+
+    check(doubled.family == fallback.family);
+    check(Maths::nearlyEqual(
+        doubled.metrics.ascent, fallback.metrics.ascent * 2.f, 0.1f));
+    check(Maths::nearlyEqual(
+        doubled.metrics.descent, fallback.metrics.descent * 2.f, 0.1f));
+};
+
+auto tMeasuredFaces = test("Shaping/rendererMeasuresTheFacesUsed") = []
+{
+    const auto rasterizer = GlyphRasterizer {requestFor(fallbackFamily())};
+
+    if (!hasFamily(rasterizer, fallbackFamily()))
+        return;
+
+    const auto font = Font {fallbackFamily(), 32.f};
+    const auto missing = std::string {fallbackCodepoint()};
+    const auto mixed = "a" + missing + "z" + missing;
+
+    auto renderer = TextRenderer {32.f, fallbackFamily()};
+    renderer.setViewport({320.f, 64.f}, 1.f);
+
+    const auto atOne = renderer.measureWithFaces(mixed, font);
+
+    check(atOne.width == renderer.measure(mixed, font));
+    check(atOne.faces.size() == 2, "each face is listed once");
+    check(!atOne.faces[0].fallback);
+    check(atOne.faces[1].fallback);
+
+    const auto alone = renderer.measureWithFaces(missing, font);
+
+    check(alone.faces.size() == 1);
+    check(alone.faces[0].fallback);
+    check(renderer.measureWithFaces("", font).faces.empty());
+
+    renderer.setViewport({320.f, 64.f}, 2.f);
+
+    const auto atTwo = renderer.measureWithFaces(mixed, font);
+
+    check(atTwo.faces.size() == 2);
+    check(Maths::nearlyEqual(atTwo.faces[1].face.metrics.ascent,
+                             atOne.faces[1].face.metrics.ascent,
+                             0.1f),
+          "metrics are in points whatever the scale");
+};
+
 auto tWeightsDrawDifferently =
     test("Shaping/weightsTheFamilyHasDrawDifferently") = []
 {

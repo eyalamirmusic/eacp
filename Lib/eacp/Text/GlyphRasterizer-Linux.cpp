@@ -552,14 +552,40 @@ struct GlyphRasterizer::Native
     FontMetrics metrics(const FontVariant& variant) const
     {
         const auto lock = Threads::ScopedLock {fontSystem().mutex};
-
-        auto result = FontMetrics {};
         const auto* sized = variantFace(variant);
 
-        if (sized == nullptr)
-            return result;
+        return sized != nullptr ? metricsOf(*sized) : FontMetrics {};
+    }
 
-        auto* face = sized->face.get();
+    FaceMetrics faceMetrics(int font, const FontVariant& variant) const
+    {
+        const auto lock = Threads::ScopedLock {fontSystem().mutex};
+
+        if (const auto* fallback = font != 0 ? fontAt(font, variant) : nullptr)
+            return {familyNameOf(*fallback), metricsOf(*fallback)};
+
+        const auto* requested = variantFace(variant);
+
+        if (requested == nullptr)
+            return {};
+
+        return {resolved, metricsOf(*requested)};
+    }
+
+    static std::string familyNameOf(const LinuxSizedFace& sized)
+    {
+        if (sized.memory != nullptr)
+            return sized.memory->family;
+
+        const auto* name = sized.face->family_name;
+
+        return name != nullptr ? name : "";
+    }
+
+    static FontMetrics metricsOf(const LinuxSizedFace& sized)
+    {
+        auto result = FontMetrics {};
+        auto* face = sized.face.get();
         const auto& sizeMetrics = face->size->metrics;
 
         if (FT_IS_SCALABLE(face))
@@ -573,7 +599,7 @@ struct GlyphRasterizer::Native
         }
         else
         {
-            const auto strike = sized->bitmapScale;
+            const auto strike = sized.bitmapScale;
 
             result.ascent = sizeMetrics.ascender / 64.f * strike;
             result.descent = -sizeMetrics.descender / 64.f * strike;
@@ -584,7 +610,7 @@ struct GlyphRasterizer::Native
         // Some faces report a line shorter than ascent plus descent.
         result.leading = std::max(0.f, result.leading);
 
-        result.advance = advanceOf(*sized, FT_Get_Char_Index(face, 'M'));
+        result.advance = advanceOf(sized, FT_Get_Char_Index(face, 'M'));
 
         return result;
     }
@@ -1181,6 +1207,11 @@ std::string GlyphRasterizer::resolvedFamily() const
 FontMetrics GlyphRasterizer::metrics(const FontVariant& variant) const
 {
     return impl->metrics(variant);
+}
+
+FaceMetrics GlyphRasterizer::faceMetrics(int font, const FontVariant& variant) const
+{
+    return impl->faceMetrics(font, variant);
 }
 
 float GlyphRasterizer::scale() const

@@ -128,15 +128,11 @@ float TextRenderer::layout(std::string_view text,
                            Graphics::Point pen,
                            const Graphics::Color& color,
                            const Font& font,
-                           bool emit,
                            Vector<PlacedGlyph>* into)
 {
     const auto face = faceFor(font);
     const auto shaped = atlas->shape(text, font.variant(), face);
     const auto spacing = font.letterSpacing;
-
-    if (!emit && spacing == 0.f)
-        return shaped.advance;
 
     auto tracking = 0.f;
     auto previousCluster = -1;
@@ -150,7 +146,7 @@ float TextRenderer::layout(std::string_view text,
 
         const auto& glyph = placed.slot;
 
-        if (!emit || !glyph.valid || glyph.empty)
+        if (!glyph.valid || glyph.empty)
             continue;
 
         const auto glyphPen =
@@ -314,7 +310,7 @@ float TextRenderer::draw(std::string_view text,
     if (!glyphs.has_value())
         begin();
 
-    return layout(text, baselineLeft, color, font, true);
+    return layout(text, baselineLeft, color, font);
 }
 
 float TextRenderer::layoutInto(Vector<PlacedGlyph>& into,
@@ -322,7 +318,7 @@ float TextRenderer::layoutInto(Vector<PlacedGlyph>& into,
                                Graphics::Point baselineLeft,
                                const Font& font)
 {
-    return layout(text, baselineLeft, Graphics::Color::white(), font, true, &into);
+    return layout(text, baselineLeft, Graphics::Color::white(), font, &into);
 }
 
 void TextRenderer::drawGlyph(const PlacedGlyph& glyph,
@@ -349,9 +345,67 @@ float TextRenderer::measure(std::string_view text, FontStyle style)
     return measure(text, font);
 }
 
+namespace
+{
+float spacedAdvance(const ShapedText& shaped, float spacing)
+{
+    if (spacing == 0.f)
+        return shaped.advance;
+
+    auto tracking = 0.f;
+    auto previousCluster = -1;
+
+    for (const auto& placed: shaped.glyphs)
+    {
+        if (previousCluster >= 0 && placed.cluster != previousCluster)
+            tracking += spacing;
+
+        previousCluster = placed.cluster;
+    }
+
+    return shaped.advance + tracking;
+}
+
+Vector<int> distinctFonts(const ShapedText& shaped)
+{
+    auto fonts = Vector<int> {};
+
+    for (const auto& placed: shaped.glyphs)
+        if (std::find(fonts.begin(), fonts.end(), placed.key.font) == fonts.end())
+            fonts.add(placed.key.font);
+
+    return fonts;
+}
+} // namespace
+
 float TextRenderer::measure(std::string_view text, const Font& font)
 {
-    return layout(text, {}, Graphics::Color::white(), font, false);
+    const auto face = faceFor(font);
+
+    return spacedAdvance(atlas->shape(text, font.variant(), face),
+                         font.letterSpacing);
+}
+
+MeasuredText TextRenderer::measureWithFaces(std::string_view text, const Font& font)
+{
+    const auto face = faceFor(font);
+    const auto shaped = atlas->shape(text, font.variant(), face);
+
+    auto result = MeasuredText {};
+    result.width = spacedAdvance(shaped, font.letterSpacing);
+
+    for (const auto shapedFont: distinctFonts(shaped))
+    {
+        const auto fallback = shapedFont != 0;
+        auto measured = atlas->faceMetrics(shapedFont, font.variant(), face);
+
+        if (!fallback)
+            measured.metrics = metrics(font);
+
+        result.faces.add({std::move(measured), fallback});
+    }
+
+    return result;
 }
 
 void TextRenderer::flush(GPU::RenderPass& pass)

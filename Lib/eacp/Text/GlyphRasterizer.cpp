@@ -20,6 +20,11 @@ SubpixelGrid coreGraphicsGrid(float pixelSize)
 }
 } // namespace
 
+FaceMetrics GlyphSource::faceMetrics(int, const FontVariant& variant) const
+{
+    return {{}, metrics(variant)};
+}
+
 FontMetrics GlyphRasterizer::metrics(FontStyle style) const
 {
     return metrics(variantOf(style));

@@ -74,6 +74,30 @@ the first one installed.
 are copied. The returned family is the one a `FontRequest` resolves, which
 may differ from the name the caller knew it by.
 
+## Fallback faces
+
+A character the requested face lacks is drawn from a face the platform picks.
+`TextRenderer::measureWithFaces` returns the width `measure` does and each
+face the text is drawn in, once, with its family and its metrics in points at
+the font's size:
+
+```cpp
+const auto measured = text.measureWithFaces("Latin 漢字", font);
+
+for (const auto& [face, fallback]: measured.faces)
+    ascent = std::max(ascent, face.metrics.ascent);
+```
+
+The requested face is listed only when it draws a glyph, `fallback` false and
+its metrics those of `metrics(font)`; text drawn wholly in another face lists
+that one alone, and empty text none. A character no face has counts for the
+face that draws its placeholder.
+
+Underneath, `GlyphSource::faceMetrics` answers for the `GlyphKey::font` of a
+glyph it shaped. Android does not tell which face drew a character, so there
+every glyph counts for the requested one, as it does for a `GlyphSource` that
+does not override `faceMetrics`.
+
 ## Bidi
 
 `bidiRuns` applies the Unicode Bidirectional Algorithm (UAX #9) to a

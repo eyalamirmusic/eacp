@@ -158,6 +158,11 @@ Costs:
 - `drawLayer` is one quad of a texture rendered before the pass; its opacity
   is a uniform, so animating it re-renders nothing.
 
+`ComponentHost::measureTextWithFaces` is `measureText` with the family and
+metrics of each face the text is drawn in, for a line that has to hold a
+fallback face's ascent and descent as well as the font's own
+(`Lib/eacp/Text/README.md`, "Fallback faces").
+
 Clips intersect with every clip in force and never widen. A rounded
 `reduceClipRegion` cuts by the distance field and costs a clip change; at most
 two rounded clips cut at once, a third narrowing to its rect only.

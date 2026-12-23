@@ -69,6 +69,10 @@ public:
 
     virtual FontMetrics metrics(const FontVariant& variant) const = 0;
 
+    // font is a GlyphKey's, from shape() on this source. The requested face's
+    // when the source cannot tell.
+    virtual FaceMetrics faceMetrics(int font, const FontVariant& variant) const;
+
     virtual ShapedRun shape(std::string_view text,
                             const FontVariant& variant) const = 0;
 
@@ -101,6 +105,9 @@ public:
     // In device pixels.
     FontMetrics metrics(const FontVariant& variant) const override;
     FontMetrics metrics(FontStyle style) const;
+
+    // In device pixels.
+    FaceMetrics faceMetrics(int font, const FontVariant& variant) const override;
 
     float scale() const override;
 

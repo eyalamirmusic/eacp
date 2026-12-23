@@ -58,6 +58,12 @@ public:
     // Callable before the first frame. A component asks through
     // Component::measureText instead.
     float measureText(std::string_view text, const Font& font) const;
+
+    // measureText's width and, in points, the metrics of each face the text is
+    // drawn in, fallback faces included.
+    Text::MeasuredText measureTextWithFaces(std::string_view text,
+                                            const Font& font) const;
+
     float getLineHeight(const Font& font) const;
     float getAscent(const Font& font) const;
 
