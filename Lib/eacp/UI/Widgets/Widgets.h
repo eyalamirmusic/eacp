@@ -144,6 +144,25 @@ public:
     bool hasSelection() const;
     std::string getSelectedText() const;
 
+    enum class EditKind
+    {
+        Typing,
+        Paste,
+        Cut,
+        DeleteBackwards,
+        DeleteForwards
+    };
+
+    // Before the editor's own handling; true consumes the key. May delete the
+    // editor.
+    std::function<bool(const KeyEvent&)> onKeyDown = [](const KeyEvent&)
+    { return false; };
+
+    // Before a user's edit, with the text going in (empty when deleting); false
+    // refuses it. May delete the editor.
+    std::function<bool(EditKind, const std::string&)> onBeforeEdit =
+        [](EditKind, const std::string&) { return true; };
+
     std::function<void(const std::string&)> onTextChange = [](const std::string&) {};
 
     std::function<void(bool focused)> onFocusChange = [](bool) {};
@@ -175,6 +194,10 @@ private:
     int selectionRight() const;
 
     void moveCaret(int position, bool extendSelection);
+
+    // False once the editor is deleted, too: touch no member after it.
+    bool allowsEdit(EditKind kind, const std::string& textGoingIn);
+
     void replaceSelection(const std::string& with);
     void deleteBackwards();
     void deleteForwards();

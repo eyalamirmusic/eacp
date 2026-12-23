@@ -1,8 +1,10 @@
 #include "Common.h"
 
 #include <NanoTest/NanoTest.h>
+#include <eacp/Core/App/Clipboard.h>
 #include <eacp/Core/Utils/Strings.h>
 
+#include <optional>
 #include <string>
 
 // What an editor does to its own string, which is the half that has nothing to
@@ -56,6 +58,102 @@ struct TextEditorHarness
     ComponentHost host;
     Component root;
     TextEditor editor;
+};
+
+KeyEvent editorShortcut(const std::string& characters)
+{
+    auto event = typed(characters);
+    event.modifiers.command = true;
+
+    return event;
+}
+
+struct EditorClipboardGuard
+{
+    ~EditorClipboardGuard()
+    {
+        if (!previous.empty())
+            Clipboard::copyText(previous);
+    }
+
+    bool holds(const std::string& text) const
+    {
+        return Clipboard::copyText(text) && Clipboard::getText() == text;
+    }
+
+    std::string previous = Clipboard::getText();
+};
+
+struct EditRecorder
+{
+    EditRecorder(TextEditor& editor, bool allow)
+    {
+        editor.onBeforeEdit =
+            [this, allow](TextEditor::EditKind kindToUse, const std::string& text)
+        {
+            ++asked;
+            kind = kindToUse;
+            textGoingIn = text;
+            return allow;
+        };
+
+        editor.onTextChange = [this](const std::string&) { ++changed; };
+    }
+
+    int asked = 0;
+    int changed = 0;
+    std::optional<TextEditor::EditKind> kind;
+    std::string textGoingIn;
+};
+
+void checkRefused(const KeyEvent& event,
+                  TextEditor::EditKind kind,
+                  const std::string& textGoingIn,
+                  bool withSelection)
+{
+    auto harness = TextEditorHarness {"abcd"};
+    auto& editor = harness.editor;
+
+    editor.setCaretPosition(1);
+
+    if (withSelection)
+    {
+        harness.press(shifted(eacp::Graphics::KeyCode::RightArrow));
+        harness.press(shifted(eacp::Graphics::KeyCode::RightArrow));
+    }
+
+    auto caret = editor.getCaretPosition();
+    auto selected = editor.getSelectedText();
+    auto recorder = EditRecorder {editor, false};
+
+    check(editor.keyDown(event), "a refused edit still takes the key");
+
+    check(recorder.asked == 1);
+    check(recorder.kind == kind);
+    check(recorder.textGoingIn == textGoingIn);
+    check(recorder.changed == 0);
+
+    check(editor.getText() == "abcd");
+    check(editor.getCaretPosition() == caret);
+    check(editor.getSelectedText() == selected);
+}
+
+struct DeletableEditorHarness
+{
+    DeletableEditorHarness()
+    {
+        host.setBounds({0.f, 0.f, 300.f, 40.f});
+        host.setRootComponent(root);
+
+        root.setBounds({0.f, 0.f, 300.f, 40.f});
+        root.addAndMakeVisible(*editor);
+        editor->setBounds({0.f, 0.f, 300.f, 30.f});
+        editor->grabKeyboardFocus();
+    }
+
+    ComponentHost host;
+    Component root;
+    std::optional<TextEditor> editor {std::in_place, "abc"};
 };
 
 // A two-byte character, so anything treating the string as bytes shows up.
@@ -456,4 +554,173 @@ auto tFocusIsReported = test("TextEditor/takingAndLosingTheKeyboardIsReported") 
     harness.editor.grabKeyboardFocus();
 
     check(reported.size() == 2 && !reported[0] && reported[1]);
+};
+
+auto tConsumedKey = test("TextEditor/aConsumedKeyNeverReachesTheEditor") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+    auto returns = 0;
+
+    harness.editor.onKeyDown = [](const KeyEvent&) { return true; };
+    harness.editor.onReturnKey = [&returns](const std::string&) { ++returns; };
+
+    check(harness.editor.keyDown(typed("z")));
+    check(harness.editor.keyDown(keyOf(eacp::Graphics::KeyCode::Home)));
+    check(harness.editor.keyDown(keyOf(eacp::Graphics::KeyCode::Return)));
+    check(harness.editor.keyDown(editorShortcut("a")));
+
+    check(harness.editor.getText() == "abc");
+    check(harness.editor.getCaretPosition() == 3);
+    check(!harness.editor.hasSelection());
+    check(returns == 0);
+};
+
+auto tPassedKey = test("TextEditor/aKeyTheHandlerPassesOnIsHandledAsUsual") = []
+{
+    auto harness = TextEditorHarness {};
+    auto seen = std::string {};
+
+    harness.editor.onKeyDown = [&](const KeyEvent& event)
+    {
+        check(harness.editor.getText().empty(), "called before the edit");
+        seen += event.characters;
+        return false;
+    };
+
+    check(harness.editor.keyDown(typed("a")));
+    check(seen == "a");
+    check(harness.editor.getText() == "a");
+
+    harness.editor.setText({});
+    check(!harness.editor.keyDown(keyOf(eacp::Graphics::KeyCode::Tab, "\t")));
+};
+
+auto tRefusedTyping = test("TextEditor/refusedTypingChangesNothing") = []
+{
+    checkRefused(typed("é"), TextEditor::EditKind::Typing, "é", false);
+    checkRefused(typed("z"), TextEditor::EditKind::Typing, "z", true);
+};
+
+auto tRefusedDeletes = test("TextEditor/aRefusedDeleteChangesNothing") = []
+{
+    const auto backwards = keyOf(eacp::Graphics::KeyCode::Delete);
+    const auto forwards = keyOf(eacp::Graphics::KeyCode::ForwardDelete);
+
+    for (auto withSelection: {false, true})
+    {
+        checkRefused(
+            backwards, TextEditor::EditKind::DeleteBackwards, {}, withSelection);
+        checkRefused(
+            forwards, TextEditor::EditKind::DeleteForwards, {}, withSelection);
+    }
+};
+
+auto tRefusedClipboardEdits =
+    test("TextEditor/aRefusedCutOrPasteChangesNothing") = []
+{
+    const auto clipboard = EditorClipboardGuard {};
+
+    checkRefused(editorShortcut("x"), TextEditor::EditKind::Cut, {}, true);
+
+    if (!clipboard.holds("pasted"))
+        return;
+
+    checkRefused(
+        editorShortcut("v"), TextEditor::EditKind::Paste, "pasted", false);
+    checkRefused(editorShortcut("v"), TextEditor::EditKind::Paste, "pasted", true);
+};
+
+auto tAllowedEdits = test("TextEditor/anAllowedEditIsAskedAboutOnceAndMade") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+    auto recorder = EditRecorder {harness.editor, true};
+
+    harness.press(typed("d"));
+    check(harness.editor.getText() == "abcd");
+    check(recorder.asked == 1 && recorder.changed == 1);
+
+    harness.press(keyOf(eacp::Graphics::KeyCode::Delete));
+    check(harness.editor.getText() == "abc");
+    check(recorder.asked == 2 && recorder.changed == 2);
+};
+
+auto tNothingToEdit = test("TextEditor/onlyAUsersRealEditIsAskedAbout") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+    auto recorder = EditRecorder {harness.editor, true};
+
+    harness.press(keyOf(eacp::Graphics::KeyCode::ForwardDelete));
+    harness.press(editorShortcut("x"));
+    harness.editor.setText("def", true);
+
+    harness.editor.setReadOnly(true);
+    harness.press(typed("z"));
+    harness.press(keyOf(eacp::Graphics::KeyCode::Delete));
+
+    check(recorder.asked == 0);
+    check(harness.editor.getText() == "def");
+};
+
+auto tEditAfterHandlerSetsText =
+    test("TextEditor/anAllowedEditAppliesToWhatTheHandlerLeft") = []
+{
+    auto harness = TextEditorHarness {"a long text"};
+
+    harness.editor.onBeforeEdit = [&](TextEditor::EditKind, const std::string&)
+    {
+        harness.editor.setText("xy");
+        return true;
+    };
+
+    harness.press(keyOf(eacp::Graphics::KeyCode::Delete));
+
+    check(harness.editor.getText() == "x");
+    check(harness.editor.getCaretPosition() == 1);
+};
+
+auto tKeyHandlerDeletesEditor =
+    test("TextEditor/theKeyHandlerMayDeleteTheEditor") = []
+{
+    for (auto consumed: {true, false})
+    {
+        auto harness = DeletableEditorHarness {};
+
+        harness.editor->onKeyDown = [&harness, consumed](const KeyEvent&)
+        {
+            harness.editor.reset();
+            return consumed;
+        };
+
+        check(harness.host.dispatchKeyEvent(typed("z")), "the key is taken");
+        check(!harness.editor.has_value());
+    }
+};
+
+auto tEditHandlerDeletesEditor =
+    test("TextEditor/theEditHandlerMayDeleteTheEditor") = []
+{
+    const auto clipboard = EditorClipboardGuard {};
+    clipboard.holds("pasted");
+
+    for (const auto& event: {typed("z"),
+                             keyOf(eacp::Graphics::KeyCode::Delete),
+                             keyOf(eacp::Graphics::KeyCode::ForwardDelete),
+                             editorShortcut("x"),
+                             editorShortcut("v")})
+    {
+        for (auto allowed: {true, false})
+        {
+            auto harness = DeletableEditorHarness {};
+            harness.editor->selectAll();
+
+            harness.editor->onBeforeEdit =
+                [&harness, allowed](TextEditor::EditKind, const std::string&)
+            {
+                harness.editor.reset();
+                return allowed;
+            };
+
+            check(harness.host.dispatchKeyEvent(event), "the key is taken");
+        }
+    }
 };

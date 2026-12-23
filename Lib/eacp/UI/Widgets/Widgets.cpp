@@ -458,6 +458,14 @@ std::string TextEditor::getSelectedText() const
                        (std::size_t) (selectionRight() - selectionLeft()));
 }
 
+bool TextEditor::allowsEdit(EditKind kind, const std::string& textGoingIn)
+{
+    auto self = SafePointer<TextEditor> {this};
+    auto handler = onBeforeEdit;
+
+    return handler(kind, textGoingIn) && self.get() != nullptr;
+}
+
 void TextEditor::replaceSelection(const std::string& with)
 {
     if (readOnly)
@@ -478,32 +486,28 @@ void TextEditor::replaceSelection(const std::string& with)
 
 void TextEditor::deleteBackwards()
 {
-    if (readOnly)
+    if (readOnly || (!hasSelection() && caret == 0))
+        return;
+
+    if (!allowsEdit(EditKind::DeleteBackwards, {}))
         return;
 
     if (!hasSelection())
-    {
-        if (caret == 0)
-            return;
-
         selectionStart = previousCharacter(caret);
-    }
 
     replaceSelection({});
 }
 
 void TextEditor::deleteForwards()
 {
-    if (readOnly)
+    if (readOnly || (!hasSelection() && caret >= (int) text.size()))
+        return;
+
+    if (!allowsEdit(EditKind::DeleteForwards, {}))
         return;
 
     if (!hasSelection())
-    {
-        if (caret >= (int) text.size())
-            return;
-
         selectionStart = nextCharacter(caret);
-    }
 
     replaceSelection({});
 }
@@ -617,7 +621,8 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
         if (hasSelection())
             Clipboard::copyText(getSelectedText());
 
-        if (pressed == "x" && !readOnly)
+        if (pressed == "x" && !readOnly
+            && (!hasSelection() || allowsEdit(EditKind::Cut, {})))
             replaceSelection({});
 
         return true;
@@ -626,7 +631,12 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
     if (pressed == "v")
     {
         if (!readOnly && Clipboard::hasText())
-            replaceSelection(Clipboard::getText());
+        {
+            auto pasted = Clipboard::getText();
+
+            if (allowsEdit(EditKind::Paste, pasted))
+                replaceSelection(pasted);
+        }
 
         return true;
     }
@@ -637,6 +647,12 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
 bool TextEditor::keyDown(const KeyEvent& event)
 {
     using namespace eacp::Graphics;
+
+    auto self = SafePointer<TextEditor> {this};
+    auto handler = onKeyDown;
+
+    if (handler(event) || self.get() == nullptr)
+        return true;
 
     if (handleClipboardKey(event))
         return true;
@@ -693,7 +709,8 @@ bool TextEditor::keyDown(const KeyEvent& event)
     if (static_cast<unsigned char>(event.characters.front()) < 0x20)
         return false;
 
-    replaceSelection(event.characters);
+    if (allowsEdit(EditKind::Typing, event.characters))
+        replaceSelection(event.characters);
 
     return true;
 }
