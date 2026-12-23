@@ -6,6 +6,7 @@
 // first that does (x and row from the bottom), or "unsupported" / "tooWide".
 
 #include "Common.h"
+#include "ComputeCommon.h"
 
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/GPU/Shader/Dxc.h>
@@ -62,6 +63,9 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "no GPU device\n");
         return 1;
     }
+
+    if (useDevice)
+        CanvasComputeCommon::requireAdapter();
 
     std::printf("# backend %s adapter %s\n",
                 argv[1],

@@ -33,6 +33,9 @@ if (TARGET eacp-canvas-gpu)
     add_executable(CanvasComputeReplay ComputeReplay.cpp)
     target_link_libraries(CanvasComputeReplay PRIVATE eacp-canvas-gpu NanoTest)
 
+    add_executable(CanvasComputeBench ComputeBench.cpp)
+    target_link_libraries(CanvasComputeBench PRIVATE eacp-canvas-gpu NanoTest)
+
     # The compute canvas against eacp-canvas, byte for byte, on the CPU executor
     # and on the GPU; the device cases print [SKIPPED] with no adapter.
     nano_add_executable(CanvasComputeTests

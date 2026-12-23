@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "ComputeCommon.h"
 
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/CanvasGPU/CoverageKernels.h>
@@ -187,6 +188,9 @@ void checkBound(const std::string& test,
         reportSkipped(test, "no GPU adapter");
         return;
     }
+
+    if (backend == Backend::device)
+        CanvasComputeCommon::requireAdapter();
 
     auto outcome = drawAll(scenes, backend, limits);
     const auto& worst = outcome.worst;

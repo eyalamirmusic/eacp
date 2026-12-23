@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "ComputeCommon.h"
 
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/Core/Utils/Random.h>
@@ -97,6 +98,9 @@ bool canRun(const std::string& test, Backend backend)
         reportSkipped(test, "no GPU adapter");
         return false;
     }
+
+    if (backend == Backend::device)
+        CanvasComputeCommon::requireAdapter();
 
     return true;
 }

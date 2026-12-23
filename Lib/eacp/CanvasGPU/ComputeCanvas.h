@@ -46,7 +46,22 @@ struct CoverageStatistics
     double longestSubmission = 0;
     std::int64_t longestSubmissionUsed = 0;
 
+    // Coverage and paint submissions from commit to completion.
     double coverageSeconds = 0;
+
+    // Where a canvas's time went, in seconds: edges flattened, clipped and
+    // stepped on the CPU; rows grouped and bounded; buffers filled; the GPU
+    // time the API reports for the submissions where it does (zero elsewhere);
+    // state read back.
+    double edgeSeconds = 0;
+    double planSeconds = 0;
+    double uploadSeconds = 0;
+    double gpuSeconds = 0;
+    double readbackSeconds = 0;
+
+    // Fills and clips drawn, and paints they took.
+    int fills = 0;
+    int paints = 0;
 };
 
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
@@ -98,6 +113,7 @@ private:
     void cover(const Vector<Canvas::Polygon>& polygons, Canvas::FillRule rule);
     void coverEdges(const Canvas::EdgePieces& edges, Canvas::FillRule rule);
     void paint();
+    void paintWith(unsigned mode);
 
     int width;
     int height;

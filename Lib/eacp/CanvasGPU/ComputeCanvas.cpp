@@ -77,6 +77,9 @@ struct ComputeCanvas::Engine
     virtual Vector<std::uint32_t> readClip() = 0;
     virtual void writeClip(const Vector<std::uint32_t>& words) = 0;
     virtual Vector<std::uint32_t> readTarget() = 0;
+
+    // GPU seconds the API reported for the submissions so far.
+    double gpuSeconds = 0;
 };
 
 namespace
@@ -282,11 +285,12 @@ private:
         auto commands = device.makeCommandBuffer();
 
         {
-            auto pass = commands.beginCompute();
+            auto pass = commands.beginCompute("canvas");
             pass.dispatch(program, count);
         }
 
         commands.commit();
+        gpuSeconds += commands.timings().milliseconds / 1000;
     }
 
     Vector<std::uint32_t> read(const GPU::Buffer& buffer) const
@@ -447,8 +451,13 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
 {
     using CoverageCost::maxStep;
 
-    for (const auto& group: groupRows(edges, limits.scratchWords))
+    auto planned = std::chrono::steady_clock::now();
+    auto groups = groupRows(edges, limits.scratchWords);
+    stats.planSeconds += secondsSince(planned);
+
+    for (const auto& group: groups)
     {
+        planned = std::chrono::steady_clock::now();
         auto slots = group.pixelRows.size();
         auto remaining = Vector<double> {};
         auto done = Vector<char> {};
@@ -461,7 +470,10 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
             done.add(false);
         }
 
+        stats.planSeconds += secondsSince(planned);
+        auto uploadStarted = std::chrono::steady_clock::now();
         engine->beginCover(group, rule);
+        stats.uploadSeconds += secondsSince(uploadStarted);
         auto unfinished = slots;
 
         while (unfinished > 0)
@@ -494,8 +506,12 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
             require(bound <= limits.submissionFuel,
                     "eacp-canvas-gpu: submission bound exceeded");
 
+            auto gpuBefore = engine->gpuSeconds;
             auto seconds = engine->dispatchCover(items);
+            stats.gpuSeconds += engine->gpuSeconds - gpuBefore;
+            auto readStarted = std::chrono::steady_clock::now();
             auto state = engine->readState();
+            stats.readbackSeconds += secondsSince(readStarted);
             auto submissionUsed = std::int64_t {0};
 
             for (auto k = 0; k < grants.size(); ++k)
@@ -544,37 +560,64 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
 
 void ComputeCanvas::coverPath(const Path& path, FillRule rule)
 {
+    auto started = std::chrono::steady_clock::now();
     auto polygons = flatten(path);
 
     if (!hasCurves(path))
         if (auto box = findAxisAlignedBox(polygons))
         {
-            engine->setCoverage(widen(rasterizeBox(*box, width, height)));
+            auto words = widen(rasterizeBox(*box, width, height));
+            stats.edgeSeconds += secondsSince(started);
+            auto uploadStarted = std::chrono::steady_clock::now();
+            engine->setCoverage(words);
+            stats.uploadSeconds += secondsSince(uploadStarted);
             return;
         }
 
-    coverEdges(buildEdgePieces(polygons, width, height), rule);
+    auto edges = buildEdgePieces(polygons, width, height);
+    stats.edgeSeconds += secondsSince(started);
+    coverEdges(edges, rule);
 }
 
 void ComputeCanvas::cover(const Vector<Polygon>& polygons, FillRule rule)
 {
-    coverEdges(buildEdgePieces(polygons, width, height), rule);
+    auto started = std::chrono::steady_clock::now();
+    auto edges = buildEdgePieces(polygons, width, height);
+    stats.edgeSeconds += secondsSince(started);
+    coverEdges(edges, rule);
 }
 
 void ComputeCanvas::paint()
 {
-    engine->paint(PaintKernel::paintMode, hasClip);
+    paintWith(PaintKernel::paintMode);
+}
+
+void ComputeCanvas::paintWith(unsigned mode)
+{
+    auto started = std::chrono::steady_clock::now();
+    auto gpuBefore = engine->gpuSeconds;
+    engine->paint(mode, hasClip);
+    stats.gpuSeconds += engine->gpuSeconds - gpuBefore;
+    stats.coverageSeconds += secondsSince(started);
+    ++stats.paints;
 }
 
 void ComputeCanvas::fill(const Path& path, FillRule rule)
 {
+    ++stats.fills;
     coverPath(path, rule);
     paint();
 }
 
 void ComputeCanvas::fillRect(const Rect& rect)
 {
-    engine->setCoverage(widen(rasterizeFillRect(rect, width, height)));
+    ++stats.fills;
+    auto started = std::chrono::steady_clock::now();
+    auto words = widen(rasterizeFillRect(rect, width, height));
+    stats.edgeSeconds += secondsSince(started);
+    auto uploadStarted = std::chrono::steady_clock::now();
+    engine->setCoverage(words);
+    stats.uploadSeconds += secondsSince(uploadStarted);
     paint();
 }
 
@@ -582,16 +625,19 @@ void ComputeCanvas::fillGlyph(const Path& outline,
                               const GlyphStyle& style,
                               Point pen)
 {
-    cover(glyphContours(outline, style, glyphOrigin(pen, style.size)),
-          FillRule::nonZero);
+    ++stats.fills;
+    auto started = std::chrono::steady_clock::now();
+    auto polygons = glyphContours(outline, style, glyphOrigin(pen, style.size));
+    stats.edgeSeconds += secondsSince(started);
+    cover(polygons, FillRule::nonZero);
     paint();
 }
 
 void ComputeCanvas::clip(const Path& path, FillRule rule)
 {
+    ++stats.fills;
     coverPath(path, rule);
-    engine->paint(hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode,
-                  hasClip);
+    paintWith(hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode);
     hasClip = true;
 }
 
