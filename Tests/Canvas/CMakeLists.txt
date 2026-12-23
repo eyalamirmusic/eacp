@@ -35,7 +35,7 @@ if (TARGET eacp-canvas-gpu)
     # The compute canvas against eacp-canvas, byte for byte, on the CPU executor
     # and on the GPU; the device cases print [SKIPPED] with no adapter.
     nano_add_executable(CanvasComputeTests
-            SOURCES ComputeTests.cpp
+            SOURCES ComputeTests.cpp ComputeBoundTests.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")

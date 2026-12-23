@@ -63,6 +63,9 @@ public:
     // Pieces hold x in 1/4096 pixel as an int32.
     static constexpr int largestWidth = 524287;
 
+    // Every pixel buffer holds 4 bytes a pixel: at most 256 MiB.
+    static constexpr std::int64_t largestPixels = std::int64_t {1} << 26;
+
     ComputeCanvas(int width,
                   int height,
                   Backend backend,

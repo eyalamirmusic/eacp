@@ -38,10 +38,12 @@ enum Phase
     flushPhase,
     finalPhase,
     donePhase,
-    resolvePhase
+    resolvePhase,
+    overflowPhase
 };
 
 static_assert(donePhase == coverageDone);
+static_assert(overflowPhase == coverageOverflow);
 
 enum StateWord
 {
@@ -76,28 +78,57 @@ enum StateWord
 
 static_assert(cumulativeWord < usedWord && usedWord < coverageStateWords);
 
-std::int64_t slabBoundaryWords(std::int64_t pieces)
-{
-    return 2 * pieces + pieces * (pieces - 1) / 2;
-}
-
 std::int64_t columnOf(std::int64_t x)
 {
     return x >= 0 ? x / subpixelScale : -((-x + subpixelScale - 1) / subpixelScale);
 }
 } // namespace
 
-std::int64_t coverageScratchWords(int pieces, int width)
+std::int64_t coverageCrossingBound(const Vector<Canvas::EdgePiece>& rowPieces)
+{
+    struct Extent
+    {
+        std::int64_t left, right, bottom, top;
+    };
+
+    auto extents = Vector<Extent> {};
+
+    for (const auto& p: rowPieces)
+        extents.add({std::min(p.x0, p.x1),
+                     std::max(p.x0, p.x1),
+                     std::min(p.y0, p.y1),
+                     std::max(p.y0, p.y1)});
+
+    std::sort(extents.begin(),
+              extents.end(),
+              [](const Extent& a, const Extent& b) { return a.left < b.left; });
+
+    auto count = std::int64_t {0};
+
+    for (auto a = 0; a < extents.size(); ++a)
+        for (auto b = a + 1;
+             b < extents.size() && extents[b].left <= extents[a].right;
+             ++b)
+            if (std::min(extents[a].top, extents[b].top)
+                > std::max(extents[a].bottom, extents[b].bottom))
+                ++count;
+
+    return count;
+}
+
+std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int width)
 {
     if (pieces == 0)
         return 0;
 
     auto n = (std::int64_t) pieces;
-    return slabBoundaryWords(n) + (1 + pieceWords + runWords) * n
+    return 2 * n + crossings + (1 + pieceWords + runWords) * n
            + 3 * ((std::int64_t) width + 1);
 }
 
-double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces, int width)
+double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces,
+                         std::int64_t crossings,
+                         int width)
 {
     using namespace CoverageCost;
 
@@ -109,7 +140,7 @@ double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces, int width)
         return 2 + resolve;
 
     auto pairs = n * (n - 1) / 2;
-    auto boundaries = 2 * n + pairs;
+    auto boundaries = 2 * n + (double) crossings;
     auto depth = std::floor(std::log2(boundaries)) + 2;
     auto slabs = boundaries - 1;
 
@@ -120,7 +151,7 @@ double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces, int width)
 
     auto init = n + w + 2;
     auto ends = n + 1;
-    auto pairSteps = pairs * pairStep + n + 1;
+    auto pairSteps = pairs * pairRejectStep + (double) crossings * pairStep + n + 1;
     auto heap = (boundaries / 2 + 1) * depth + boundaries * depth + 2;
     auto unique = boundaries + 1;
     auto perSlab =
@@ -427,17 +458,18 @@ void CoverageKernel::define()
     auto grant = var(toInt(item.get().y()));
     auto fuel = var(grant.get());
 
-    auto record = var(rows.read4(slot.get()));
+    static_assert(coverageRowWords == 8);
+    auto record = var(rows.read4(slot.get() * 2u));
     auto first = var(record.get().x());
     auto n = var(record.get().y());
     auto base = var(record.get().z());
     auto pixelRow = var(record.get().w());
+    auto capacity = var(rows.read4(slot.get() * 2u + 1u).x());
     auto outRow = var((height - 1u - pixelRow.get()) * width);
     auto rowBase = var(toInt(pixelRow.get()) * subpixelScale);
 
     auto ysBase = var(base.get());
-    auto activeBase = var(ysBase.get() + 2u * n.get()
-                          + n.get() * (n.get() - select(n.get() > 0u, 1u, 0u)) / 2u);
+    auto activeBase = var(ysBase.get() + 2u * n.get() + capacity.get());
     auto pieceBase = var(activeBase.get() + n.get());
     auto runBase = var(pieceBase.get() + pieceWords * n.get());
     auto coverBase = var(runBase.get() + runWords * n.get());
@@ -610,7 +642,8 @@ void CoverageKernel::define()
     };
 
     loop(
-        fuel.get() > 0 && phase.get() != (int) donePhase,
+        fuel.get() > 0 && phase.get() != (int) donePhase
+            && phase.get() != (int) overflowPhase,
         [&]
         {
             auto current = var(phase.get());
@@ -696,99 +729,128 @@ void CoverageKernel::define()
                          });
                  });
 
-            when(pairsPhase,
-                 [&]
-                 {
-                     ifThen(
-                         toUInt(i.get()) + 1u >= n.get(),
-                         [&]
-                         {
-                             phase = (int) heapifyPhase;
-                             heap = count.get();
-                             sift = -1;
-                             i = count.get() / 2;
-                         },
-                         [&]
-                         {
-                             ifThen(
-                                 toUInt(j.get()) >= n.get(),
-                                 [&]
-                                 {
-                                     i += 1;
-                                     j = i.get() + 1;
-                                 },
-                                 [&]
-                                 {
-                                     spent = (int) CoverageCost::pairStep;
+            when(
+                pairsPhase,
+                [&]
+                {
+                    ifThen(
+                        toUInt(i.get()) + 1u >= n.get(),
+                        [&]
+                        {
+                            phase = (int) heapifyPhase;
+                            heap = count.get();
+                            sift = -1;
+                            i = count.get() / 2;
+                        },
+                        [&]
+                        {
+                            ifThen(
+                                toUInt(j.get()) >= n.get(),
+                                [&]
+                                {
+                                    i += 1;
+                                    j = i.get() + 1;
+                                },
+                                [&]
+                                {
+                                    spent = (int) CoverageCost::pairRejectStep;
 
-                                     auto ai = first.get() + toUInt(i.get());
-                                     auto bi = first.get() + toUInt(j.get());
-                                     auto axs = var(pieceXs(ai));
-                                     auto ays = var(pieceYs(ai, rowBase.get()));
-                                     auto bxs = var(pieceXs(bi));
-                                     auto bys = var(pieceYs(bi, rowBase.get()));
-                                     auto pa = ays.get();
-                                     auto pb = bys.get();
-                                     auto lo = var(max(min(pa.x(), pa.y()),
-                                                       min(pb.x(), pb.y())));
-                                     auto hi = var(min(max(pa.x(), pa.y()),
-                                                       max(pb.x(), pb.y())));
+                                    auto ai = var(first.get() + toUInt(i.get()));
+                                    auto bi = var(first.get() + toUInt(j.get()));
+                                    auto ap = var(pieces.read4(ai.get()));
+                                    auto bp = var(pieces.read4(bi.get()));
+                                    auto a = ap.get();
+                                    auto b = bp.get();
+                                    auto meets =
+                                        max(min(a.x(), a.z()), min(b.x(), b.z()))
+                                            <= min(max(a.x(), a.z()),
+                                                   max(b.x(), b.z()))
+                                        && min(max(a.y(), a.w()), max(b.y(), b.w()))
+                                               > max(min(a.y(), a.w()),
+                                                     min(b.y(), b.w()));
 
-                                     ifThen(
-                                         hi.get() > lo.get(),
-                                         [&]
-                                         {
-                                             auto dLo = var(subtract64(
-                                                 xAt(axs.get(), ays.get(), lo.get()),
-                                                 xAt(bxs.get(),
-                                                     bys.get(),
-                                                     lo.get())));
-                                             auto dHi = var(subtract64(
-                                                 xAt(axs.get(), ays.get(), hi.get()),
-                                                 xAt(bxs.get(),
-                                                     bys.get(),
-                                                     hi.get())));
-                                             auto opposite =
-                                                 !isZero(dLo.get())
-                                                 && !isZero(dHi.get())
-                                                 && (isNegative(dLo.get())
-                                                     != isNegative(dHi.get()));
+                                    ifThen(
+                                        meets,
+                                        [&]
+                                        {
+                                            spent = (int) CoverageCost::pairStep;
+                                            auto axs = var(pieceXs(ai.get()));
+                                            auto ays = var(
+                                                pieceYs(ai.get(), rowBase.get()));
+                                            auto bxs = var(pieceXs(bi.get()));
+                                            auto bys = var(
+                                                pieceYs(bi.get(), rowBase.get()));
+                                            auto pa = ays.get();
+                                            auto pb = bys.get();
+                                            auto lo = var(max(min(pa.x(), pa.y()),
+                                                              min(pb.x(), pb.y())));
+                                            auto hi = var(min(max(pa.x(), pa.y()),
+                                                              max(pb.x(), pb.y())));
+                                            auto dLo = var(subtract64(
+                                                xAt(axs.get(), ays.get(), lo.get()),
+                                                xAt(bxs.get(),
+                                                    bys.get(),
+                                                    lo.get())));
+                                            auto dHi = var(subtract64(
+                                                xAt(axs.get(), ays.get(), hi.get()),
+                                                xAt(bxs.get(),
+                                                    bys.get(),
+                                                    hi.get())));
+                                            auto opposite =
+                                                !isZero(dLo.get())
+                                                && !isZero(dHi.get())
+                                                && (isNegative(dLo.get())
+                                                    != isNegative(dHi.get()));
 
-                                             ifThen(
-                                                 opposite,
-                                                 [&]
-                                                 {
-                                                     auto divisor = var(subtract64(
-                                                         dLo.get(), dHi.get()));
-                                                     auto offset = var(roundDivide(
-                                                         multiplyWide(
-                                                             dLo.get(),
-                                                             hi.get() - lo.get()),
-                                                         abs64(divisor.get()),
-                                                         select(isNegative(
-                                                                    divisor.get()),
-                                                                1u,
-                                                                0u)));
-                                                     auto y = var(
-                                                         lo.get()
-                                                         + toInt(offset.get().x()));
+                                            ifThen(
+                                                opposite,
+                                                [&]
+                                                {
+                                                    auto divisor = var(subtract64(
+                                                        dLo.get(), dHi.get()));
+                                                    auto offset = var(roundDivide(
+                                                        multiplyWide(dLo.get(),
+                                                                     hi.get()
+                                                                         - lo.get()),
+                                                        abs64(divisor.get()),
+                                                        select(isNegative(
+                                                                   divisor.get()),
+                                                               1u,
+                                                               0u)));
+                                                    auto y = var(
+                                                        lo.get()
+                                                        + toInt(offset.get().x()));
 
-                                                     ifThen(lo.get() < y.get()
-                                                                && y.get()
-                                                                       < hi.get(),
-                                                            [&]
-                                                            {
-                                                                setYs(count.get(),
-                                                                      y.get());
-                                                                count += 1;
-                                                            });
-                                                 });
-                                         });
+                                                    ifThen(
+                                                        lo.get() < y.get()
+                                                            && y.get() < hi.get(),
+                                                        [&]
+                                                        {
+                                                            ifThen(
+                                                                toUInt(count.get())
+                                                                    < 2u * n.get()
+                                                                          + capacity
+                                                                                .get(),
+                                                                [&]
+                                                                {
+                                                                    setYs(
+                                                                        count.get(),
+                                                                        y.get());
+                                                                    count += 1;
+                                                                },
+                                                                [&]
+                                                                {
+                                                                    phase = (int)
+                                                                        overflowPhase;
+                                                                });
+                                                        });
+                                                });
+                                        });
 
-                                     j += 1;
-                                 });
-                         });
-                 });
+                                    j += 1;
+                                });
+                        });
+                });
 
             // One step of sifting ys[sift] down a max-heap of `heap` values.
             auto siftStep = [&]
@@ -1309,7 +1371,7 @@ PaintKernel::PaintKernel()
 
 void PaintKernel::define()
 {
-    auto i = threadId();
+    auto i = threadId() + firstPixel;
 
     ifThen(
         i < pixelCount,

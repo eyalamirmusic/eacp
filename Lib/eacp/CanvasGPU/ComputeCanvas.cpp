@@ -23,6 +23,7 @@ struct RowGroup
     Vector<std::uint32_t> rows;
     std::int64_t scratchWords = 0;
     Vector<int> pixelRows;
+    Vector<std::int64_t> crossings;
 };
 
 Vector<std::uint32_t> widen(const Mask& mask)
@@ -133,7 +134,15 @@ public:
         paintKernel.pixelCount = (unsigned) (width * height);
         paintKernel.mode = mode;
         paintKernel.hasClip = hasClip ? 1u : 0u;
-        paintExecutor.dispatch(bindings, width * height);
+
+        for (auto first = 0; first < width * height;
+             first += PaintKernel::paintPixels)
+        {
+            paintKernel.firstPixel = (unsigned) first;
+            paintExecutor.dispatch(
+                bindings,
+                std::min(PaintKernel::paintPixels, width * height - first));
+        }
     }
 
     Vector<std::uint32_t> readClip() override { return clip; }
@@ -233,7 +242,14 @@ public:
         paintKernel.pixelCount = (unsigned) (width * height);
         paintKernel.mode = mode;
         paintKernel.hasClip = hasClip ? 1u : 0u;
-        run(paintKernel, width * height);
+
+        for (auto first = 0; first < width * height;
+             first += PaintKernel::paintPixels)
+        {
+            paintKernel.firstPixel = (unsigned) first;
+            run(paintKernel,
+                std::min(PaintKernel::paintPixels, width * height - first));
+        }
     }
 
     Vector<std::uint32_t> readClip() override { return read(clip); }
@@ -302,6 +318,12 @@ private:
 std::unique_ptr<ComputeCanvas::Engine>
     makeEngine(int width, int height, Backend backend)
 {
+    require(width >= 0 && height >= 0 && width <= ComputeCanvas::largestWidth
+                && height <= ComputeCanvas::largestWidth
+                && (std::int64_t) width * height <= ComputeCanvas::largestPixels,
+            "eacp-canvas-gpu: canvas larger than ComputeCanvas::largestWidth "
+            "or largestPixels");
+
     if (backend == Backend::device)
         return std::make_unique<DeviceEngine>(width, height);
 
@@ -325,7 +347,8 @@ Vector<RowGroup> groupRows(const EdgePieces& edges, std::int64_t scratchBudget)
     for (auto row = 0; row < edges.height; ++row)
     {
         const auto& rowPieces = edges.rows[row];
-        auto words = coverageScratchWords(rowPieces.size(), edges.width);
+        auto crossings = coverageCrossingBound(rowPieces);
+        auto words = coverageScratchWords(rowPieces.size(), crossings, edges.width);
 
         if (words > scratchBudget)
             throw std::length_error("eacp-canvas-gpu: a row's coverage scratch "
@@ -339,7 +362,13 @@ Vector<RowGroup> groupRows(const EdgePieces& edges, std::int64_t scratchBudget)
         group.rows.add((std::uint32_t) rowPieces.size());
         group.rows.add((std::uint32_t) group.scratchWords);
         group.rows.add((std::uint32_t) row);
+        group.rows.add((std::uint32_t) crossings);
+
+        for (auto word = 5; word < coverageRowWords; ++word)
+            group.rows.add(0u);
+
         group.pixelRows.add(row);
+        group.crossings.add(crossings);
 
         for (const auto& piece: rowPieces)
             for (auto value: {piece.x0, piece.y0, piece.x1, piece.y1})
@@ -361,8 +390,6 @@ ComputeCanvas::ComputeCanvas(int widthToUse,
     , limits(limitsToUse)
     , engine(makeEngine(widthToUse, heightToUse, backend))
 {
-    require(width <= largestWidth && height <= largestWidth,
-            "eacp-canvas-gpu: canvas larger than ComputeCanvas::largestWidth");
     require(limits.threadFuel >= 1 && limits.threadFuel < (std::int64_t {1} << 30),
             "eacp-canvas-gpu: threadFuel out of range");
     require(limits.submissionFuel >= limits.threadFuel + CoverageCost::maxStep,
@@ -396,9 +423,11 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
         auto remaining = Vector<double> {};
         auto done = Vector<char> {};
 
-        for (auto row: group.pixelRows)
+        for (auto slot = 0; slot < slots; ++slot)
         {
-            remaining.add(coverageWorkBound(edges.rows[row], edges.width));
+            auto row = group.pixelRows[slot];
+            remaining.add(coverageWorkBound(
+                edges.rows[row], group.crossings[slot], edges.width));
             done.add(false);
         }
 
@@ -445,6 +474,10 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges, FillRule rule)
                 auto at = slot * coverageStateWords;
                 auto used = (std::int64_t) state[at + coverageUsedWord];
                 auto finished = state[at + coveragePhaseWord] == coverageDone;
+
+                require(state[at + coveragePhaseWord] != coverageOverflow,
+                        "eacp-canvas-gpu: a row found more crossings than its "
+                        "bound");
 
                 require(used >= 0 && used < grants[k] + maxStep,
                         "eacp-canvas-gpu: a thread overran its fuel");
