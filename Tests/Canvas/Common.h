@@ -227,10 +227,18 @@ struct TextState
 template <typename CanvasType>
 concept PaintsInColor = requires(CanvasType canvas) {
     canvas.setFillColor(0.0, 0.0, 0.0, 1.0);
-    canvas.setStrokeColor(0.0, 0.0, 0.0, 1.0);
     canvas.setAlpha(1.0);
     canvas.setBlendMode(BlendMode::normal);
 };
+
+template <typename CanvasType>
+concept Strokes = requires(CanvasType canvas, Path path) {
+    canvas.stroke(path, StrokeStyle {}, Transform {});
+};
+
+template <typename CanvasType>
+concept StrokesInColor =
+    requires(CanvasType canvas) { canvas.setStrokeColor(0.0, 0.0, 0.0, 1.0); };
 
 // The graphics state a scene's stroke commands set, saved and restored with the
 // canvas's own.
@@ -331,7 +339,17 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
         }
         else if (command == "stroke")
         {
-            canvas.stroke(path, strokeState.style, strokeState.transform);
+            if constexpr (Strokes<CanvasType>)
+                canvas.stroke(path, strokeState.style, strokeState.transform);
+            else if (auto device = deviceStroke(
+                         path, strokeState.style, strokeState.transform))
+            {
+                if (device->contoursApart)
+                    return false;
+
+                canvas.fill(device->outline, FillRule::nonZero);
+            }
+
             path.clear();
         }
         else if (command == "strokedfill")
@@ -392,7 +410,7 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
         }
         else if (command == "strokecolor")
         {
-            if constexpr (PaintsInColor<CanvasType>)
+            if constexpr (StrokesInColor<CanvasType>)
                 canvas.setStrokeColor(number(1), number(2), number(3), number(4));
             else if (number(4) != 1.0)
                 return false;
