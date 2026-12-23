@@ -388,6 +388,21 @@ from a model does not come back out as a change. `Slider` and `Knob` call
 `onDragEnd` once for every `onDragStart`; a double-click back to the default
 value is a pair of its own.
 
+**Text editing.** `TextEditor` reports a user's edit with `onTextChange`, the
+Return and Escape keys with `onReturnKey` and `onEscapeKey`, and focus with
+`onFocusChange`. Two callbacks come first and can stop what follows:
+
+- `onKeyDown(event)` gets every key before the editor does. Returning true
+  consumes it: the editor does nothing and no parent sees it.
+- `onBeforeEdit(kind, text)` is called before each edit a user makes, with a
+  `TextEditor::EditKind` and the text going in, empty for a cut or a delete.
+  Returning false leaves the text, selection and caret as they were. An edit
+  that is allowed applies to the text and selection as the callback left them.
+  A refused cut has already copied the selection to the clipboard. `setText`,
+  a read-only editor, and a delete or cut with nothing to remove do not call it.
+
+Either may delete the editor, which counts as consuming the key.
+
 **Popups.** An open `ComboBox` list or `PopupMenu` is a component over the
 whole root, not a native window, so it stays inside the tree's surface (a list
 near the bottom opens upward). A click outside it closes it and is consumed.
