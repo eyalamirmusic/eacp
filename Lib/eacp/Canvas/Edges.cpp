@@ -266,7 +266,7 @@ void EdgeStepper::addWithinCell(SubpixelPoint from, SubpixelPoint to)
 {
     struct Cut
     {
-        double along;
+        std::int64_t alongNumerator, alongDenominator;
         std::int64_t x, y;
     };
 
@@ -279,21 +279,29 @@ void EdgeStepper::addWithinCell(SubpixelPoint from, SubpixelPoint to)
     for (auto x = firstMultipleAbove(xLo); x < xHi; x += unit)
     {
         auto t = x - from.x;
-        cuts.add(
-            {(double) abs(t) / (double) abs(dx), x, from.y + floorDiv(dy * t, dx)});
+        cuts.add({abs(t), abs(dx), x, from.y + floorDiv(dy * t, dx)});
     }
 
     for (auto y = firstMultipleAbove(yLo); y < yHi; y += unit)
     {
         auto t = y - from.y;
-        cuts.add(
-            {(double) abs(t) / (double) abs(dy), from.x + floorDiv(dx * t, dy), y});
+        cuts.add({abs(t), abs(dy), from.x + floorDiv(dx * t, dy), y});
     }
 
     std::sort(cuts.begin(),
               cuts.end(),
               [](const Cut& a, const Cut& b)
-              { return std::tie(a.along, a.x, a.y) < std::tie(b.along, b.x, b.y); });
+              {
+                  auto along = compareFractions(a.alongNumerator,
+                                                a.alongDenominator,
+                                                b.alongNumerator,
+                                                b.alongDenominator);
+
+                  if (along != 0)
+                      return along < 0;
+
+                  return std::tie(a.x, a.y) < std::tie(b.x, b.y);
+              });
 
     auto previous = from;
 

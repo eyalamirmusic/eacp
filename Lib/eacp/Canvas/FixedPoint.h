@@ -31,4 +31,34 @@ inline std::int64_t abs(std::int64_t v)
 {
     return v < 0 ? -v : v;
 }
+
+// The sign of a / b - c / d, exactly, for a, c >= 0 and b, d > 0.
+inline int
+    compareFractions(std::int64_t a, std::int64_t b, std::int64_t c, std::int64_t d)
+{
+    auto sign = 1;
+
+    while (true)
+    {
+        auto wholeA = a / b;
+        auto wholeC = c / d;
+
+        if (wholeA != wholeC)
+            return wholeA < wholeC ? -sign : sign;
+
+        a -= wholeA * b;
+        c -= wholeC * d;
+
+        if (a == 0 || c == 0)
+            return a == c ? 0 : (a == 0 ? -sign : sign);
+
+        auto nextA = b;
+        b = a;
+        a = nextA;
+        auto nextC = d;
+        d = c;
+        c = nextC;
+        sign = -sign;
+    }
+}
 } // namespace eacp::Canvas::FixedPoint

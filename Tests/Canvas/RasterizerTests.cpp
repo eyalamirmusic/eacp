@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include <eacp/Canvas/FixedPoint.h>
+
 using namespace CanvasTesting;
 using nano::check;
 
@@ -31,6 +33,18 @@ int total(const Mask& mask)
 
     return sum;
 }
+
+auto tCompareFractions = nano::test("Canvas/Rasterizer/fractionsCompareExactly") = []
+{
+    using FixedPoint::compareFractions;
+    constexpr auto big = std::int64_t {1} << 40;
+    check(compareFractions(1, 3, 2, 6) == 0);
+    check(compareFractions(0, 5, 0, 7) == 0);
+    check(compareFractions(0, 5, 1, big) < 0);
+    check(compareFractions(big - 1, big, big - 2, big - 1) > 0);
+    check(compareFractions(big, big + 1, big + 1, big + 2) < 0);
+    check(compareFractions(7, 2, 3, 1) > 0);
+};
 
 auto tWholePixels = nano::test("Canvas/Rasterizer/wholePixelRectIsOpaque") = []
 {
