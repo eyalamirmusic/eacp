@@ -1,9 +1,10 @@
 // CanvasComputeReplay executor|device scenes.txt records.bin [more pairs...]
 //
-// Replays every scene with eacp-canvas and with ComputeCanvas on the chosen
-// backend, and prints one line per scene: its name, size, an FNV-1a hash of
-// the compute canvas's pixels, how many differ from eacp-canvas's and the
-// first that does (x and row from the bottom), or "unsupported" / "tooWide".
+// Replays every scene with eacp-canvas and with ComputeCanvas (alpha scenes) or
+// ComputeColorCanvas (rgba and opaque) on the chosen backend, and prints one
+// line per scene: its name, size, an FNV-1a hash of the compute canvas's
+// bytes, how many pixels differ from eacp-canvas's and the first that does (x
+// and row from the bottom), or "unsupported" / "tooWide".
 
 #include "Common.h"
 #include "ComputeCommon.h"
@@ -19,7 +20,7 @@ using namespace CanvasTesting;
 
 namespace
 {
-std::uint64_t hashOfPixels(const Mask& mask)
+std::uint64_t hashOfBytes(const Scene& scene, const Vector<std::uint8_t>& bytes)
 {
     auto hash = std::uint64_t {14695981039346656037ull};
 
@@ -29,14 +30,41 @@ std::uint64_t hashOfPixels(const Mask& mask)
         hash *= 1099511628211ull;
     };
 
-    for (auto value: {mask.width, mask.height})
+    for (auto value: {scene.width, scene.height})
         for (auto i = 0; i < 4; ++i)
             add((std::uint8_t) (value >> (8 * i)));
 
-    for (auto value: mask.pixels)
+    for (auto value: bytes)
         add(value);
 
     return hash;
+}
+
+struct Drawn
+{
+    Vector<std::uint8_t> bytes;
+    CanvasGPU::CoverageStatistics stats;
+};
+
+Drawn drawOn(const Scene& scene,
+             const Records& records,
+             CanvasGPU::Backend backend,
+             const CanvasGPU::CoverageLimits& limits)
+{
+    if (isColorFormat(scene.format))
+    {
+        auto canvas = CanvasGPU::ComputeColorCanvas {
+            scene.width, scene.height, backend, limits};
+        replayOn(canvas, scene, records);
+        auto bytes = bytesOf(canvas.getBitmap());
+        return {std::move(bytes), canvas.statistics()};
+    }
+
+    auto canvas =
+        CanvasGPU::ComputeCanvas {scene.width, scene.height, backend, limits};
+    replayOn(canvas, scene, records);
+    auto bytes = bytesOf(canvas.getMask());
+    return {std::move(bytes), canvas.statistics()};
 }
 } // namespace
 
@@ -90,7 +118,7 @@ int main(int argc, char* argv[])
 
         for (const auto& scene: scenes)
         {
-            auto expected = replay(scene, records);
+            auto expected = replayBytes(scene, records);
 
             if (!expected)
             {
@@ -104,15 +132,13 @@ int main(int argc, char* argv[])
                 continue;
             }
 
+            const auto& [wanted, channels] = *expected;
             auto started = std::chrono::steady_clock::now();
-            auto canvas = CanvasGPU::ComputeCanvas {
-                scene.width, scene.height, backend, limits};
-            auto mask = Mask {};
+            auto drawn = Drawn {};
 
             try
             {
-                replayOn(canvas, scene, records);
-                mask = canvas.getMask();
+                drawn = drawOn(scene, records, backend, limits);
             }
             catch (const std::exception& error)
             {
@@ -126,7 +152,7 @@ int main(int argc, char* argv[])
                                  .count();
             computeTime += sceneTime;
 
-            const auto& stats = canvas.statistics();
+            const auto& stats = drawn.stats;
             total.submissions += stats.submissions;
             total.largestGrant = std::max(total.largestGrant, stats.largestGrant);
             total.largestThreadUsed =
@@ -157,21 +183,25 @@ int main(int argc, char* argv[])
             auto firstX = -1;
             auto firstRow = -1;
 
-            for (auto i = 0; i < mask.pixels.size(); ++i)
-                if (mask.pixels[i] != expected->pixels[i])
+            for (auto pixel = 0; pixel < scene.width * scene.height; ++pixel)
+            {
+                auto same = true;
+
+                for (auto c = pixel * channels; c < (pixel + 1) * channels; ++c)
+                    same = same && drawn.bytes[c] == wanted[c];
+
+                if (!same && differing++ == 0)
                 {
-                    if (differing++ == 0)
-                    {
-                        firstX = i % mask.width;
-                        firstRow = mask.height - 1 - i / mask.width;
-                    }
+                    firstX = pixel % scene.width;
+                    firstRow = scene.height - 1 - pixel / scene.width;
                 }
+            }
 
             std::printf("%s %d %d %016llx %d %d %d\n",
                         scene.name.c_str(),
-                        mask.width,
-                        mask.height,
-                        (unsigned long long) hashOfPixels(mask),
+                        scene.width,
+                        scene.height,
+                        (unsigned long long) hashOfBytes(scene, drawn.bytes),
                         differing,
                         firstX,
                         firstRow);
