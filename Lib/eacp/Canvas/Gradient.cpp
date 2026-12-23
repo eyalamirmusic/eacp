@@ -1,0 +1,364 @@
+#include "Gradient.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace eacp::Canvas
+{
+namespace
+{
+constexpr int ditherRanks[16][16] = {
+    {11, 67, 239, 105, 148, 56, 99, 12, 137, 79, 209, 101, 53, 248, 119, 39},
+    {97, 191, 123, 6, 38, 183, 228, 120, 252, 157, 18, 145, 217, 75, 151, 177},
+    {213, 49, 163, 204, 250, 71, 143, 26, 50, 202, 111, 35, 171, 1, 59, 227},
+    {141, 83, 29, 134, 91, 176, 194, 84, 224, 64, 181, 233, 87, 195, 107, 21},
+    {116, 242, 156, 58, 234, 113, 2, 130, 167, 96, 7, 127, 45, 135, 244, 165},
+    {186, 8, 219, 104, 17, 210, 46, 247, 24, 154, 238, 190, 78, 222, 31, 70},
+    {54, 94, 42, 198, 170, 76, 146, 68, 214, 106, 57, 162, 16, 149, 100, 208},
+    {236, 180, 138, 254, 121, 32, 188, 118, 178, 40, 206, 90, 251, 174, 4, 124},
+    {158, 80, 20, 66, 150, 230, 88, 14, 243, 136, 28, 142, 112, 62, 200, 37},
+    {226, 110, 193, 218, 52, 0, 203, 102, 223, 74, 196, 232, 48, 216, 129, 73},
+    {166, 15, 133, 95, 172, 126, 44, 160, 60, 122, 168, 10, 85, 184, 23, 240},
+    {51, 211, 34, 245, 72, 225, 182, 144, 22, 255, 98, 152, 246, 117, 147, 103},
+    {89, 153, 187, 140, 9, 108, 30, 82, 212, 192, 55, 33, 179, 65, 205, 3},
+    {253, 61, 115, 47, 197, 249, 155, 237, 114, 5, 132, 229, 93, 221, 41, 169},
+    {201, 25, 231, 173, 86, 128, 63, 36, 92, 175, 69, 161, 13, 139, 81, 109},
+    {131, 159, 77, 215, 19, 207, 164, 220, 189, 43, 241, 125, 199, 27, 185, 235},
+};
+
+constexpr auto cellBits = 32;
+constexpr auto cellOne = std::int64_t {1} << cellBits;
+constexpr auto tieTolerance = std::int64_t {1} << 12;
+
+struct UnitColour
+{
+    float red = 0.0f;
+    float green = 0.0f;
+    float blue = 0.0f;
+    float alpha = 1.0f;
+};
+
+float unitFloat(double value)
+{
+    return (float) std::clamp(value, 0.0, 1.0);
+}
+
+UnitColour unitColour(const GradientStop& stop)
+{
+    return {unitFloat(stop.red),
+            unitFloat(stop.green),
+            unitFloat(stop.blue),
+            unitFloat(stop.alpha)};
+}
+
+float mix(float from, float to, float weight)
+{
+    auto span = to - from;
+    auto step = weight * span;
+    return from + step;
+}
+
+UnitColour colourAt(const Vector<GradientStop>& stops, float t)
+{
+    if (t <= (float) stops.front().location)
+        return unitColour(stops.front());
+
+    for (auto i = 1; i < stops.size(); ++i)
+    {
+        auto from = (float) stops[i - 1].location;
+        auto to = (float) stops[i].location;
+
+        if (t > to)
+            continue;
+
+        if (to == from)
+            return unitColour(stops[i]);
+
+        auto offset = t - from;
+        auto weight = offset / (to - from);
+        auto a = unitColour(stops[i - 1]);
+        auto b = unitColour(stops[i]);
+        return {mix(a.red, b.red, weight),
+                mix(a.green, b.green, weight),
+                mix(a.blue, b.blue, weight),
+                mix(a.alpha, b.alpha, weight)};
+    }
+
+    return unitColour(stops.back());
+}
+
+std::uint16_t fraction256(float value)
+{
+    auto scaled = value * 65280.0f;
+    auto rounded = scaled + 0.5f;
+    return (std::uint16_t) (int) rounded;
+}
+
+std::uint16_t premultiplied256(float channel, float alpha)
+{
+    auto product = channel * alpha;
+    return fraction256(product);
+}
+
+Rgba16 premultiplied256(UnitColour colour)
+{
+    return {premultiplied256(colour.red, colour.alpha),
+            premultiplied256(colour.green, colour.alpha),
+            premultiplied256(colour.blue, colour.alpha),
+            fraction256(colour.alpha)};
+}
+
+std::uint8_t ditherChannel(int value, int rank)
+{
+    return (std::uint8_t) ((value + 255 - rank) >> 8);
+}
+
+std::int64_t toCellFixed(double value)
+{
+    return std::llround(value * (double) cellOne);
+}
+} // namespace
+
+GradientRamp::GradientRamp(Vector<GradientStop> stops, int cellCount)
+{
+    if (stops.empty())
+        stops.add({});
+
+    std::stable_sort(stops.begin(),
+                     stops.end(),
+                     [](const GradientStop& a, const GradientStop& b)
+                     { return a.location < b.location; });
+
+    colours.add(premultiplied256(colourAt(stops, 0.0f)));
+
+    for (auto cell = 0; cell < cellCount; ++cell)
+    {
+        auto t = (float) ((cell + 0.5) / cellCount);
+        colours.add(premultiplied256(colourAt(stops, t)));
+    }
+
+    colours.add(premultiplied256(colourAt(stops, 1.0f)));
+}
+
+int GradientRamp::cellCountFor(double length)
+{
+    return 16 * (int) std::ceil((length + 2.0) / 16.0) - 2;
+}
+
+Rgba16 GradientRamp::at(int cell) const
+{
+    return colours[std::clamp(cell + 1, 0, (int) colours.size() - 1)];
+}
+
+Rgba8 dither(Rgba16 colour, int column, int row)
+{
+    auto rank = ditherRanks[row & 15][column & 15];
+    return {ditherChannel(colour.r, rank),
+            ditherChannel(colour.g, rank),
+            ditherChannel(colour.b, rank),
+            ditherChannel(colour.a, rank)};
+}
+
+LinearField::LinearField(Point start, Point end, const Transform& transform)
+{
+    auto dx = end.x - start.x;
+    auto dy = end.y - start.y;
+    auto lengthSquared = dx * dx + dy * dy;
+    auto determinant = transform.a * transform.d - transform.b * transform.c;
+
+    if (!(lengthSquared > 0.0) || determinant == 0.0)
+        return;
+
+    auto userX = dx / lengthSquared;
+    auto userY = dy / lengthSquared;
+    perX = (transform.d * userX - transform.b * userY) / determinant;
+    perY = (-transform.c * userX + transform.a * userY) / determinant;
+
+    auto origin = transform.apply(start);
+    atZero = -(origin.x * perX + origin.y * perY);
+}
+
+double LinearField::length() const
+{
+    auto squared = perX * perX + perY * perY;
+    return squared > 0.0 ? 1.0 / std::sqrt(squared) : 0.0;
+}
+
+namespace
+{
+constexpr auto cellTolerance = 1.0 / (1 << 20);
+
+std::optional<Transform> inverted(const Transform& m)
+{
+    auto determinant = m.a * m.d - m.b * m.c;
+
+    if (determinant == 0.0 || !std::isfinite(determinant))
+        return std::nullopt;
+
+    auto a = m.d / determinant;
+    auto b = -m.b / determinant;
+    auto c = -m.c / determinant;
+    auto d = m.a / determinant;
+    return Transform {a, b, c, d, -(a * m.tx + c * m.ty), -(b * m.tx + d * m.ty)};
+}
+
+bool allowed(double t, GradientExtent extent)
+{
+    if (t < -cellTolerance)
+        return extent.beforeStart;
+
+    if (t >= 1.0 - cellTolerance)
+        return extent.afterEnd;
+
+    return true;
+}
+} // namespace
+
+GradientSample sampleOf(double t, int cellCount)
+{
+    using Place = GradientSample::Place;
+
+    auto position = t * cellCount;
+
+    if (position < -cellTolerance)
+        return {Place::beforeStart, -1};
+
+    if (position >= cellCount - cellTolerance)
+        return {Place::afterEnd, cellCount};
+
+    auto cell = (int) std::ceil(position - cellTolerance) - 1;
+    return {Place::inside, std::max(cell, -1)};
+}
+
+RadialField::RadialField(Point startCentre,
+                         double startRadius,
+                         Point endCentreToUse,
+                         double endRadiusToUse,
+                         const Transform& transform)
+    : centre(startCentre)
+    , radius(startRadius)
+    , endCentre(endCentreToUse)
+    , endRadius(endRadiusToUse)
+    , toDevice(transform)
+{
+    auto inverse = inverted(transform);
+
+    if (!inverse || startRadius < 0.0 || endRadius < 0.0)
+        return;
+
+    toUser = *inverse;
+    centreStep = {endCentre.x - centre.x, endCentre.y - centre.y};
+    radiusStep = endRadius - radius;
+    quadratic = centreStep.x * centreStep.x + centreStep.y * centreStep.y
+                - radiusStep * radiusStep;
+
+    auto deviceStep =
+        Point {transform.a * centreStep.x + transform.c * centreStep.y,
+               transform.b * centreStep.x + transform.d * centreStep.y};
+    auto areaScale =
+        std::sqrt(std::abs(transform.a * transform.d - transform.b * transform.c));
+    span = std::hypot(deviceStep.x, deviceStep.y) + std::abs(radiusStep) * areaScale;
+    empty = !(span > 0.0) || !std::isfinite(span);
+    fromCentre = centreStep.x == 0.0 && centreStep.y == 0.0 && radius == 0.0;
+}
+
+std::optional<double> RadialField::at(Point p, GradientExtent extent) const
+{
+    auto user = toUser.apply(p);
+    auto dx = user.x - centre.x;
+    auto dy = user.y - centre.y;
+    auto b = dx * centreStep.x + dy * centreStep.y + radius * radiusStep;
+    auto c = dx * dx + dy * dy - radius * radius;
+    double roots[2] = {};
+    auto count = 0;
+
+    if (quadratic == 0.0)
+    {
+        if (b == 0.0)
+            return std::nullopt;
+
+        roots[count++] = c / (2.0 * b);
+    }
+    else
+    {
+        auto discriminant = b * b - quadratic * c;
+
+        if (discriminant < 0.0)
+            return std::nullopt;
+
+        auto root = std::sqrt(discriminant);
+        roots[count++] = (b + root) / quadratic;
+        roots[count++] = (b - root) / quadratic;
+
+        if (roots[1] > roots[0])
+            std::swap(roots[0], roots[1]);
+    }
+
+    for (auto i = 0; i < count; ++i)
+        if (radius + roots[i] * radiusStep >= 0.0 && allowed(roots[i], extent))
+            return roots[i];
+
+    return std::nullopt;
+}
+
+Vector<Point> RadialField::boundingShape() const
+{
+    auto across = std::max(radius, endRadius);
+    auto corners = Vector<Point> {};
+    auto addCorner = [&](Point p) { corners.add(toDevice.apply(p)); };
+
+    if (centreStep.x == 0.0 && centreStep.y == 0.0)
+    {
+        for (auto [x, y]:
+             {std::pair {-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}})
+            addCorner({centre.x + x * across, centre.y + y * across});
+
+        return corners;
+    }
+
+    if (quadratic < 0.0)
+        return corners;
+
+    auto distance = std::hypot(centreStep.x, centreStep.y);
+    auto along = Point {centreStep.x / distance, centreStep.y / distance};
+    auto side = Point {-along.y, along.x};
+
+    for (auto [a, s]: {std::pair {-radius, -across},
+                       {distance + endRadius, -across},
+                       {distance + endRadius, across},
+                       {-radius, across}})
+        addCorner({centre.x + a * along.x + s * side.x,
+                   centre.y + a * along.y + s * side.y});
+
+    return corners;
+}
+
+LinearGradientCells::LinearGradientCells(const LinearField& field,
+                                         int cellCount,
+                                         int height)
+{
+    if (!(field.length() > 0.0) || !std::isfinite(field.length()))
+        return;
+
+    cells = cellCount;
+    perColumn = toCellFixed(field.perX * cellCount);
+    perRow = toCellFixed(-field.perY * cellCount);
+    atOrigin = toCellFixed(field.at({0.5, height - 0.5}) * cellCount);
+}
+
+GradientSample LinearGradientCells::at(int x, int rowFromTop) const
+{
+    using Place = GradientSample::Place;
+
+    auto position = atOrigin + perColumn * x + perRow * rowFromTop;
+
+    if (position < -tieTolerance)
+        return {Place::beforeStart, -1};
+
+    if (position >= cells * cellOne - tieTolerance)
+        return {Place::afterEnd, cells};
+
+    auto cell = (int) ((position - tieTolerance) >> cellBits);
+    return {Place::inside, std::max(cell, -1)};
+}
+} // namespace eacp::Canvas

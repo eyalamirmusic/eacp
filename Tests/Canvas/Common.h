@@ -232,6 +232,45 @@ concept PaintsInColor = requires(CanvasType canvas) {
 };
 
 template <typename CanvasType>
+concept PaintsGradients = requires(CanvasType canvas) {
+    canvas.drawLinearGradient(Vector<GradientStop> {},
+                              Point {},
+                              Point {},
+                              GradientExtent {},
+                              Transform {});
+};
+
+// A scene's gradient as the oracle reads it: a count, then location and sRGB
+// with alpha per stop, starting at words[first].
+inline std::optional<Vector<GradientStop>>
+    gradientStops(const Vector<std::string>& words, int first)
+{
+    if ((int) words.size() <= first)
+        return std::nullopt;
+
+    auto count = (int) std::strtod(words[first].c_str(), nullptr);
+
+    if (count < 0 || (int) words.size() < first + 1 + 5 * count)
+        return std::nullopt;
+
+    auto stops = Vector<GradientStop> {};
+
+    for (auto i = 0; i < count; ++i)
+    {
+        auto part = [&](int p)
+        { return std::strtod(words[first + 1 + 5 * i + p].c_str(), nullptr); };
+        stops.add({part(0), part(1), part(2), part(3), part(4)});
+    }
+
+    return stops;
+}
+
+inline GradientExtent gradientExtentNamed(int options)
+{
+    return {(options & 1) != 0, (options & 2) != 0};
+}
+
+template <typename CanvasType>
 concept Strokes = requires(CanvasType canvas, Path path) {
     canvas.stroke(path, StrokeStyle {}, Transform {});
 };
@@ -459,6 +498,40 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 
             if constexpr (PaintsInColor<CanvasType>)
                 canvas.setBlendMode(*mode);
+        }
+        else if (command == "linear")
+        {
+            auto stops = gradientStops(words, 6);
+
+            if (!stops)
+                return false;
+
+            if constexpr (PaintsGradients<CanvasType>)
+                canvas.drawLinearGradient(*stops,
+                                          point(1),
+                                          point(3),
+                                          gradientExtentNamed((int) number(5)),
+                                          strokeState.transform);
+            else
+                return false;
+        }
+        else if (command == "radial")
+        {
+            auto stops = gradientStops(words, 8);
+
+            if (!stops)
+                return false;
+
+            if constexpr (PaintsGradients<CanvasType>)
+                canvas.drawRadialGradient(*stops,
+                                          point(1),
+                                          number(3),
+                                          point(4),
+                                          number(6),
+                                          gradientExtentNamed((int) number(7)),
+                                          strokeState.transform);
+            else
+                return false;
         }
         else if (command == "glyph")
         {

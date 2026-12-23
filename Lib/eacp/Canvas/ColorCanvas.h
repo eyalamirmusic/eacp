@@ -3,7 +3,10 @@
 #include "Clip.h"
 #include "Color.h"
 #include "Glyph.h"
+#include "Gradient.h"
 #include "Stroke.h"
+
+#include <functional>
 
 namespace eacp::Canvas
 {
@@ -37,6 +40,23 @@ public:
     // The smoothing level comes from the fill colour, not from `style`.
     void fillGlyph(const Path& outline, const GlyphStyle& style, Point pen);
 
+    // CGContextDrawLinearGradient, its points in user space mapped by `transform`.
+    void drawLinearGradient(const Vector<GradientStop>& stops,
+                            Point start,
+                            Point end,
+                            GradientExtent extent,
+                            const Transform& transform = {});
+
+    // CGContextDrawRadialGradient, its circles in user space mapped by
+    // `transform`.
+    void drawRadialGradient(const Vector<GradientStop>& stops,
+                            Point startCentre,
+                            double startRadius,
+                            Point endCentre,
+                            double endRadius,
+                            GradientExtent extent,
+                            const Transform& transform = {});
+
     // Intersects the clip with the path's coverage until the matching restore.
     void clip(const Path& path, FillRule rule = FillRule::nonZero);
 
@@ -65,6 +85,15 @@ private:
     };
 
     void paint(const Mask& coverage, const Ink& ink);
+
+    // Paints the clip's coverage with the dithered colour `colourAt` gives each
+    // pixel, nullopt where the gradient draws nothing; the dither tile starts at
+    // `tileOrigin` (column, row from the top).
+    void paintShading(
+        const std::function<std::optional<Rgba16>(int x, int rowFromTop)>& colourAt,
+        const std::function<int(int x)>& tileColumn,
+        std::array<int, 2> tileOrigin,
+        const Mask& clipCoverage);
 
     ColorBitmap target;
     State state;
