@@ -95,7 +95,13 @@ the largest fuel and longest time of one submission. The `BoundedAdversarial`
 cases draw rows whose every pair of steep pieces crosses, and `WideShapes`
 edges and curves across canvases up to 6200 pixels wide, and check both the
 pixels and that no thread or submission spent more than its limits allow; the
-executor cases need no GPU.
+executor cases need no GPU. The colour cases (`...Color...`) draw the `rgba`
+and `opaque` scenes `ColorCanvas` replays, from `scenes.txt`, `c-fitted2` and
+`c-heldout2`, on `ComputeColorCanvas` and compare the bytes with
+`ColorCanvas`'s; the `RandomColors` cases draw random scenes of many
+overlapping translucent and opaque fills in one batch, with normal, copy and
+clear, global alpha, box, rect and general clips under `save` and `restore`,
+and `fillRect`.
 
 `CanvasComputeTests` has a quick set and a full set. The full set is every
 case named `Canvas/Compute/<backend>...`; all but `deviceRandomShapes` and
@@ -104,7 +110,10 @@ and the `Canvas/Compute/quick/...` cases, which run the same checks on a
 sample: 8 of the 60 random scenes on the executor, every 8th reference scene
 on the executor, every 4th scene of `heldout2` and of `gheldout2` on the GPU,
 the adversarial rows with 16 slivers on the executor and 40 on the GPU (in
-place of 48 and 120), and 1 and 6 of the wide scenes (in place of 24 and 80).
+place of 48 and 120), 1 and 6 of the wide scenes (in place of 24 and 80), and
+in colour 6 random scenes on the executor and 40 on the GPU (in place of 60
+and 200), every 2nd reference colour scene, every 12th of `c-fitted2` and
+every 8th of `c-heldout2` on the GPU.
 The quick set takes about a minute in a debug build on an M4 Max, the full set
 about nine.
 

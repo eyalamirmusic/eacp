@@ -43,10 +43,74 @@ struct Comparison
     std::string firstDifference;
 };
 
-// Every scene eacp-canvas replays (every `stride`th), drawn again on the
-// compute canvas: the bytes must be the same.
-Comparison compareScenes(const SceneSet& set, Backend backend, int stride = 1)
+enum class SceneKind
 {
+    alpha,
+    color
+};
+
+// The first byte where two bitmaps differ, for the report.
+std::string firstColorDifference(const Scene& scene,
+                                 const Vector<std::uint8_t>& got,
+                                 const Vector<std::uint8_t>& expected)
+{
+    for (auto i = 0; i < got.size(); ++i)
+        if (got[i] != expected[i])
+            return Strings::format(
+                "{} at ({}, {} from the bottom) channel {}: {} instead of {}",
+                scene.name,
+                i / 4 % scene.width,
+                scene.height - 1 - i / 4 / scene.width,
+                i % 4,
+                (int) got[i],
+                (int) expected[i]);
+
+    return {};
+}
+
+// Every rgba and opaque scene ColorCanvas replays (every `stride`th of them),
+// drawn again on the compute colour canvas: the bytes must be the same.
+Comparison compareColorScenes(const SceneSet& set, Backend backend, int stride)
+{
+    auto result = Comparison {};
+    auto colorScenes = 0;
+
+    for (const auto& scene: set.scenes)
+    {
+        if (!isColorFormat(scene.format) || colorScenes++ % stride != 0)
+            continue;
+
+        auto expected = replayColor(scene, set.records);
+
+        if (!expected || scene.width > ComputeCanvas::maxWidth)
+            continue;
+
+        auto canvas =
+            CanvasGPU::ComputeColorCanvas {scene.width, scene.height, backend};
+        replayOn(canvas, scene, set.records);
+        auto got = bytesOf(canvas.getBitmap());
+        auto wanted = bytesOf(*expected);
+        ++result.scenes;
+
+        if (got == wanted)
+            ++result.identical;
+        else if (result.firstDifference.empty())
+            result.firstDifference = firstColorDifference(scene, got, wanted);
+    }
+
+    return result;
+}
+
+// Every alpha scene eacp-canvas replays (every `stride`th scene), drawn again
+// on the compute canvas: the bytes must be the same.
+Comparison compareScenes(const SceneSet& set,
+                         Backend backend,
+                         int stride = 1,
+                         SceneKind kind = SceneKind::alpha)
+{
+    if (kind == SceneKind::color)
+        return compareColorScenes(set, backend, stride);
+
     auto result = Comparison {};
 
     for (auto index = 0; index < set.scenes.size(); index += stride)
@@ -110,7 +174,8 @@ void checkSet(const std::string& test,
               Backend backend,
               const std::optional<SceneSet>& set,
               const std::string& missing,
-              int stride = 1)
+              int stride = 1,
+              SceneKind kind = SceneKind::alpha)
 {
     if (!canRun(test, backend))
         return;
@@ -121,7 +186,7 @@ void checkSet(const std::string& test,
         return;
     }
 
-    auto result = compareScenes(*set, backend, stride);
+    auto result = compareScenes(*set, backend, stride, kind);
     Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
                                    test,
                                    backendName(backend),
@@ -347,5 +412,242 @@ auto tQuickDeviceGlyphHeldOut =
              glyphHeldOutSet(),
              noGlyphHeldOut,
              4);
+};
+
+const std::optional<SceneSet>& colorFittedSet()
+{
+    static const auto set = loadSet("EACP_CANVAS_HELDOUT_DIR",
+                                    EACP_CANVAS_HELDOUT_DIR,
+                                    "c-fitted2.txt",
+                                    "c-fitted2.bin");
+    return set;
+}
+
+const std::optional<SceneSet>& colorHeldOutSet()
+{
+    static const auto set = loadSet("EACP_CANVAS_HELDOUT_DIR",
+                                    EACP_CANVAS_HELDOUT_DIR,
+                                    "c-heldout2.txt",
+                                    "c-heldout2.bin");
+    return set;
+}
+
+constexpr auto noColorFitted =
+    "no c-fitted2.txt and c-fitted2.bin; set EACP_CANVAS_HELDOUT_DIR";
+constexpr auto noColorHeldOut =
+    "no c-heldout2.txt and c-heldout2.bin; set EACP_CANVAS_HELDOUT_DIR";
+
+// Many overlapping fills of translucent and opaque colours in one batch, where
+// their order matters: normal, copy and clear, global alpha, box, rect and
+// general clips under save and restore, fillRect, both formats.
+Vector<Scene> randomColorScenes(int count, unsigned seed)
+{
+    auto random = Random {seed};
+    auto scenes = Vector<Scene> {};
+    auto text = [](double v) { return Strings::format("{}", v); };
+
+    for (auto index = 0; index < count; ++index)
+    {
+        auto& scene = scenes.create();
+        scene.name = Strings::format("randomColor/{}", index);
+        scene.width = random.get(4, 160);
+        scene.height = random.get(4, 160);
+        scene.format = random.get(0, 3) == 0 ? "opaque" : "rgba";
+
+        auto x = [&] { return random.get(-0.2, 1.2) * scene.width; };
+        auto y = [&] { return random.get(-0.2, 1.2) * scene.height; };
+        auto unit = [&]
+        { return random.get(0, 4) == 0 ? 1.0 : random.get(0.0, 1.0); };
+        auto rectWords = [&](const std::string& command) -> Vector<std::string>
+        {
+            auto onGrid = random.get(0, 2) == 0;
+            auto snap = [&](double v) { return onGrid ? std::round(v) : v; };
+            return {command,
+                    text(snap(x())),
+                    text(snap(y())),
+                    text(snap(random.get(0.0, 0.9) * scene.width)),
+                    text(snap(random.get(0.0, 0.9) * scene.height))};
+        };
+        auto depth = 0;
+
+        for (auto step = random.get(20, 60); step > 0; --step)
+        {
+            auto kind = random.get(0, 15);
+
+            if (kind <= 2)
+                scene.commands.add({"fillcolor",
+                                    text(unit()),
+                                    text(unit()),
+                                    text(unit()),
+                                    text(random.get(0, 2) == 0 ? 1.0 : unit())});
+            else if (kind == 3)
+                scene.commands.add({"alpha", text(unit())});
+            else if (kind == 4)
+            {
+                auto modes = Vector<std::string> {"0", "0", "0", "16", "17"};
+                scene.commands.add({"blend", modes[random.get(0, 4)]});
+            }
+            else if (kind == 5)
+            {
+                scene.commands.add({"save"});
+                ++depth;
+            }
+            else if (kind == 6 && depth > 0)
+            {
+                scene.commands.add({"restore"});
+                --depth;
+            }
+            else if (kind == 7)
+            {
+                scene.commands.add(
+                    rectWords(random.get(0, 2) == 0 ? "ellipse" : "rect"));
+                scene.commands.add({random.get(0, 1) == 0 ? "clip" : "eoclip"});
+            }
+            else if (kind == 8)
+                scene.commands.add(rectWords("fillrect"));
+            else if (kind == 9)
+            {
+                scene.commands.add(rectWords("rect"));
+                scene.commands.add({"fill"});
+            }
+            else
+            {
+                scene.commands.add({"m", text(x()), text(y())});
+
+                for (auto vertex = random.get(2, 8); vertex > 0; --vertex)
+                    if (random.get(0, 3) == 0)
+                        scene.commands.add(
+                            {"q", text(x()), text(y()), text(x()), text(y())});
+                    else
+                        scene.commands.add({"l", text(x()), text(y())});
+
+                scene.commands.add({"z"});
+                scene.commands.add({random.get(0, 2) == 0 ? "eofill" : "fill"});
+            }
+        }
+    }
+
+    return scenes;
+}
+
+void checkRandomColors(const std::string& test, Backend backend, int count)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto set = SceneSet {randomColorScenes(count, 20261224u), {}};
+    auto result = compareScenes(set, backend, 1, SceneKind::color);
+    Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
+                                   test,
+                                   backendName(backend),
+                                   result.scenes,
+                                   result.identical,
+                                   result.firstDifference));
+    nano::check(result.scenes == count, "every random scene is drawn");
+    nano::check(result.identical == result.scenes, "every scene is identical");
+}
+
+auto tExecutorRandomColors = nano::test("Canvas/Compute/executorRandomColors") = []
+{ checkRandomColors("Canvas/Compute/executorRandomColors", Backend::executor, 60); };
+
+auto tDeviceRandomColors = nano::test("Canvas/Compute/deviceRandomColors") = []
+{ checkRandomColors("Canvas/Compute/deviceRandomColors", Backend::device, 200); };
+
+auto tExecutorColorReference =
+    nano::test("Canvas/Compute/executorColorReference") = []
+{
+    checkSet("Canvas/Compute/executorColorReference",
+             Backend::executor,
+             referenceSet(),
+             noReference,
+             1,
+             SceneKind::color);
+};
+
+auto tDeviceColorReference = nano::test("Canvas/Compute/deviceColorReference") = []
+{
+    checkSet("Canvas/Compute/deviceColorReference",
+             Backend::device,
+             referenceSet(),
+             noReference,
+             1,
+             SceneKind::color);
+};
+
+auto tDeviceColorFitted = nano::test("Canvas/Compute/deviceColorFitted") = []
+{
+    checkSet("Canvas/Compute/deviceColorFitted",
+             Backend::device,
+             colorFittedSet(),
+             noColorFitted,
+             1,
+             SceneKind::color);
+};
+
+auto tExecutorColorHeldOut = nano::test("Canvas/Compute/executorColorHeldOut") = []
+{
+    checkSet("Canvas/Compute/executorColorHeldOut",
+             Backend::executor,
+             colorHeldOutSet(),
+             noColorHeldOut,
+             1,
+             SceneKind::color);
+};
+
+auto tDeviceColorHeldOut = nano::test("Canvas/Compute/deviceColorHeldOut") = []
+{
+    checkSet("Canvas/Compute/deviceColorHeldOut",
+             Backend::device,
+             colorHeldOutSet(),
+             noColorHeldOut,
+             1,
+             SceneKind::color);
+};
+
+auto tQuickExecutorRandomColors =
+    nano::test("Canvas/Compute/quick/executorRandomColors") = []
+{
+    checkRandomColors(
+        "Canvas/Compute/quick/executorRandomColors", Backend::executor, 6);
+};
+
+auto tQuickDeviceRandomColors =
+    nano::test("Canvas/Compute/quick/deviceRandomColors") = []
+{
+    checkRandomColors(
+        "Canvas/Compute/quick/deviceRandomColors", Backend::device, 40);
+};
+
+auto tQuickDeviceColorReference =
+    nano::test("Canvas/Compute/quick/deviceColorReference") = []
+{
+    checkSet("Canvas/Compute/quick/deviceColorReference",
+             Backend::device,
+             referenceSet(),
+             noReference,
+             2,
+             SceneKind::color);
+};
+
+auto tQuickDeviceColorFitted =
+    nano::test("Canvas/Compute/quick/deviceColorFitted") = []
+{
+    checkSet("Canvas/Compute/quick/deviceColorFitted",
+             Backend::device,
+             colorFittedSet(),
+             noColorFitted,
+             12,
+             SceneKind::color);
+};
+
+auto tQuickDeviceColorHeldOut =
+    nano::test("Canvas/Compute/quick/deviceColorHeldOut") = []
+{
+    checkSet("Canvas/Compute/quick/deviceColorHeldOut",
+             Backend::device,
+             colorHeldOutSet(),
+             noColorHeldOut,
+             8,
+             SceneKind::color);
 };
 } // namespace CanvasComputeTests
