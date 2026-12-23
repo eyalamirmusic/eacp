@@ -87,6 +87,8 @@ if (EACP_HAS_GPU AND NOT IOS)
     add_subdirectory(GPUWidgets)
 endif ()
 
+add_subdirectory(Canvas)
+
 if (EACP_HAS_TEXT AND NOT IOS)
     add_subdirectory(Text)
     add_subdirectory(UI)
