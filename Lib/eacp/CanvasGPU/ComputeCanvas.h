@@ -97,6 +97,15 @@ public:
     void fill(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
     void fillRect(const Canvas::Rect& rect);
+
+    // CGContextStrokePath as Canvas::AlphaCanvas::stroke draws it, by filling
+    // the device-space outline. A line at most one pixel wide, which the CPU
+    // canvases draw a segment at a time (Canvas::DeviceStroke::contoursApart),
+    // is not drawn here: false, and the canvas is left as it was.
+    bool stroke(const Canvas::Path& path,
+                const Canvas::StrokeStyle& style,
+                const Canvas::Transform& transform = {});
+
     void fillGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen);
@@ -137,6 +146,10 @@ private:
     };
 
     void drawPath(const Canvas::Path& path, Canvas::FillRule rule, Paint how);
+    bool drawStroke(const Canvas::Path& path,
+                    const Canvas::StrokeStyle& style,
+                    const Canvas::Transform& transform,
+                    Paint how);
     void drawRect(const Canvas::Rect& rect, Paint how);
     void drawGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
@@ -179,19 +192,28 @@ public:
                        CoverageLimits limits = CoverageLimits {});
 
     void setFillColor(double red, double green, double blue, double alpha = 1.0);
+    void setStrokeColor(double red, double green, double blue, double alpha = 1.0);
     void setAlpha(double alpha);
     void setBlendMode(Canvas::BlendMode mode);
 
     void fill(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
     void fillRect(const Canvas::Rect& rect);
+
+    // In the stroke colour, as ComputeCanvas::stroke draws it: false for a
+    // line drawn a segment at a time, which is not drawn.
+    bool stroke(const Canvas::Path& path,
+                const Canvas::StrokeStyle& style,
+                const Canvas::Transform& transform = {});
+
     void fillGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen);
     void clip(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
 
-    // Saves and restores the clip, fill colour, alpha and blend mode.
+    // Saves and restores the clip, fill and stroke colours, alpha and blend
+    // mode.
     void save();
     void restore();
 
@@ -201,17 +223,23 @@ public:
     const CoverageStatistics& statistics() const;
 
 private:
-    struct State
+    struct Ink
     {
         double red = 0.0;
         double green = 0.0;
         double blue = 0.0;
         double alpha = 1.0;
+    };
+
+    struct State
+    {
+        Ink fill;
+        Ink stroke;
         double globalAlpha = 1.0;
         Canvas::BlendMode mode = Canvas::BlendMode::normal;
     };
 
-    ComputeCanvas::Paint paint() const;
+    ComputeCanvas::Paint paint(const Ink& ink) const;
 
     ComputeCanvas canvas;
     State state;

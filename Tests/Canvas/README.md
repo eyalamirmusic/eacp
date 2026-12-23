@@ -101,7 +101,10 @@ and `opaque` scenes `ColorCanvas` replays, from `scenes.txt`, `c-fitted2` and
 `ColorCanvas`'s; the `RandomColors` cases draw random scenes of many
 overlapping translucent and opaque fills in one batch, with normal, copy and
 clear, global alpha, box, rect and general clips under `save` and `restore`,
-and `fillRect`.
+and `fillRect`. The `StrokeHeldOut` cases draw `s-heldout2`, alpha and colour;
+strokes in `scenes.txt` are among the reference cases. A scene with a stroke
+at most a pixel wide, which the compute canvases do not draw, is left out and
+counted on a `[skipped scenes]` line with the first such scene's name.
 
 `CanvasComputeTests` has a quick set and a full set. The full set is every
 case named `Canvas/Compute/<backend>...`; all but `deviceRandomShapes` and
@@ -113,7 +116,8 @@ the adversarial rows with 16 slivers on the executor and 40 on the GPU (in
 place of 48 and 120), 1 and 6 of the wide scenes (in place of 24 and 80), and
 in colour 6 random scenes on the executor and 40 on the GPU (in place of 60
 and 200), every 2nd reference colour scene, every 12th of `c-fitted2` and
-every 8th of `c-heldout2` on the GPU.
+every 8th of `c-heldout2` on the GPU, and every 4th alpha and 2nd colour scene
+of `s-heldout2` on the GPU.
 The quick set takes about a minute in a debug build on an M4 Max, the full set
 about nine.
 

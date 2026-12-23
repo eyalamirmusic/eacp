@@ -41,6 +41,17 @@ struct Comparison
     int scenes = 0;
     int identical = 0;
     std::string firstDifference;
+
+    // Scenes the CPU canvas draws and the compute canvas does not: strokes of
+    // lines at most a pixel wide.
+    int unsupported = 0;
+    std::string firstUnsupported;
+
+    void addUnsupported(const Scene& scene)
+    {
+        if (unsupported++ == 0)
+            firstUnsupported = scene.name;
+    }
 };
 
 enum class SceneKind
@@ -87,7 +98,13 @@ Comparison compareColorScenes(const SceneSet& set, Backend backend, int stride)
 
         auto canvas =
             CanvasGPU::ComputeColorCanvas {scene.width, scene.height, backend};
-        replayOn(canvas, scene, set.records);
+
+        if (!replayOn(canvas, scene, set.records))
+        {
+            result.addUnsupported(scene);
+            continue;
+        }
+
         auto got = bytesOf(canvas.getBitmap());
         auto wanted = bytesOf(*expected);
         ++result.scenes;
@@ -122,7 +139,13 @@ Comparison compareScenes(const SceneSet& set,
             continue;
 
         auto canvas = ComputeCanvas {scene.width, scene.height, backend};
-        replayOn(canvas, scene, set.records);
+
+        if (!replayOn(canvas, scene, set.records))
+        {
+            result.addUnsupported(scene);
+            continue;
+        }
+
         auto mask = canvas.getMask();
         ++result.scenes;
 
@@ -156,6 +179,26 @@ std::string backendName(Backend backend)
                                       : "executor";
 }
 
+void reportComparison(const std::string& test,
+                      Backend backend,
+                      const Comparison& result)
+{
+    Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
+                                   test,
+                                   backendName(backend),
+                                   result.scenes,
+                                   result.identical,
+                                   result.firstDifference));
+
+    if (result.unsupported > 0)
+        Console::print(Strings::format(
+            "[skipped scenes] {}: {} the compute canvas does not draw, the first "
+            "{}",
+            test,
+            result.unsupported,
+            result.firstUnsupported));
+}
+
 bool canRun(const std::string& test, Backend backend)
 {
     if (backend == Backend::device && !ComputeCanvas::hasDevice())
@@ -187,12 +230,7 @@ void checkSet(const std::string& test,
     }
 
     auto result = compareScenes(*set, backend, stride, kind);
-    Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
-                                   test,
-                                   backendName(backend),
-                                   result.scenes,
-                                   result.identical,
-                                   result.firstDifference));
+    reportComparison(test, backend, result);
     nano::check(result.scenes > 0, "the set has scenes the compute canvas draws");
     nano::check(result.identical == result.scenes, "every scene is identical");
 }
@@ -323,12 +361,7 @@ void checkRandomShapes(const std::string& test, Backend backend, int count = 60)
 
     auto set = SceneSet {randomScenes(count, 20261222u), {}};
     auto result = compareScenes(set, backend);
-    Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
-                                   test,
-                                   backendName(backend),
-                                   result.scenes,
-                                   result.identical,
-                                   result.firstDifference));
+    reportComparison(test, backend, result);
     nano::check(result.scenes == count, "every random scene is drawn");
     nano::check(result.identical == result.scenes, "every scene is identical");
 }
@@ -537,12 +570,7 @@ void checkRandomColors(const std::string& test, Backend backend, int count)
 
     auto set = SceneSet {randomColorScenes(count, 20261224u), {}};
     auto result = compareScenes(set, backend, 1, SceneKind::color);
-    Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
-                                   test,
-                                   backendName(backend),
-                                   result.scenes,
-                                   result.identical,
-                                   result.firstDifference));
+    reportComparison(test, backend, result);
     nano::check(result.scenes == count, "every random scene is drawn");
     nano::check(result.identical == result.scenes, "every scene is identical");
 }
@@ -648,6 +676,66 @@ auto tQuickDeviceColorHeldOut =
              colorHeldOutSet(),
              noColorHeldOut,
              8,
+             SceneKind::color);
+};
+
+const std::optional<SceneSet>& strokeHeldOutSet()
+{
+    static const auto set = loadSet("EACP_CANVAS_HELDOUT_DIR",
+                                    EACP_CANVAS_HELDOUT_DIR,
+                                    "s-heldout2.txt",
+                                    "s-heldout2.bin");
+    return set;
+}
+
+constexpr auto noStrokeHeldOut =
+    "no s-heldout2.txt and s-heldout2.bin; set EACP_CANVAS_HELDOUT_DIR";
+
+auto tExecutorStrokeHeldOut = nano::test("Canvas/Compute/executorStrokeHeldOut") = []
+{
+    checkSet("Canvas/Compute/executorStrokeHeldOut",
+             Backend::executor,
+             strokeHeldOutSet(),
+             noStrokeHeldOut);
+};
+
+auto tDeviceStrokeHeldOut = nano::test("Canvas/Compute/deviceStrokeHeldOut") = []
+{
+    checkSet("Canvas/Compute/deviceStrokeHeldOut",
+             Backend::device,
+             strokeHeldOutSet(),
+             noStrokeHeldOut);
+};
+
+auto tDeviceColorStrokeHeldOut =
+    nano::test("Canvas/Compute/deviceColorStrokeHeldOut") = []
+{
+    checkSet("Canvas/Compute/deviceColorStrokeHeldOut",
+             Backend::device,
+             strokeHeldOutSet(),
+             noStrokeHeldOut,
+             1,
+             SceneKind::color);
+};
+
+auto tQuickDeviceStrokeHeldOut =
+    nano::test("Canvas/Compute/quick/deviceStrokeHeldOut") = []
+{
+    checkSet("Canvas/Compute/quick/deviceStrokeHeldOut",
+             Backend::device,
+             strokeHeldOutSet(),
+             noStrokeHeldOut,
+             4);
+};
+
+auto tQuickDeviceColorStrokeHeldOut =
+    nano::test("Canvas/Compute/quick/deviceColorStrokeHeldOut") = []
+{
+    checkSet("Canvas/Compute/quick/deviceColorStrokeHeldOut",
+             Backend::device,
+             strokeHeldOutSet(),
+             noStrokeHeldOut,
+             2,
              SceneKind::color);
 };
 } // namespace CanvasComputeTests

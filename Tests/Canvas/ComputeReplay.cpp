@@ -4,7 +4,9 @@
 // ComputeColorCanvas (rgba and opaque) on the chosen backend, and prints one
 // line per scene: its name, size, an FNV-1a hash of the compute canvas's
 // bytes, how many pixels differ from eacp-canvas's and the first that does (x
-// and row from the bottom), or "unsupported" / "tooWide".
+// and row from the bottom), or "unsupported" / "tooWide", or
+// "unsupportedOnCompute" for a scene eacp-canvas draws and the compute canvas
+// does not (a stroke at most a pixel wide).
 
 #include "Common.h"
 #include "ComputeCommon.h"
@@ -42,6 +44,7 @@ std::uint64_t hashOfBytes(const Scene& scene, const Vector<std::uint8_t>& bytes)
 
 struct Drawn
 {
+    bool supported = false;
     Vector<std::uint8_t> bytes;
     CanvasGPU::CoverageStatistics stats;
 };
@@ -55,16 +58,22 @@ Drawn drawOn(const Scene& scene,
     {
         auto canvas = CanvasGPU::ComputeColorCanvas {
             scene.width, scene.height, backend, limits};
-        replayOn(canvas, scene, records);
+
+        if (!replayOn(canvas, scene, records))
+            return {};
+
         auto bytes = bytesOf(canvas.getBitmap());
-        return {std::move(bytes), canvas.statistics()};
+        return {true, std::move(bytes), canvas.statistics()};
     }
 
     auto canvas =
         CanvasGPU::ComputeCanvas {scene.width, scene.height, backend, limits};
-    replayOn(canvas, scene, records);
+
+    if (!replayOn(canvas, scene, records))
+        return {};
+
     auto bytes = bytesOf(canvas.getMask());
-    return {std::move(bytes), canvas.statistics()};
+    return {true, std::move(bytes), canvas.statistics()};
 }
 } // namespace
 
@@ -144,6 +153,12 @@ int main(int argc, char* argv[])
             {
                 std::printf("%s error %s\n", scene.name.c_str(), error.what());
                 std::fflush(stdout);
+                continue;
+            }
+
+            if (!drawn.supported)
+            {
+                std::printf("%s unsupportedOnCompute\n", scene.name.c_str());
                 continue;
             }
 

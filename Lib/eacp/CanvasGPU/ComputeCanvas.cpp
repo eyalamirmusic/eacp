@@ -1107,6 +1107,30 @@ void ComputeCanvas::fillRect(const Rect& rect)
     drawRect(rect, {});
 }
 
+bool ComputeCanvas::drawStroke(const Path& path,
+                               const StrokeStyle& style,
+                               const Transform& transform,
+                               Paint how)
+{
+    auto device = deviceStroke(path, style, transform);
+
+    if (!device)
+        return true;
+
+    if (device->contoursApart)
+        return false;
+
+    drawPath(device->outline, FillRule::nonZero, how);
+    return true;
+}
+
+bool ComputeCanvas::stroke(const Path& path,
+                           const StrokeStyle& style,
+                           const Transform& transform)
+{
+    return drawStroke(path, style, transform, {});
+}
+
 void ComputeCanvas::fillGlyph(const Path& outline,
                               const GlyphStyle& style,
                               Point pen)
@@ -1209,10 +1233,15 @@ void ComputeColorCanvas::setFillColor(double red,
                                       double blue,
                                       double alpha)
 {
-    state.red = red;
-    state.green = green;
-    state.blue = blue;
-    state.alpha = alpha;
+    state.fill = {red, green, blue, alpha};
+}
+
+void ComputeColorCanvas::setStrokeColor(double red,
+                                        double green,
+                                        double blue,
+                                        double alpha)
+{
+    state.stroke = {red, green, blue, alpha};
 }
 
 void ComputeColorCanvas::setAlpha(double alpha)
@@ -1225,12 +1254,12 @@ void ComputeColorCanvas::setBlendMode(BlendMode mode)
     state.mode = mode;
 }
 
-// The fill colour premultiplied once on the CPU, as ColorCanvas does, and
-// packed red in the low byte.
-ComputeCanvas::Paint ComputeColorCanvas::paint() const
+// The colour premultiplied once on the CPU, as ColorCanvas does, and packed
+// red in the low byte.
+ComputeCanvas::Paint ComputeColorCanvas::paint(const Ink& ink) const
 {
-    auto source = premultiply(
-        state.red, state.green, state.blue, state.alpha * state.globalAlpha);
+    auto source =
+        premultiply(ink.red, ink.green, ink.blue, ink.alpha * state.globalAlpha);
     auto blend = state.mode == BlendMode::copy    ? PaintKernel::copyBlend
                  : state.mode == BlendMode::clear ? PaintKernel::clearBlend
                                                   : PaintKernel::normalBlend;
@@ -1243,12 +1272,19 @@ ComputeCanvas::Paint ComputeColorCanvas::paint() const
 
 void ComputeColorCanvas::fill(const Path& path, FillRule rule)
 {
-    canvas.drawPath(path, rule, paint());
+    canvas.drawPath(path, rule, paint(state.fill));
 }
 
 void ComputeColorCanvas::fillRect(const Rect& rect)
 {
-    canvas.drawRect(rect, paint());
+    canvas.drawRect(rect, paint(state.fill));
+}
+
+bool ComputeColorCanvas::stroke(const Path& path,
+                                const StrokeStyle& style,
+                                const Transform& transform)
+{
+    return canvas.drawStroke(path, style, transform, paint(state.stroke));
 }
 
 void ComputeColorCanvas::fillGlyph(const Path& outline,
@@ -1256,8 +1292,9 @@ void ComputeColorCanvas::fillGlyph(const Path& outline,
                                    Point pen)
 {
     auto inked = style;
-    inked.smoothingLevel = smoothingLevelOf(state.red, state.green, state.blue);
-    canvas.drawGlyph(outline, inked, pen, paint());
+    inked.smoothingLevel =
+        smoothingLevelOf(state.fill.red, state.fill.green, state.fill.blue);
+    canvas.drawGlyph(outline, inked, pen, paint(state.fill));
 }
 
 void ComputeColorCanvas::clip(const Path& path, FillRule rule)
