@@ -362,9 +362,22 @@ void ComponentHost::setFont(const Font& fontToUse)
         text->setFont(font);
 
     if (root != nullptr)
+    {
         markTreeDirty(*root);
+        notifyFontChanged(*root);
+    }
 
     repaint();
+}
+
+void ComponentHost::notifyFontChanged(Component& component)
+{
+    component.hostFontChanged();
+
+    const auto& children = component.getChildren();
+
+    for (auto index = 0; index < children.size(); ++index)
+        notifyFontChanged(*children[index]);
 }
 
 GradientRamps& ComponentHost::gradientRamps() const

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Component/Component.h"
+#include "EditorLines.h"
 #include "ThemeKeys.h"
 #include "TouchScroller.h"
 
@@ -108,11 +109,25 @@ private:
     bool checked = false;
 };
 
-// A single line of editable text. No input methods or right-to-left text.
+// Editable text, a single line by default. No input methods or right-to-left
+// text.
 class TextEditor final : public Component
 {
 public:
     explicit TextEditor(std::string textToUse = {});
+
+    // Return inserts an LF and never calls onReturnKey. CRLFs and CRs become LFs,
+    // silently in the text already there. No effect with a password character.
+    void setMultiLine(bool shouldBeMultiLine);
+    bool isMultiLine() const;
+
+    // For a multi-line editor, on by default. Off, a wide line scrolls with the
+    // caret.
+    void setWrapsLines(bool shouldWrapLines);
+    bool getWrapsLines() const;
+
+    // Where a multi-line editor may wrap.
+    void setLineBreaker(EditorLines::LineBreaker breaker);
 
     // Moves the caret to the end, drops the selection and clears the undo history.
     void setText(std::string newText, bool notify = false);
@@ -135,6 +150,27 @@ public:
     void setDrawsFrame(bool shouldDrawFrame);
     bool getDrawsFrame() const;
 
+    // From the editor's edges to the text; 6 points left and right by default.
+    void setPadding(const Insets& paddingToUse);
+    const Insets& getPadding() const;
+
+    // In points, the baseline from the top of the line.
+    struct LineMetrics
+    {
+        float height = 0.f;
+        float baseline = 0.f;
+    };
+
+    // The line the text, caret and selection share, centred between the paddings,
+    // or stacked from the top one in a multi-line editor. Unset, the default, the
+    // text uses the font's own and a single line's bars fill the height.
+    void setLineMetrics(std::optional<LineMetrics> metricsToUse);
+    const std::optional<LineMetrics>& getLineMetrics() const;
+
+    // Text wider than the padded width scrolls with the caret instead.
+    void setJustification(Justification justificationToUse);
+    Justification getJustification() const;
+
     // Drawn in place of every character; getText still returns the typed text.
     // Empty, the default, draws the text.
     void setPasswordCharacter(std::string mask);
@@ -144,8 +180,23 @@ public:
     void setCaretPosition(int position);
     int getCaretPosition() const;
 
-    // Report onTextChange but never ask onBeforeEdit, which the keys do. Return,
-    // losing focus and setText clear the history.
+    // In points from the top-left of the text, clamped. Reported to onScroll.
+    void setScrollPosition(Point newPosition);
+    Point getScrollPosition() const;
+
+    // Zero on an axis the text fits on, and down a single line.
+    Point getMaximumScrollPosition() const;
+
+    // For a multi-line editor, on by default. Off, the wheel goes to the parent.
+    void setScrollsByWheel(bool shouldScrollByWheel);
+    bool getScrollsByWheel() const;
+
+    // For a multi-line editor taller than its box, on by default.
+    void setDrawsScrollbar(bool shouldDrawScrollbar);
+    bool getDrawsScrollbar() const;
+
+    // Report onTextChange but never ask onBeforeEdit, which the keys do. Losing
+    // focus, setText and a single line's Return clear the history.
     void undo();
     void redo();
     bool canUndo() const;
@@ -171,6 +222,7 @@ public:
     enum class EditKind
     {
         Typing,
+        LineBreak,
         Paste,
         Cut,
         DeleteBackwards,
@@ -196,10 +248,19 @@ public:
 
     std::function<void(bool focused)> onFocusChange = [](bool) {};
 
+    // Once for each change of the scroll position, setScrollPosition's included.
+    // Must not delete the editor.
+    std::function<void(Point)> onScroll = [](Point) {};
+
     std::function<void(const std::string&)> onReturnKey = [](const std::string&) {};
     std::function<void()> onEscapeKey = [] {};
 
     void paint(Graphics& g) override;
+    void resized() override;
+    void hostFontChanged() override;
+
+    // False once it can move no further that way.
+    bool mouseWheelMove(const MouseEvent& event) override;
 
     bool keyDown(const KeyEvent& event) override;
 
@@ -214,16 +275,21 @@ public:
     bool wantsTextInput() const override;
 
 private:
-    Font fontToDrawIn() const;
+    const Font& fontToDrawIn() const;
 
+    // A character never reaches past a newline, even in invalid UTF-8.
+    bool isInsideCharacter(int position) const;
     int nextCharacter(int from) const;
     int previousCharacter(int from) const;
 
     int previousWordStart(int from) const;
     int nextWordEnd(int from) const;
 
-    int lineStart(int from) const;
-    int lineEnd(int from) const;
+    int paragraphStart(int from) const;
+
+    int wordDeleteStart(int from) const;
+    int lineDeleteStart(int from) const;
+    int lineDeleteEnd(int from) const;
 
     using Boundary = int (TextEditor::*)(int from) const;
 
@@ -237,14 +303,50 @@ private:
         None
     };
 
+    // Puts `text` in place of `length` bytes.
+    struct TextChange
+    {
+        int start = 0;
+        int length = 0;
+        std::string text;
+    };
+
+    static TextChange changeBetween(std::string_view from, std::string_view to);
+    static void applyTo(std::string& content, const TextChange& change);
+
+    TextChange inverseOf(const TextChange& change) const;
+    void changeText(const TextChange& change);
+
     struct UndoStep
     {
-        std::string text;
+        TextChange change;
         int caret = 0;
         int selectionStart = 0;
     };
 
+    struct CaretPlace
+    {
+        int position = 0;
+        EditorLines::Affinity affinity = EditorLines::Affinity::LowerLine;
+    };
+
+    void placeCaret(const CaretPlace& place);
+    void placeCaret(const CaretPlace& place, bool extendSelection);
+    void placeCaretLinesAway(int lineCountDown, bool extendSelection);
+
+    // These scroll to the caret as well.
     void moveCaret(int position, bool extendSelection);
+    void moveCaret(const CaretPlace& place, bool extendSelection);
+
+    enum class VerticalDirection
+    {
+        Up,
+        Down
+    };
+
+    void moveCaretVertically(VerticalDirection direction, bool extendSelection);
+    void moveCaretByPage(VerticalDirection direction, bool extendSelection);
+    int linesPerPage() const;
 
     // False once the editor is deleted, too: touch no member after it.
     bool allowsEdit(EditKind kind, const std::string& textGoingIn);
@@ -255,25 +357,111 @@ private:
     bool canDeleteTo(Boundary boundary) const;
     void deleteTo(Boundary boundary, EditKind kind);
 
-    void recordEdit(UndoRun run, const std::string& inserted);
+    // Before the change is made.
+    void recordEdit(UndoRun run, const TextChange& change);
+    void addToLastStep(const TextChange& undoing);
+    void dropStepsOverLimit();
     bool continuesLastRun(UndoRun run, const std::string& inserted) const;
     bool isStartOfNewWord(const std::string& inserted) const;
     void restoreLastStep(Vector<UndoStep>& from, Vector<UndoStep>& to);
 
-    int positionAt(float x) const;
+    bool laysOutLines() const;
+    std::string withLineEndingsToKeep(std::string incoming) const;
 
-    float textOrigin() const;
+    // In the text and its undo history, once the editor lays out lines.
+    void normalizeLineEndings();
+    void normalizeLineEndings(Vector<UndoStep>& steps) const;
+
+    // Laid out for the text shown and the current font and width, or while there is
+    // no width, the last one.
+    const EditorLines& upToDateLines() const;
+
+    EditorLines::Line lineRange(int line) const;
+    int lineCount() const;
+    int caretLine() const;
+    CaretPlace caretLineStart() const;
+    CaretPlace caretLineEnd() const;
+
+    CaretPlace positionAt(Point point) const;
+
+    // An end of the text for a line above the first or below the last.
+    CaretPlace placeOnLine(int line, float xInEditor) const;
+    int positionInLine(int line, float x) const;
+    int lineAtHeight(float y) const;
+
+    struct VerticalSpan
+    {
+        float top = 0.f;
+        float height = 0.f;
+    };
+
+    // Where a line of text is drawn, in the editor's own space.
+    struct LinePlacement
+    {
+        float left = 0.f;
+        float baseline = 0.f;
+        VerticalSpan selection;
+        VerticalSpan caret;
+    };
+
+    Rect contentArea() const;
+    Rect textClip() const;
+
+    struct LineSpan
+    {
+        int first = 0;
+        int end = 0;
+    };
+
+    LineSpan visibleLines() const;
+
+    LineMetrics lineBox() const;
+    float lineWidth(int line) const;
+    float lineLeft(int line) const;
+    LinePlacement placeLine(int line) const;
+
+    // From the line's left, where the drawn text puts the position.
+    float xInLine(int line, int position) const;
+    float xInFragment(const EditorLines::Fragment& fragment, int position) const;
+
+    std::string_view laidOutText(int start, int end) const;
+
+    // Letter spacing follows every run, so that widths add up.
+    float widthOfLaidOut(std::string_view run) const;
+
+    float caretLeftWithinClip(float left) const;
+
     void scrollToCaret();
+    void limitScroll();
+    void limitScrollOfLines();
+    void changeScroll(Point newPosition);
+
+    Point withinScrollLimits(Point wanted) const;
+    Point nearestShowingCaret(Point scrolledTo) const;
+
+    bool scrollsSideways() const;
+    float scrollableWidth() const;
+    float heightOfLines() const;
+
+    void paintText(Graphics& g) const;
+    void paintScrollbar(Graphics& g) const;
+    void paintSelection(Graphics& g, int line) const;
+    void paintLine(Graphics& g, int line) const;
 
     bool handleClipboardKey(const KeyEvent& event);
     bool handleShortcutKey(const KeyEvent& event);
+    bool handleTextEndKey(const KeyEvent& event);
     bool handleLineKey(const KeyEvent& event);
     bool handleWholeLineKey(const KeyEvent& event);
     bool handleWordKey(const KeyEvent& event);
     bool handleUndoKey(const KeyEvent& event);
+    void handleReturnKey();
 
     std::string displayedPrefix(int bytes) const;
     std::string displayed() const;
+
+    bool showsPlaceholder() const;
+    std::string shownText() const;
 
     std::string text;
     std::string placeholder;
@@ -285,6 +473,22 @@ private:
 
     int caret = 0;
     int selectionStart = 0;
+    EditorLines::Affinity caretAffinity = EditorLines::Affinity::LowerLine;
+
+    // In the editor's space before scrolling, until the caret moves another way.
+    std::optional<float> verticalMoveX;
+
+    // What a width measured for the lines depends on.
+    struct MeasuredWith
+    {
+        const ComponentHost* host = nullptr;
+        float scale = 0.f;
+        Font font;
+    };
+
+    mutable EditorLines lines;
+    mutable MeasuredWith linesMeasuredWith;
+    mutable bool shownTextChanged = true;
 
     Vector<UndoStep> undoSteps;
     Vector<UndoStep> redoSteps;
@@ -293,7 +497,15 @@ private:
 
     KeyMap keyMap = Platform::isApple() ? KeyMap::Apple : KeyMap::Standard;
 
-    float scrollOffset = 0.f;
+    Insets padding {0.f, 6.f, 0.f, 6.f};
+    std::optional<LineMetrics> lineMetrics;
+    Justification justification = Justification::Left;
+
+    Point scrollPosition;
+    bool scrollsByWheel = true;
+    bool drawsScrollbar = true;
+    bool multiLine = false;
+    bool wrapsLines = true;
     bool readOnly = false;
     bool drawsFrame = true;
 };

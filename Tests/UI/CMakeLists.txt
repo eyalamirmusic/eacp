@@ -8,6 +8,7 @@ nano_add_executable(UITests
             CursorTests.cpp
             DrawListTests.cpp
             DragAndDropTests.cpp
+            EditorLinesTests.cpp
             FileDragTests.cpp
             FileDropTests.cpp
             GestureTests.cpp

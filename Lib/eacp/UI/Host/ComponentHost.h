@@ -241,6 +241,7 @@ private:
                      const Rect& clip);
 
     static void markTreeDirty(Component& component);
+    static void notifyFontChanged(Component& component);
 
     struct PathWalk
     {

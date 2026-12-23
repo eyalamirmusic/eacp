@@ -9,6 +9,7 @@ namespace eacp::UI
 using Color = eacp::Graphics::Color;
 using Point = eacp::Graphics::Point;
 using Rect = eacp::Graphics::Rect;
+using Insets = eacp::Graphics::Insets;
 using GradientStop = eacp::Graphics::GradientStop;
 
 using Font = eacp::Text::Font;

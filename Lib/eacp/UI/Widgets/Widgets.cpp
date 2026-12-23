@@ -12,7 +12,39 @@ namespace eacp::UI
 {
 namespace
 {
-constexpr auto editorTextInset = 6.f;
+constexpr auto caretWidth = 1.5f;
+
+Point wheelStepInPoints(const MouseEvent& event)
+{
+    constexpr auto pointsPerWheelLine = 40.f;
+
+    if (event.preciseWheel)
+        return event.wheelDelta;
+
+    return {event.wheelDelta.x * pointsPerWheelLine,
+            event.wheelDelta.y * pointsPerWheelLine};
+}
+
+// Along the right of the area; both proportions run from 0 to 1.
+void paintVerticalScrollbar(Graphics& g,
+                            const Theme& theme,
+                            const Rect& area,
+                            float visibleProportion,
+                            float scrolledProportion)
+{
+    constexpr auto trackWidth = 4.f;
+    constexpr auto shortestThumb = 24.f;
+
+    auto track = area.fromRight(trackWidth);
+    auto thumbHeight = std::max(shortestThumb, area.h * visibleProportion);
+    auto thumbY = area.y + (area.h - thumbHeight) * scrolledProportion;
+
+    g.setColour(theme.get(ThemeKeys::outline));
+    g.fillRoundedRect(track, trackWidth * 0.5f);
+
+    g.setColour(theme.get(ThemeKeys::dimText));
+    g.fillRoundedRect({track.x, thumbY, trackWidth, thumbHeight}, trackWidth * 0.5f);
+}
 } // namespace
 
 Label::Label(std::string textToUse)
@@ -214,12 +246,15 @@ bool isWordModifier(const ModifierKeys& modifiers, TextEditor::KeyMap keyMap)
     return keyMap == TextEditor::KeyMap::Apple ? modifiers.alt : modifiers.control;
 }
 
+bool isMainModifier(const ModifierKeys& modifiers, TextEditor::KeyMap keyMap)
+{
+    return keyMap == TextEditor::KeyMap::Apple ? modifiers.command
+                                               : modifiers.control;
+}
+
 bool isUndoModifier(const ModifierKeys& modifiers, TextEditor::KeyMap keyMap)
 {
-    const auto isShortcutHeld =
-        keyMap == TextEditor::KeyMap::Apple ? modifiers.command : modifiers.control;
-
-    return isShortcutHeld && !modifiers.alt;
+    return isMainModifier(modifiers, keyMap) && !modifiers.alt;
 }
 
 bool isUndoKey(const KeyEvent& event, TextEditor::KeyMap keyMap)
@@ -238,6 +273,36 @@ bool isRedoKey(const KeyEvent& event, TextEditor::KeyMap keyMap)
 
     return keyMap == TextEditor::KeyMap::Standard
            && isLetterKeyInEitherCase(event, 'y');
+}
+
+std::string withOnlyLineFeeds(std::string_view text)
+{
+    auto result = std::string {};
+    result.reserve(text.size());
+
+    for (auto index = std::size_t {0}; index < text.size(); ++index)
+    {
+        if (text[index] != '\r')
+        {
+            result += text[index];
+            continue;
+        }
+
+        result += '\n';
+
+        if (index + 1 < text.size() && text[index + 1] == '\n')
+            ++index;
+    }
+
+    return result;
+}
+
+int positionWithOnlyLineFeeds(std::string_view text, int position)
+{
+    const auto before =
+        text.substr(0, (std::size_t) std::clamp(position, 0, (int) text.size()));
+
+    return (int) withOnlyLineFeeds(before).size();
 }
 } // namespace
 
@@ -358,20 +423,147 @@ TextEditor::TextEditor(std::string textToUse)
     selectionStart = caret;
 }
 
-Font TextEditor::fontToDrawIn() const
+const Font& TextEditor::fontToDrawIn() const
 {
-    return font.has_value() ? *font : getHostFont();
+    static const auto fontWithoutAHost = Font {};
+
+    if (font.has_value())
+        return *font;
+
+    const auto* currentHost = getHost();
+
+    return currentHost != nullptr ? currentHost->getFont() : fontWithoutAHost;
+}
+
+void TextEditor::setMultiLine(bool shouldBeMultiLine)
+{
+    if (multiLine == shouldBeMultiLine)
+        return;
+
+    multiLine = shouldBeMultiLine;
+    normalizeLineEndings();
+    scrollToCaret();
+    repaint();
+}
+
+void TextEditor::setWrapsLines(bool shouldWrapLines)
+{
+    if (wrapsLines == shouldWrapLines)
+        return;
+
+    wrapsLines = shouldWrapLines;
+    limitScroll();
+    repaint();
+}
+
+void TextEditor::setLineBreaker(EditorLines::LineBreaker breaker)
+{
+    lines.setLineBreaker(std::move(breaker));
+    limitScrollOfLines();
+    repaint();
+}
+
+bool TextEditor::laysOutLines() const
+{
+    return multiLine && passwordCharacter.empty();
+}
+
+std::string TextEditor::withLineEndingsToKeep(std::string incoming) const
+{
+    return laysOutLines() ? withOnlyLineFeeds(incoming) : std::move(incoming);
+}
+
+void TextEditor::normalizeLineEndings()
+{
+    if (!laysOutLines())
+        return;
+
+    normalizeLineEndings(undoSteps);
+    normalizeLineEndings(redoSteps);
+    lastRun = UndoRun::None;
+
+    caret = positionWithOnlyLineFeeds(text, caret);
+    selectionStart = positionWithOnlyLineFeeds(text, selectionStart);
+    changeText(changeBetween(text, withOnlyLineFeeds(text)));
+}
+
+void TextEditor::normalizeLineEndings(Vector<UndoStep>& steps) const
+{
+    auto hasCarriageReturn = [](const std::string& content)
+    { return content.find('\r') != std::string::npos; };
+
+    const auto isInSteps = std::any_of(
+        steps.begin(),
+        steps.end(),
+        [&](const UndoStep& step) { return hasCarriageReturn(step.change.text); });
+
+    if (!isInSteps && !hasCarriageReturn(text))
+        return;
+
+    auto after = text;
+    auto normalizedAfter = withOnlyLineFeeds(after);
+
+    for (auto index = steps.size() - 1; index >= 0; --index)
+    {
+        auto& step = steps[index];
+        applyTo(after, step.change);
+
+        auto normalizedBefore = withOnlyLineFeeds(after);
+        step = {changeBetween(normalizedAfter, normalizedBefore),
+                positionWithOnlyLineFeeds(after, step.caret),
+                positionWithOnlyLineFeeds(after, step.selectionStart)};
+
+        normalizedAfter = std::move(normalizedBefore);
+    }
+}
+
+TextEditor::TextChange TextEditor::changeBetween(std::string_view from,
+                                                 std::string_view to)
+{
+    const auto shorter = std::min(from.size(), to.size());
+    auto leading = std::size_t {0};
+    auto trailing = std::size_t {0};
+
+    while (leading < shorter && from[leading] == to[leading])
+        ++leading;
+
+    while (trailing < shorter - leading
+           && from[from.size() - 1 - trailing] == to[to.size() - 1 - trailing])
+        ++trailing;
+
+    return {(int) leading,
+            (int) (from.size() - leading - trailing),
+            std::string {to.substr(leading, to.size() - leading - trailing)}};
+}
+
+void TextEditor::applyTo(std::string& content, const TextChange& change)
+{
+    content.replace(
+        (std::size_t) change.start, (std::size_t) change.length, change.text);
+}
+
+TextEditor::TextChange TextEditor::inverseOf(const TextChange& change) const
+{
+    return {change.start,
+            (int) change.text.size(),
+            text.substr((std::size_t) change.start, (std::size_t) change.length)};
+}
+
+void TextEditor::changeText(const TextChange& change)
+{
+    applyTo(text, change);
+    shownTextChanged = true;
 }
 
 void TextEditor::setText(std::string newText, bool notify)
 {
     clearUndo();
-    text = std::move(newText);
+    changeText({0, (int) text.size(), withLineEndingsToKeep(std::move(newText))});
 
-    caret = (int) text.size();
+    placeCaret({(int) text.size()});
     selectionStart = caret;
-    scrollOffset = 0.f;
 
+    changeScroll({});
     repaint();
 
     if (notify)
@@ -380,10 +572,19 @@ void TextEditor::setText(std::string newText, bool notify)
 
 void TextEditor::applyEdit(std::string newText, int newCaret, bool notify)
 {
-    if (newText != text)
-        recordEdit(UndoRun::None, {});
+    if (laysOutLines())
+    {
+        newCaret = positionWithOnlyLineFeeds(newText, newCaret);
+        newText = withOnlyLineFeeds(newText);
+    }
 
-    text = std::move(newText);
+    if (newText != text)
+    {
+        const auto change = changeBetween(text, newText);
+        recordEdit(UndoRun::None, change);
+        changeText(change);
+    }
+
     moveCaret(newCaret, false);
     caretAfterLastEdit = caret;
 
@@ -413,12 +614,12 @@ void TextEditor::restoreLastStep(Vector<UndoStep>& from, Vector<UndoStep>& to)
     if (readOnly || from.empty())
         return;
 
-    auto step = std::move(from.back());
+    const auto step = std::move(from.back());
     from.pop_back();
-    to.push_back({text, caret, selectionStart});
+    to.push_back({inverseOf(step.change), caret, selectionStart});
 
-    text = std::move(step.text);
-    caret = step.caret;
+    changeText(step.change);
+    placeCaret({step.caret});
     selectionStart = step.selectionStart;
     lastRun = UndoRun::None;
 
@@ -427,13 +628,50 @@ void TextEditor::restoreLastStep(Vector<UndoStep>& from, Vector<UndoStep>& to)
     onTextChange(text);
 }
 
-void TextEditor::recordEdit(UndoRun run, const std::string& inserted)
+void TextEditor::recordEdit(UndoRun run, const TextChange& change)
 {
-    if (!continuesLastRun(run, inserted))
-        undoSteps.push_back({text, caret, selectionStart});
+    if (continuesLastRun(run, change.text))
+        addToLastStep(inverseOf(change));
+    else
+        undoSteps.push_back({inverseOf(change), caret, selectionStart});
 
+    dropStepsOverLimit();
     redoSteps.clear();
     lastRun = run;
+}
+
+void TextEditor::addToLastStep(const TextChange& undoing)
+{
+    auto& last = undoSteps.back().change;
+
+    if (undoing.start < last.start)
+        last.text.insert(0, undoing.text);
+    else
+        last.text += undoing.text;
+
+    last.start = std::min(last.start, undoing.start);
+    last.length += undoing.length;
+}
+
+void TextEditor::dropStepsOverLimit()
+{
+    constexpr auto mostBytes = std::size_t {16 * 1024 * 1024};
+
+    auto bytes = std::size_t {0};
+    auto oldestKept = undoSteps.size();
+
+    while (oldestKept > 0)
+    {
+        bytes += sizeof(UndoStep) + undoSteps[oldestKept - 1].change.text.size();
+
+        if (bytes > mostBytes && oldestKept < undoSteps.size())
+            break;
+
+        --oldestKept;
+    }
+
+    if (oldestKept > 0)
+        undoSteps.erase(undoSteps.begin(), undoSteps.begin() + oldestKept);
 }
 
 bool TextEditor::continuesLastRun(UndoRun run, const std::string& inserted) const
@@ -456,6 +694,8 @@ bool TextEditor::isStartOfNewWord(const std::string& inserted) const
 void TextEditor::setPlaceholder(std::string newPlaceholder)
 {
     placeholder = std::move(newPlaceholder);
+    shownTextChanged = true;
+    limitScrollOfLines();
     repaint();
 }
 
@@ -468,6 +708,7 @@ void TextEditor::setReadOnly(bool shouldBeReadOnly)
 void TextEditor::setFont(const Font& fontToUse)
 {
     font = fontToUse;
+    limitScrollOfLines();
     repaint();
 }
 
@@ -489,9 +730,38 @@ void TextEditor::setDrawsFrame(bool shouldDrawFrame)
     repaint();
 }
 
+void TextEditor::setPadding(const Insets& paddingToUse)
+{
+    if (padding == paddingToUse)
+        return;
+
+    padding = paddingToUse;
+
+    if (hasKeyboardFocus() && !laysOutLines())
+        scrollToCaret();
+    else
+        limitScroll();
+
+    repaint();
+}
+
+void TextEditor::setLineMetrics(std::optional<LineMetrics> metricsToUse)
+{
+    lineMetrics = metricsToUse;
+    limitScrollOfLines();
+    repaint();
+}
+
+void TextEditor::setJustification(Justification justificationToUse)
+{
+    justification = justificationToUse;
+    repaint();
+}
+
 void TextEditor::setPasswordCharacter(std::string mask)
 {
     passwordCharacter = std::move(mask);
+    normalizeLineEndings();
     scrollToCaret();
     repaint();
 }
@@ -512,6 +782,15 @@ std::string TextEditor::displayedPrefix(int bytes) const
     return masked;
 }
 
+bool TextEditor::isInsideCharacter(int position) const
+{
+    if (position <= 0 || position >= (int) text.size()
+        || !Strings::isUtf8Continuation(text[(std::size_t) position]))
+        return false;
+
+    return !laysOutLines() || text[(std::size_t) position - 1] != '\n';
+}
+
 int TextEditor::nextCharacter(int from) const
 {
     auto position = std::clamp(from, 0, (int) text.size());
@@ -521,8 +800,7 @@ int TextEditor::nextCharacter(int from) const
 
     ++position;
 
-    while (position < (int) text.size()
-           && Strings::isUtf8Continuation(text[(std::size_t) position]))
+    while (isInsideCharacter(position))
         ++position;
 
     return position;
@@ -537,7 +815,7 @@ int TextEditor::previousCharacter(int from) const
 
     --position;
 
-    while (position > 0 && Strings::isUtf8Continuation(text[(std::size_t) position]))
+    while (isInsideCharacter(position))
         --position;
 
     return position;
@@ -546,7 +824,7 @@ int TextEditor::previousCharacter(int from) const
 int TextEditor::previousWordStart(int from) const
 {
     if (!passwordCharacter.empty())
-        return lineStart(from);
+        return 0;
 
     auto position = std::clamp(from, 0, (int) text.size());
 
@@ -562,7 +840,7 @@ int TextEditor::previousWordStart(int from) const
 int TextEditor::nextWordEnd(int from) const
 {
     if (!passwordCharacter.empty())
-        return lineEnd(from);
+        return (int) text.size();
 
     auto position = std::clamp(from, 0, (int) text.size());
 
@@ -575,14 +853,36 @@ int TextEditor::nextWordEnd(int from) const
     return position;
 }
 
-int TextEditor::lineStart(int) const
+int TextEditor::paragraphStart(int from) const
 {
-    return 0;
+    if (!laysOutLines() || from <= 0)
+        return 0;
+
+    const auto newline = text.rfind('\n', (std::size_t) from - 1);
+
+    return newline == std::string::npos ? 0 : (int) newline + 1;
 }
 
-int TextEditor::lineEnd(int) const
+int TextEditor::wordDeleteStart(int from) const
 {
-    return (int) text.size();
+    const auto start = paragraphStart(from);
+
+    return from == start ? previousCharacter(from)
+                         : std::max(start, previousWordStart(from));
+}
+
+int TextEditor::lineDeleteStart(int from) const
+{
+    const auto start = caretLineStart().position;
+
+    return from == start ? previousCharacter(from) : start;
+}
+
+int TextEditor::lineDeleteEnd(int from) const
+{
+    const auto end = caretLineEnd().position;
+
+    return from == end ? nextCharacter(from) : end;
 }
 
 void TextEditor::setCaretPosition(int position)
@@ -590,25 +890,97 @@ void TextEditor::setCaretPosition(int position)
     moveCaret(position, false);
 }
 
+void TextEditor::placeCaret(const CaretPlace& place)
+{
+    caret = place.position;
+    caretAffinity = place.affinity;
+    verticalMoveX.reset();
+}
+
 void TextEditor::moveCaret(int position, bool extendSelection)
 {
-    caret = std::clamp(position, 0, (int) text.size());
+    moveCaret(CaretPlace {position}, extendSelection);
+}
 
-    while (caret > 0 && caret < (int) text.size()
-           && Strings::isUtf8Continuation(text[(std::size_t) caret]))
+void TextEditor::moveCaret(const CaretPlace& place, bool extendSelection)
+{
+    placeCaret(place, extendSelection);
+    scrollToCaret();
+    repaint();
+}
+
+void TextEditor::placeCaret(const CaretPlace& place, bool extendSelection)
+{
+    placeCaret({std::clamp(place.position, 0, (int) text.size()), place.affinity});
+
+    while (isInsideCharacter(caret))
         --caret;
 
     if (!extendSelection)
         selectionStart = caret;
+}
 
+void TextEditor::placeCaretLinesAway(int lineCountDown, bool extendSelection)
+{
+    const auto isUp = lineCountDown < 0;
+    const auto nearEnd = isUp ? selectionLeft() : selectionRight();
+
+    if (!extendSelection && caret != nearEnd)
+        placeCaret({nearEnd,
+                    isUp ? EditorLines::Affinity::LowerLine
+                         : EditorLines::Affinity::UpperLine},
+                   false);
+
+    const auto line = caretLine();
+    const auto x = verticalMoveX.has_value()
+                       ? *verticalMoveX
+                       : lineLeft(line) + xInLine(line, caret) + scrollPosition.x;
+
+    placeCaret(placeOnLine(line + lineCountDown, x - scrollPosition.x),
+               extendSelection);
+
+    verticalMoveX = x;
+}
+
+void TextEditor::moveCaretVertically(VerticalDirection direction,
+                                     bool extendSelection)
+{
+    placeCaretLinesAway(direction == VerticalDirection::Up ? -1 : 1,
+                        extendSelection);
     scrollToCaret();
     repaint();
+}
+
+void TextEditor::moveCaretByPage(VerticalDirection direction, bool extendSelection)
+{
+    const auto lineCountDown =
+        direction == VerticalDirection::Up ? -linesPerPage() : linesPerPage();
+
+    placeCaretLinesAway(lineCountDown, extendSelection);
+
+    const auto pageAway =
+        scrollPosition + Point {0.f, (float) lineCountDown * lineBox().height};
+
+    changeScroll(withinScrollLimits(nearestShowingCaret(pageAway)));
+    repaint();
+}
+
+int TextEditor::linesPerPage() const
+{
+    constexpr auto linesKeptInView = 1;
+
+    const auto height = lineBox().height;
+
+    if (height <= 0.f)
+        return 1;
+
+    return std::max(1, (int) (contentArea().h / height) - linesKeptInView);
 }
 
 void TextEditor::selectAll()
 {
     selectionStart = 0;
-    caret = (int) text.size();
+    placeCaret({(int) text.size()});
 
     scrollToCaret();
     repaint();
@@ -650,12 +1022,14 @@ void TextEditor::replaceRange(int left,
     if (readOnly)
         return;
 
+    const auto change = TextChange {left, right - left, with};
+
     if (left != right || !with.empty())
-        recordEdit(run, with);
+        recordEdit(run, change);
 
-    text.replace((std::size_t) left, (std::size_t) (right - left), with);
+    changeText(change);
 
-    caret = left + (int) with.size();
+    placeCaret({left + (int) with.size()});
     selectionStart = caret;
     caretAfterLastEdit = caret;
 
@@ -690,53 +1064,379 @@ void TextEditor::deleteTo(Boundary boundary, EditKind kind)
                  isOneCharacter ? UndoRun::Deleting : UndoRun::None);
 }
 
-float TextEditor::textOrigin() const
+Rect TextEditor::contentArea() const
 {
-    return editorTextInset - scrollOffset;
+    return getLocalBounds().inset(padding);
+}
+
+Rect TextEditor::textClip() const
+{
+    auto vertical = lineMetrics.has_value() ? 0.f : 1.f;
+
+    return getLocalBounds().inset(
+        Insets {vertical, padding.left * 0.5f, vertical, padding.right * 0.5f});
+}
+
+bool TextEditor::showsPlaceholder() const
+{
+    return text.empty() && !placeholder.empty();
+}
+
+std::string TextEditor::shownText() const
+{
+    return showsPlaceholder() ? placeholder : displayed();
+}
+
+const EditorLines& TextEditor::upToDateLines() const
+{
+    const auto* measuringHost = getHost();
+    const auto scale =
+        measuringHost != nullptr ? measuringHost->backingScale() : 0.f;
+
+    const auto& face = fontToDrawIn();
+
+    if (linesMeasuredWith.host != measuringHost || linesMeasuredWith.scale != scale
+        || linesMeasuredWith.font != face)
+    {
+        linesMeasuredWith = {measuringHost, scale, face};
+
+        lines.setMeasure([this](std::string_view run)
+                         { return widthOfLaidOut(run); });
+    }
+
+    const auto width = contentArea().w;
+
+    if (!wrapsLines)
+        lines.setWrapWidth(std::nullopt);
+    else if (width > 0.f)
+        lines.setWrapWidth(width);
+
+    if (shownTextChanged)
+    {
+        lines.setText(showsPlaceholder() ? placeholder : text);
+        shownTextChanged = false;
+    }
+
+    return lines;
+}
+
+EditorLines::Line TextEditor::lineRange(int line) const
+{
+    if (laysOutLines())
+        return upToDateLines().getLine(line);
+
+    return {.start = 0, .end = (int) text.size()};
+}
+
+int TextEditor::lineCount() const
+{
+    return laysOutLines() ? upToDateLines().getLineCount() : 1;
+}
+
+int TextEditor::caretLine() const
+{
+    return laysOutLines() ? upToDateLines().lineAt(caret, caretAffinity) : 0;
+}
+
+TextEditor::CaretPlace TextEditor::caretLineStart() const
+{
+    return {std::min(lineRange(caretLine()).start, (int) text.size())};
+}
+
+TextEditor::CaretPlace TextEditor::caretLineEnd() const
+{
+    const auto range = lineRange(caretLine());
+
+    return {std::min(range.end, (int) text.size()),
+            range.wrapsSoftly ? EditorLines::Affinity::UpperLine
+                              : EditorLines::Affinity::LowerLine};
+}
+
+int TextEditor::lineAtHeight(float y) const
+{
+    const auto height = lineBox().height;
+
+    if (!laysOutLines() || height <= 0.f)
+        return 0;
+
+    const auto line = std::floor((y + scrollPosition.y - contentArea().y) / height);
+
+    return (int) std::clamp(line, 0.f, (float) (lineCount() - 1));
+}
+
+TextEditor::LineSpan TextEditor::visibleLines() const
+{
+    // The glyphs of a line may reach past its box.
+    constexpr auto linesReachedInto = 1;
+
+    const auto clip = textClip();
+
+    return {
+        std::max(0, lineAtHeight(clip.y) - linesReachedInto),
+        std::min(lineCount(), lineAtHeight(clip.bottom()) + linesReachedInto + 1)};
+}
+
+TextEditor::LineMetrics TextEditor::lineBox() const
+{
+    if (lineMetrics.has_value())
+        return *lineMetrics;
+
+    const auto metrics = getFontMetrics(fontToDrawIn());
+
+    return {metrics.lineHeight(), metrics.ascent};
+}
+
+float TextEditor::lineWidth(int line) const
+{
+    return laysOutLines() ? upToDateLines().getLine(line).width
+                          : measureText(shownText(), fontToDrawIn());
+}
+
+float TextEditor::lineLeft(int line) const
+{
+    auto area = contentArea();
+
+    if (justification != Justification::Left)
+    {
+        auto spare = area.w - lineWidth(line);
+        auto scrolledBy = laysOutLines() ? scrollPosition.x : 0.f;
+
+        if (spare > 0.f)
+            return area.x
+                   + (justification == Justification::Centred ? spare * 0.5f : spare)
+                   - scrolledBy;
+    }
+
+    return area.x - scrollPosition.x;
+}
+
+TextEditor::LinePlacement TextEditor::placeLine(int line) const
+{
+    auto area = contentArea();
+    auto left = lineLeft(line);
+
+    if (laysOutLines())
+    {
+        auto box = lineBox();
+        auto top = area.y + (float) line * box.height - scrollPosition.y;
+        auto span = VerticalSpan {top, box.height};
+
+        return {left, top + box.baseline, span, span};
+    }
+
+    if (lineMetrics.has_value())
+    {
+        auto top = area.y + (area.h - lineMetrics->height) * 0.5f;
+        auto span = VerticalSpan {top, lineMetrics->height};
+
+        return {left, top + lineMetrics->baseline, span, span};
+    }
+
+    auto metrics = getFontMetrics(fontToDrawIn());
+    auto top = area.y + (area.h - metrics.lineHeight()) * 0.5f;
+
+    auto shrunkBy = [&](float amount)
+    { return VerticalSpan {area.y + amount, area.h - amount * 2.f}; };
+
+    return {left, top + metrics.ascent, shrunkBy(2.f), shrunkBy(3.f)};
+}
+
+float TextEditor::caretLeftWithinClip(float left) const
+{
+    auto roomAfterText = contentArea().right() + caretWidth - textClip().right();
+    auto furthestShift = std::max(0.f, roomAfterText);
+
+    return left
+           - std::clamp(left + caretWidth - textClip().right(), 0.f, furthestShift);
+}
+
+void TextEditor::setScrollPosition(Point newPosition)
+{
+    changeScroll(withinScrollLimits(newPosition));
+}
+
+Point TextEditor::getMaximumScrollPosition() const
+{
+    const auto area = contentArea();
+    const auto visibleWidth = std::max(0.f, area.w);
+    const auto visibleHeight = std::max(0.f, area.h);
+
+    return {scrollsSideways() ? std::max(0.f, scrollableWidth() - visibleWidth)
+                              : 0.f,
+            laysOutLines() ? std::max(0.f, heightOfLines() - visibleHeight) : 0.f};
+}
+
+void TextEditor::changeScroll(Point newPosition)
+{
+    if (newPosition == scrollPosition)
+        return;
+
+    scrollPosition = newPosition;
+    repaint();
+    onScroll(scrollPosition);
+}
+
+Point TextEditor::withinScrollLimits(Point wanted) const
+{
+    const auto maximum = getMaximumScrollPosition();
+    const auto hasNoWidthYet = scrollsSideways() && contentArea().w <= 0.f;
+
+    return {hasNoWidthYet ? scrollPosition.x : std::clamp(wanted.x, 0.f, maximum.x),
+            std::clamp(wanted.y, 0.f, maximum.y)};
+}
+
+Point TextEditor::nearestShowingCaret(Point scrolledTo) const
+{
+    const auto area = contentArea();
+    const auto line = caretLine();
+
+    if (scrollsSideways())
+    {
+        const auto indent =
+            laysOutLines() ? lineLeft(line) + scrollPosition.x - area.x : 0.f;
+        const auto caretX = indent + xInLine(line, caret);
+
+        scrolledTo.x =
+            std::clamp(scrolledTo.x, caretX - std::max(0.f, area.w), caretX);
+    }
+
+    if (laysOutLines())
+    {
+        const auto height = lineBox().height;
+        const auto top = (float) line * height;
+        const auto showingBottom = std::min(top, top + height - area.h);
+
+        scrolledTo.y = std::clamp(scrolledTo.y, showingBottom, top);
+    }
+
+    return scrolledTo;
 }
 
 void TextEditor::scrollToCaret()
 {
-    auto visibleWidth = getWidth() - editorTextInset * 2.f;
-
-    if (visibleWidth <= 0.f)
-        return;
-
-    auto caretX = measureText(displayedPrefix(caret), fontToDrawIn());
-
-    scrollOffset = std::clamp(scrollOffset, caretX - visibleWidth, caretX);
-    scrollOffset = std::max(0.f, scrollOffset);
-
-    auto full = measureText(displayed(), fontToDrawIn());
-
-    if (full - scrollOffset < visibleWidth)
-        scrollOffset = std::max(0.f, full - visibleWidth);
+    if (contentArea().w > 0.f)
+        changeScroll(withinScrollLimits(nearestShowingCaret(scrollPosition)));
+    else
+        limitScroll();
 }
 
-int TextEditor::positionAt(float x) const
+bool TextEditor::scrollsSideways() const
 {
-    auto target = x - textOrigin();
+    return !laysOutLines() || !wrapsLines;
+}
 
-    if (target <= 0.f)
-        return 0;
+void TextEditor::limitScroll()
+{
+    if (scrollPosition != Point {})
+        changeScroll(withinScrollLimits(scrollPosition));
+}
 
-    auto face = fontToDrawIn();
-    auto position = 0;
+void TextEditor::limitScrollOfLines()
+{
+    if (laysOutLines())
+        limitScroll();
+}
 
-    while (position < (int) text.size())
+float TextEditor::heightOfLines() const
+{
+    return (float) lineCount() * lineBox().height;
+}
+
+float TextEditor::scrollableWidth() const
+{
+    return laysOutLines() ? lineWidth(upToDateLines().getWidestLine())
+                          : measureText(displayed(), fontToDrawIn());
+}
+
+float TextEditor::widthOfLaidOut(std::string_view run) const
+{
+    const auto& face = linesMeasuredWith.font;
+
+    return run.empty() ? 0.f : measureText(run, face) + face.letterSpacing;
+}
+
+float TextEditor::xInFragment(const EditorLines::Fragment& fragment,
+                              int position) const
+{
+    if (!laysOutLines())
+        return measureText(displayedPrefix(position), fontToDrawIn());
+
+    const auto end = std::min(position, fragment.end);
+
+    return fragment.x + widthOfLaidOut(laidOutText(fragment.start, end));
+}
+
+std::string_view TextEditor::laidOutText(int start, int end) const
+{
+    return std::string_view {lines.getText()}.substr((std::size_t) start,
+                                                     (std::size_t) (end - start));
+}
+
+float TextEditor::xInLine(int line, int position) const
+{
+    if (!laysOutLines())
+        return xInFragment({}, position);
+
+    const auto holding = upToDateLines().getFragmentBefore(line, position);
+    const auto x = holding.has_value() ? xInFragment(*holding, position) : 0.f;
+
+    if (scrollsSideways())
+        return x;
+
+    return std::min(x, contentArea().right() - lineLeft(line));
+}
+
+TextEditor::CaretPlace TextEditor::positionAt(Point point) const
+{
+    return placeOnLine(lineAtHeight(point.y), point.x);
+}
+
+TextEditor::CaretPlace TextEditor::placeOnLine(int line, float xInEditor) const
+{
+    if (line < 0)
+        return {0};
+
+    if (line >= lineCount())
+        return {(int) text.size()};
+
+    const auto position = positionInLine(line, xInEditor - lineLeft(line));
+
+    const auto range = lineRange(line);
+    const auto isAtWrap = range.wrapsSoftly && position == range.end;
+
+    return {position,
+            isAtWrap ? EditorLines::Affinity::UpperLine
+                     : EditorLines::Affinity::LowerLine};
+}
+
+int TextEditor::positionInLine(int line, float x) const
+{
+    const auto range = lineRange(line);
+    const auto end = std::min(range.end, (int) text.size());
+
+    if (x <= 0.f || range.start >= end)
+        return std::min(range.start, end);
+
+    const auto wholeLine = EditorLines::Fragment {range.start, end};
+    const auto reached =
+        laysOutLines() ? upToDateLines().getFragmentAt(line, x).value_or(wholeLine)
+                       : wholeLine;
+
+    auto position = reached.start;
+
+    while (position < reached.end)
     {
         auto next = nextCharacter(position);
+        auto before = xInFragment(reached, position);
+        auto after = xInFragment(reached, next);
 
-        auto before = measureText(displayedPrefix(position), face);
-        auto after = measureText(displayedPrefix(next), face);
-
-        if (target < (before + after) * 0.5f)
+        if (x < (before + after) * 0.5f)
             return position;
 
         position = next;
     }
 
-    return (int) text.size();
+    return reached.end;
 }
 
 void TextEditor::mouseDown(const MouseEvent& event)
@@ -746,9 +1446,7 @@ void TextEditor::mouseDown(const MouseEvent& event)
 
     grabKeyboardFocus();
 
-    auto position = positionAt(event.position.x);
-
-    moveCaret(position, event.modifiers.shift);
+    moveCaret(positionAt(event.position), event.modifiers.shift);
 }
 
 void TextEditor::mouseDrag(const MouseEvent& event)
@@ -756,7 +1454,7 @@ void TextEditor::mouseDrag(const MouseEvent& event)
     if (event.fromTouch)
         return;
 
-    moveCaret(positionAt(event.position.x), true);
+    moveCaret(positionAt(event.position), true);
 }
 
 void TextEditor::mouseUp(const MouseEvent& event)
@@ -765,7 +1463,32 @@ void TextEditor::mouseUp(const MouseEvent& event)
         return;
 
     grabKeyboardFocus();
-    moveCaret(positionAt(event.position.x), false);
+    moveCaret(positionAt(event.position), false);
+}
+
+bool TextEditor::mouseWheelMove(const MouseEvent& event)
+{
+    if (!scrollsByWheel || !laysOutLines())
+        return false;
+
+    const auto target =
+        withinScrollLimits(scrollPosition - wheelStepInPoints(event));
+
+    if (target == scrollPosition)
+        return false;
+
+    changeScroll(target);
+    return true;
+}
+
+void TextEditor::resized()
+{
+    limitScrollOfLines();
+}
+
+void TextEditor::hostFontChanged()
+{
+    limitScrollOfLines();
 }
 
 void TextEditor::focusGained()
@@ -811,12 +1534,36 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
     {
         if (!readOnly && Clipboard::hasText())
         {
-            auto pasted = Clipboard::getText();
+            auto pasted = withLineEndingsToKeep(Clipboard::getText());
 
             if (allowsEdit(EditKind::Paste, pasted))
                 replaceSelection(pasted, UndoRun::None);
         }
 
+        return true;
+    }
+
+    return false;
+}
+
+bool TextEditor::handleTextEndKey(const KeyEvent& event)
+{
+    using namespace eacp::Graphics;
+
+    if (!laysOutLines() || !isMainModifier(event.modifiers, keyMap))
+        return false;
+
+    const auto isApple = keyMap == KeyMap::Apple;
+
+    if (event.keyCode == (isApple ? KeyCode::UpArrow : KeyCode::Home))
+    {
+        moveCaret(0, event.modifiers.shift);
+        return true;
+    }
+
+    if (event.keyCode == (isApple ? KeyCode::DownArrow : KeyCode::End))
+    {
+        moveCaret((int) text.size(), event.modifiers.shift);
         return true;
     }
 
@@ -843,19 +1590,19 @@ bool TextEditor::handleWholeLineKey(const KeyEvent& event)
     switch (event.keyCode)
     {
         case KeyCode::LeftArrow:
-            moveCaret(lineStart(caret), extend);
+            moveCaret(caretLineStart(), extend);
             return true;
 
         case KeyCode::RightArrow:
-            moveCaret(lineEnd(caret), extend);
+            moveCaret(caretLineEnd(), extend);
             return true;
 
         case KeyCode::Delete:
-            deleteTo(&TextEditor::lineStart, EditKind::DeleteLineBackwards);
+            deleteTo(&TextEditor::lineDeleteStart, EditKind::DeleteLineBackwards);
             return true;
 
         case KeyCode::ForwardDelete:
-            deleteTo(&TextEditor::lineEnd, EditKind::DeleteLineForwards);
+            deleteTo(&TextEditor::lineDeleteEnd, EditKind::DeleteLineForwards);
             return true;
 
         default:
@@ -880,7 +1627,7 @@ bool TextEditor::handleWordKey(const KeyEvent& event)
             return true;
 
         case KeyCode::Delete:
-            deleteTo(&TextEditor::previousWordStart, EditKind::DeleteWordBackwards);
+            deleteTo(&TextEditor::wordDeleteStart, EditKind::DeleteWordBackwards);
             return true;
 
         default:
@@ -909,9 +1656,25 @@ bool TextEditor::handleUndoKey(const KeyEvent& event)
     return false;
 }
 
+void TextEditor::handleReturnKey()
+{
+    if (!laysOutLines())
+    {
+        clearUndo();
+        onReturnKey(text);
+        return;
+    }
+
+    const auto newline = std::string {"\n"};
+
+    if (!readOnly && allowsEdit(EditKind::LineBreak, newline))
+        replaceSelection(newline, UndoRun::None);
+}
+
 bool TextEditor::handleShortcutKey(const KeyEvent& event)
 {
-    return handleUndoKey(event) || handleClipboardKey(event) || handleLineKey(event);
+    return handleUndoKey(event) || handleClipboardKey(event)
+           || handleTextEndKey(event) || handleLineKey(event);
 }
 
 bool TextEditor::keyDown(const KeyEvent& event)
@@ -942,14 +1705,31 @@ bool TextEditor::keyDown(const KeyEvent& event)
             moveCaret(nextCharacter(caret), extend);
             return true;
 
-        case KeyCode::Home:
         case KeyCode::UpArrow:
-            moveCaret(lineStart(caret), extend);
+            moveCaretVertically(VerticalDirection::Up, extend);
+            return true;
+
+        case KeyCode::DownArrow:
+            moveCaretVertically(VerticalDirection::Down, extend);
+            return true;
+
+        case KeyCode::PageUp:
+        case KeyCode::PageDown:
+            if (!laysOutLines())
+                break;
+
+            moveCaretByPage(event.keyCode == KeyCode::PageUp
+                                ? VerticalDirection::Up
+                                : VerticalDirection::Down,
+                            extend);
+            return true;
+
+        case KeyCode::Home:
+            moveCaret(caretLineStart(), extend);
             return true;
 
         case KeyCode::End:
-        case KeyCode::DownArrow:
-            moveCaret(lineEnd(caret), extend);
+            moveCaret(caretLineEnd(), extend);
             return true;
 
         case KeyCode::Delete:
@@ -962,8 +1742,7 @@ bool TextEditor::keyDown(const KeyEvent& event)
 
         case KeyCode::Return:
         case KeyCode::KeypadEnter:
-            clearUndo();
-            onReturnKey(text);
+            handleReturnKey();
             return true;
 
         case KeyCode::Escape:
@@ -1004,41 +1783,117 @@ void TextEditor::paint(Graphics& g)
         g.drawRoundedRect(area, corner, focused ? 2.f : 1.f);
     }
 
-    auto face = fontToDrawIn();
-    g.setFont(face);
+    paintText(g);
+    paintScrollbar(g);
+}
+
+void TextEditor::paintScrollbar(Graphics& g) const
+{
+    constexpr auto thickestFrame = 2.f;
+
+    if (!drawsScrollbar || !laysOutLines())
+        return;
+
+    const auto maximum = getMaximumScrollPosition().y;
+
+    if (maximum <= 0.f)
+        return;
+
+    paintVerticalScrollbar(g,
+                           getHostTheme(),
+                           getLocalBounds().inset(drawsFrame ? thickestFrame : 0.f),
+                           1.f - maximum / heightOfLines(),
+                           scrollPosition.y / maximum);
+}
+
+void TextEditor::paintText(Graphics& g) const
+{
+    const auto& theme = getHostTheme();
+    const auto accentColour = accent.value_or(theme.get(ThemeKeys::accent));
+    const auto focused = hasKeyboardFocus();
+
+    g.setFont(fontToDrawIn());
 
     auto scope = Graphics::ScopedState {g};
-    g.reduceClipRegion(area.inset(editorTextInset * 0.5f, 1.f));
+    g.reduceClipRegion(textClip());
 
-    auto baseline = (area.h - g.lineHeight()) * 0.5f + g.ascent();
-    auto origin = textOrigin();
-
-    if (text.empty() && !placeholder.empty())
-    {
-        g.setColour(theme.get(ThemeKeys::dimText));
-        g.drawText(placeholder, {origin, baseline});
-        return;
-    }
+    const auto linesInView = visibleLines();
 
     if (hasSelection() && focused)
     {
-        auto left = g.measureText(displayedPrefix(selectionLeft()));
-        auto right = g.measureText(displayedPrefix(selectionRight()));
-
         g.setColour(accentColour.withAlpha(0.35f));
-        g.fillRect({origin + left, 2.f, right - left, area.h - 4.f});
+
+        for (auto line = linesInView.first; line < linesInView.end; ++line)
+            paintSelection(g, line);
     }
 
-    g.setColour(colour.value_or(theme.get(ThemeKeys::text)));
-    g.drawText(displayed(), {origin, baseline});
+    g.setColour(showsPlaceholder() ? theme.get(ThemeKeys::dimText)
+                                   : colour.value_or(theme.get(ThemeKeys::text)));
 
-    if (!focused || readOnly)
+    for (auto line = linesInView.first; line < linesInView.end; ++line)
+        paintLine(g, line);
+
+    if (!focused || readOnly || showsPlaceholder())
         return;
 
-    auto caretX = origin + g.measureText(displayedPrefix(caret));
+    const auto line = caretLine();
+
+    if (line < linesInView.first || line >= linesInView.end)
+        return;
+
+    const auto placed = placeLine(line);
 
     g.setColour(accentColour);
-    g.fillRect({caretX, 3.f, 1.5f, area.h - 6.f});
+    g.fillRect({caretLeftWithinClip(placed.left + xInLine(line, caret)),
+                placed.caret.top,
+                caretWidth,
+                placed.caret.height});
+}
+
+void TextEditor::paintSelection(Graphics& g, int line) const
+{
+    const auto range = lineRange(line);
+    const auto start = std::max(selectionLeft(), range.start);
+    const auto end = std::min(selectionRight(), range.end);
+    const auto takesNewline = !range.wrapsSoftly && line + 1 < lineCount()
+                              && start <= range.end && selectionRight() > range.end;
+
+    if (start >= end && !takesNewline)
+        return;
+
+    const auto placed = placeLine(line);
+    const auto left = xInLine(line, start);
+    const auto width = xInLine(line, end) - left;
+    const auto newlineWidth = takesNewline ? measureText(" ", fontToDrawIn()) : 0.f;
+
+    g.fillRect({placed.left + left,
+                placed.selection.top,
+                width + newlineWidth,
+                placed.selection.height});
+}
+
+void TextEditor::paintLine(Graphics& g, int line) const
+{
+    constexpr auto lineHeightsAGlyphOverhangs = 2.f;
+
+    const auto placed = placeLine(line);
+
+    if (!laysOutLines())
+    {
+        g.drawText(shownText(), {placed.left, placed.baseline});
+        return;
+    }
+
+    const auto clip = g.getClipBounds();
+    const auto glyphOverhang =
+        getFontMetrics(fontToDrawIn()).lineHeight() * lineHeightsAGlyphOverhangs;
+
+    for (const auto& fragment:
+         upToDateLines().getFragments(line,
+                                      clip.x - placed.left - glyphOverhang,
+                                      clip.right() - placed.left + glyphOverhang))
+        g.drawText(laidOutText(fragment.start, fragment.end),
+                   {placed.left + fragment.x, placed.baseline});
 }
 
 Slider::Slider(Orientation orientationToUse)
@@ -1511,20 +2366,11 @@ void ScrollPanel::paintOverChildren(Graphics& g)
     if (maximum <= 0.f)
         return;
 
-    const auto& theme = getHostTheme();
-    auto area = getLocalBounds();
-    auto trackWidth = 4.f;
-    auto track = area.fromRight(trackWidth);
-
-    auto visibleProportion = getHeight() / content->getHeight();
-    auto thumbHeight = std::max(24.f, area.h * visibleProportion);
-    auto thumbY = (area.h - thumbHeight) * (scrollOffset / maximum);
-
-    g.setColour(theme.get(ThemeKeys::outline));
-    g.fillRoundedRect(track, trackWidth * 0.5f);
-
-    g.setColour(theme.get(ThemeKeys::dimText));
-    g.fillRoundedRect({track.x, thumbY, trackWidth, thumbHeight}, trackWidth * 0.5f);
+    paintVerticalScrollbar(g,
+                           getHostTheme(),
+                           getLocalBounds(),
+                           getHeight() / content->getHeight(),
+                           scrollOffset / maximum);
 }
 
 bool ScrollPanel::mouseWheelMove(const MouseEvent& event)
@@ -1532,10 +2378,8 @@ bool ScrollPanel::mouseWheelMove(const MouseEvent& event)
     if (maximumScroll() <= 0.f)
         return false;
 
-    auto step = event.preciseWheel ? event.wheelDelta.y : event.wheelDelta.y * 40.f;
-
     touchScroll.stop();
-    setScrollPosition(scrollOffset - step);
+    setScrollPosition(scrollOffset - wheelStepInPoints(event).y);
     return true;
 }
 
@@ -1610,6 +2454,16 @@ bool TextEditor::isReadOnly() const
     return readOnly;
 }
 
+bool TextEditor::isMultiLine() const
+{
+    return multiLine;
+}
+
+bool TextEditor::getWrapsLines() const
+{
+    return wrapsLines;
+}
+
 bool TextEditor::wantsTextInput() const
 {
     return !readOnly;
@@ -1620,6 +2474,21 @@ bool TextEditor::getDrawsFrame() const
     return drawsFrame;
 }
 
+const Insets& TextEditor::getPadding() const
+{
+    return padding;
+}
+
+const std::optional<TextEditor::LineMetrics>& TextEditor::getLineMetrics() const
+{
+    return lineMetrics;
+}
+
+Justification TextEditor::getJustification() const
+{
+    return justification;
+}
+
 const std::string& TextEditor::getPasswordCharacter() const
 {
     return passwordCharacter;
@@ -1628,6 +2497,32 @@ const std::string& TextEditor::getPasswordCharacter() const
 int TextEditor::getCaretPosition() const
 {
     return caret;
+}
+
+Point TextEditor::getScrollPosition() const
+{
+    return scrollPosition;
+}
+
+void TextEditor::setScrollsByWheel(bool shouldScrollByWheel)
+{
+    scrollsByWheel = shouldScrollByWheel;
+}
+
+bool TextEditor::getScrollsByWheel() const
+{
+    return scrollsByWheel;
+}
+
+void TextEditor::setDrawsScrollbar(bool shouldDrawScrollbar)
+{
+    drawsScrollbar = shouldDrawScrollbar;
+    repaint();
+}
+
+bool TextEditor::getDrawsScrollbar() const
+{
+    return drawsScrollbar;
 }
 
 bool TextEditor::canUndo() const
