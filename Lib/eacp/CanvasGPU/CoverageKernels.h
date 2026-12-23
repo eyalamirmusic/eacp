@@ -33,7 +33,8 @@ constexpr int coverageDone = 13;
 constexpr int coverageOverflow = 15;
 
 // Per row slot, words of the rows buffer: the first piece, the piece count, the
-// scratch offset, the pixel row from the bottom, the crossing capacity, unused.
+// scratch offset, the pixel row from the bottom, the crossing capacity, where in
+// `pieces` the row's piece indices sorted by their lower end start, unused.
 constexpr int coverageRowWords = 8;
 
 // The state word where a dispatch leaves the fuel the row spent in it.

@@ -24,6 +24,7 @@ struct RowGroup
     std::int64_t scratchWords = 0;
     Vector<int> pixelRows;
     Vector<std::int64_t> crossings;
+    Vector<std::int32_t> order;
 };
 
 Vector<std::uint32_t> widen(const Mask& mask)
@@ -363,9 +364,27 @@ Vector<RowGroup> groupRows(const EdgePieces& edges, std::int64_t scratchBudget)
         group.rows.add((std::uint32_t) group.scratchWords);
         group.rows.add((std::uint32_t) row);
         group.rows.add((std::uint32_t) crossings);
+        group.rows.add((std::uint32_t) group.order.size());
 
-        for (auto word = 5; word < coverageRowWords; ++word)
+        for (auto word = 6; word < coverageRowWords; ++word)
             group.rows.add(0u);
+
+        auto order = Vector<std::int32_t> {};
+
+        for (auto k = 0; k < rowPieces.size(); ++k)
+            order.add(k);
+
+        std::stable_sort(order.begin(),
+                         order.end(),
+                         [&](std::int32_t a, std::int32_t b)
+                         {
+                             const auto& p = rowPieces[a];
+                             const auto& q = rowPieces[b];
+                             return std::min(p.y0, p.y1) < std::min(q.y0, q.y1);
+                         });
+
+        for (auto k: order)
+            group.order.add(k);
 
         group.pixelRows.add(row);
         group.crossings.add(crossings);
@@ -375,6 +394,17 @@ Vector<RowGroup> groupRows(const EdgePieces& edges, std::int64_t scratchBudget)
                 group.pieces.add((std::int32_t) value);
 
         group.scratchWords += words;
+    }
+
+    for (auto& group: groups)
+    {
+        auto orderAt = (std::uint32_t) group.pieces.size();
+
+        for (auto k: group.order)
+            group.pieces.add(k);
+
+        for (auto slot = 0; slot < group.pixelRows.size(); ++slot)
+            group.rows[slot * coverageRowWords + 5] += orderAt;
     }
 
     return groups;

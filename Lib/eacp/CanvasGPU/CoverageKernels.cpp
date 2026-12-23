@@ -73,10 +73,11 @@ enum StateWord
     heapWord,
     siftWord,
     cumulativeWord,
-    usedWord = coverageUsedWord
+    usedWord = coverageUsedWord,
+    cursorWord
 };
 
-static_assert(cumulativeWord < usedWord && usedWord < coverageStateWords);
+static_assert(cumulativeWord < usedWord && cursorWord < coverageStateWords);
 
 std::int64_t columnOf(std::int64_t x)
 {
@@ -464,7 +465,9 @@ void CoverageKernel::define()
     auto n = var(record.get().y());
     auto base = var(record.get().z());
     auto pixelRow = var(record.get().w());
-    auto capacity = var(rows.read4(slot.get() * 2u + 1u).x());
+    auto more = var(rows.read4(slot.get() * 2u + 1u));
+    auto capacity = var(more.get().x());
+    auto orderBase = var(more.get().y());
     auto outRow = var((height - 1u - pixelRow.get()) * width);
     auto rowBase = var(toInt(pixelRow.get()) * subpixelScale);
 
@@ -512,6 +515,7 @@ void CoverageKernel::define()
     auto heap = load(heapWord);
     auto sift = load(siftWord);
     auto cumulative = load(cumulativeWord);
+    auto cursor = load(cursorWord);
 
     auto at = [](const auto& b, const Int& index)
     { return b.get() + toUInt(index); };
@@ -953,6 +957,7 @@ void CoverageKernel::define()
                              phase = (int) slabPhase;
                              slab = 1;
                              active = 0;
+                             cursor = 0;
                          });
                  });
 
@@ -1025,44 +1030,48 @@ void CoverageKernel::define()
             when(addPhase,
                  [&]
                  {
+                     auto last = max(toInt(n.get()) - 1, 0);
+                     auto piece = var(
+                         pieces[orderBase.get() + toUInt(min(cursor.get(), last))]);
+                     auto pys = var(
+                         pieceYs(first.get() + toUInt(piece.get()), rowBase.get()));
+                     auto bottom = var(slabBottom());
+                     auto top = var(slabTop());
+
                      ifThen(
-                         toUInt(i.get()) < n.get(),
+                         toUInt(cursor.get()) < n.get()
+                             && min(pys.get().x(), pys.get().y()) <= bottom.get(),
                          [&]
                          {
-                             auto pys = var(pieceYs(first.get() + toUInt(i.get()),
-                                                    rowBase.get()));
-                             auto bottom = var(slabBottom());
-                             auto top = var(slabTop());
                              auto spans =
-                                 min(pys.get().x(), pys.get().y()) <= bottom.get()
-                                 && max(pys.get().x(), pys.get().y()) >= top.get();
-                             auto isNew =
-                                 spans
-                                 && scratch[pieceWord(i.get(), 4u)] != slab.get();
+                                 max(pys.get().x(), pys.get().y()) >= top.get();
+                             auto isNew = spans
+                                          && scratch[pieceWord(piece.get(), 4u)]
+                                                 != slab.get();
 
                              ifThen(
                                  isNew,
                                  [&]
                                  {
                                      spent = (int) CoverageCost::addStep;
-                                     auto pxs =
-                                         var(pieceXs(first.get() + toUInt(i.get())));
-                                     writeX(i.get(),
+                                     auto pxs = var(
+                                         pieceXs(first.get() + toUInt(piece.get())));
+                                     writeX(piece.get(),
                                             0u,
                                             xAt(pxs.get(), pys.get(), bottom.get()));
-                                     writeX(i.get(),
+                                     writeX(piece.get(),
                                             2u,
                                             xAt(pxs.get(), pys.get(), top.get()));
                                      write(scratch,
-                                           pieceWord(i.get(), 4u),
+                                           pieceWord(piece.get(), 4u),
                                            slab.get());
                                      write(scratch,
                                            at(activeBase, active.get()),
-                                           i.get());
+                                           piece.get());
                                      active += 1;
                                  });
 
-                             i += 1;
+                             cursor += 1;
                          },
                          [&]
                          {
@@ -1336,6 +1345,7 @@ void CoverageKernel::define()
     };
 
     store(phaseWord, phase.get());
+    store(cursorWord, cursor.get());
     store(iWord, i.get());
     store(jWord, j.get());
     store(countWord, count.get());
