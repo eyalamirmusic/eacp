@@ -50,17 +50,174 @@ AxisCoverage boxAxisCoverage(std::int64_t lo, std::int64_t hi, int count)
     return axis;
 }
 
+constexpr auto fillRectScale = 256;
+
+std::int64_t quantizeFillRect(double v, int count)
+{
+    auto limited = std::clamp(v, -1.0, count + 1.0);
+    return (std::int64_t) std::floor(limited * fillRectScale + 0.5);
+}
+
+// The 8-bit coverage of a span's lower and upper side within each pixel, full
+// where the side lies outside it; untouched pixels are outside the span.
+struct SideCoverage
+{
+    int lower = full;
+    int upper = full;
+    bool touched = false;
+};
+
+Vector<SideCoverage> boxSides(std::int64_t lo, std::int64_t hi, int count)
+{
+    auto sides = Vector<SideCoverage> {};
+    sides.resize(count);
+
+    for (auto p = 0; p < count; ++p)
+    {
+        auto start = p * subpixelScale;
+        auto end = start + subpixelScale;
+
+        if (hi <= start || lo >= end)
+            continue;
+
+        auto& side = sides[p];
+        side.touched = true;
+
+        if (lo > start)
+            side.lower = full - (int) ((lo - start) >> eightBitShift);
+
+        if (hi < end)
+            side.upper =
+                (int) ((hi - start + (1 << eightBitShift) - 1) >> eightBitShift) - 1;
+    }
+
+    return sides;
+}
+
+Vector<SideCoverage> fillRectSides(double lo, double hi, int count)
+{
+    auto qLo = quantizeFillRect(lo, count);
+    auto qHi = quantizeFillRect(hi, count);
+    auto sides = Vector<SideCoverage> {};
+    sides.resize(count);
+
+    for (auto p = 0; p < count; ++p)
+    {
+        auto start = (std::int64_t) p * fillRectScale;
+        auto end = start + fillRectScale;
+
+        if (qHi <= start || qLo >= end)
+            continue;
+
+        auto& side = sides[p];
+        side.touched = true;
+
+        if (qLo > start)
+            side.lower = full - (int) (qLo - start);
+
+        if (qHi < end)
+            side.upper = (int) (qHi - start) - 1;
+    }
+
+    return sides;
+}
+
+bool isUncut(const SideCoverage& side)
+{
+    return side.touched && side.lower == full && side.upper == full;
+}
+
+int clippedLength(const SideCoverage& shape, const SideCoverage& clip)
+{
+    if (!shape.touched || !clip.touched)
+        return 0;
+
+    return std::max(
+        shape.lower * clip.lower / full + shape.upper * clip.upper / full - full, 0);
+}
+
+Vector<int> clippedAxis(const Vector<SideCoverage>& shape,
+                        const Vector<SideCoverage>& clip)
+{
+    auto axis = Vector<int> {};
+
+    for (auto p = 0; p < shape.size(); ++p)
+        axis.add(clippedLength(shape[p], clip[p]));
+
+    return axis;
+}
+
+AxisCoverage clippedBoxAxis(
+    std::int64_t lo, std::int64_t hi, double clipLo, double clipHi, int count)
+{
+    auto axis = boxAxisCoverage(lo, hi, count);
+    auto shape = boxSides(lo, hi, count);
+    auto clip = fillRectSides(clipLo, clipHi, count);
+
+    for (auto p = 0; p < count; ++p)
+    {
+        if (isUncut(clip[p]))
+            continue;
+
+        axis.plain[p] = clippedLength(shape[p], clip[p]);
+        axis.widened[p] = axis.plain[p];
+    }
+
+    return axis;
+}
+
+Mask boxMask(const AxisCoverage& columns, const AxisCoverage& rows)
+{
+    auto width = (int) columns.plain.size();
+    auto height = (int) rows.plain.size();
+    auto mask = Mask {width, height};
+
+    for (auto row = 0; row < height; ++row)
+    {
+        for (auto x = 0; x < width; ++x)
+        {
+            auto value = 0;
+
+            if (rows.plain[row] == full)
+                value = columns.widened[x];
+            else if (columns.plain[x] == full)
+                value = rows.widened[row];
+            else
+                value = columns.plain[x] * rows.plain[row] / full;
+
+            mask.at(x, height - 1 - row) = (std::uint8_t) value;
+        }
+    }
+
+    return mask;
+}
+
+Mask productMask(const Vector<int>& columns, const Vector<int>& rows)
+{
+    auto width = (int) columns.size();
+    auto height = (int) rows.size();
+    auto mask = Mask {width, height};
+
+    for (auto row = 0; row < height; ++row)
+        for (auto x = 0; x < width; ++x)
+            mask.at(x, height - 1 - row) =
+                (std::uint8_t) std::min(columns[x] * rows[row] / full, full);
+
+    return mask;
+}
+
+Rect normalized(const Rect& rect)
+{
+    auto left = std::min(rect.x, rect.x + rect.width);
+    auto bottom = std::min(rect.y, rect.y + rect.height);
+    return {left, bottom, std::abs(rect.width), std::abs(rect.height)};
+}
+
 Vector<int> fillRectAxisCoverage(double lo, double hi, int count)
 {
-    constexpr auto scale = 256;
-    auto quantize = [&](double v)
-    {
-        auto limited = std::clamp(v, -1.0, count + 1.0);
-        return (std::int64_t) std::floor(limited * scale + 0.5);
-    };
-
-    auto qLo = quantize(lo);
-    auto qHi = quantize(hi);
+    constexpr auto scale = fillRectScale;
+    auto qLo = quantizeFillRect(lo, count);
+    auto qHi = quantizeFillRect(hi, count);
     auto axis = Vector<int> {};
     axis.resize(count, 0);
 
@@ -142,45 +299,31 @@ std::optional<SubpixelBox> findAxisAlignedBox(const Vector<Polygon>& polygons)
 
 Mask rasterizeBox(const SubpixelBox& box, int width, int height)
 {
-    auto columns = boxAxisCoverage(box.left, box.right, width);
-    auto rows = boxAxisCoverage(box.bottom, box.top, height);
-    auto mask = Mask {width, height};
-
-    for (auto row = 0; row < height; ++row)
-    {
-        for (auto x = 0; x < width; ++x)
-        {
-            auto value = 0;
-
-            if (rows.plain[row] == full)
-                value = columns.widened[x];
-            else if (columns.plain[x] == full)
-                value = rows.widened[row];
-            else
-                value = columns.plain[x] * rows.plain[row] / full;
-
-            mask.at(x, height - 1 - row) = (std::uint8_t) value;
-        }
-    }
-
-    return mask;
+    return boxMask(boxAxisCoverage(box.left, box.right, width),
+                   boxAxisCoverage(box.bottom, box.top, height));
 }
 
 Mask rasterizeFillRect(const Rect& rect, int width, int height)
 {
-    auto left = std::min(rect.x, rect.x + rect.width);
-    auto right = std::max(rect.x, rect.x + rect.width);
-    auto bottom = std::min(rect.y, rect.y + rect.height);
-    auto top = std::max(rect.y, rect.y + rect.height);
-    auto columns = fillRectAxisCoverage(left, right, width);
-    auto rows = fillRectAxisCoverage(bottom, top, height);
-    auto mask = Mask {width, height};
+    auto r = normalized(rect);
+    return productMask(fillRectAxisCoverage(r.x, r.x + r.width, width),
+                       fillRectAxisCoverage(r.y, r.y + r.height, height));
+}
 
-    for (auto row = 0; row < height; ++row)
-        for (auto x = 0; x < width; ++x)
-            mask.at(x, height - 1 - row) =
-                (std::uint8_t) std::min(columns[x] * rows[row] / full, full);
+Mask rasterizeBox(const SubpixelBox& box, const Rect& clip, int width, int height)
+{
+    auto c = normalized(clip);
+    return boxMask(clippedBoxAxis(box.left, box.right, c.x, c.x + c.width, width),
+                   clippedBoxAxis(box.bottom, box.top, c.y, c.y + c.height, height));
+}
 
-    return mask;
+Mask rasterizeFillRect(const Rect& rect, const Rect& clip, int width, int height)
+{
+    auto r = normalized(rect);
+    auto c = normalized(clip);
+    return productMask(clippedAxis(fillRectSides(r.x, r.x + r.width, width),
+                                   fillRectSides(c.x, c.x + c.width, width)),
+                       clippedAxis(fillRectSides(r.y, r.y + r.height, height),
+                                   fillRectSides(c.y, c.y + c.height, height)));
 }
 } // namespace eacp::Canvas

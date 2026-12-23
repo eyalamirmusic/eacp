@@ -33,6 +33,9 @@ const auto& mask = canvas.getMask();
 | `RectRaster.h` | `findAxisAlignedBox`, `rasterizeBox`, `rasterizeFillRect`: the rectangle routes. |
 | `Rasterizer.h` | `rasterize(path or polygons, rule, w, h)`: picks the route. |
 | `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |
+| `Clip.h` | `ClipRegion`: the clips so far, and fills' coverage through them. |
+| `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `ColorBitmap`. |
+| `ColorCanvas.h` | `setFillColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `clip`, `save`/`restore` on an RGBA bitmap. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
 | `AlphaCanvas.h` | `fill`, `fillRect`, `fillGlyph`, `clip`, `save`/`restore` on one mask. |
 
@@ -70,8 +73,39 @@ const auto& mask = canvas.getMask();
   pixel its other edge fills reads 255 when the other axis is full.
 - `fillRect` snaps to 1/256 pixel, takes one unit off each axis's covered
   length and multiplies the two, divided by 255.
-- Clips multiply in order, `(a * b + 127) / 255`, and the fill is multiplied
-  by the result; each fill lands source-over, `src + dst * (255 - src) / 255`.
+- Clips multiply in order, `(a * b + 127) / 255`; each fill lands
+  source-over, `src + dst * (255 - src) / 255`.
+- While every clip is an axis-aligned box, the clip is a rect: the boxes'
+  intersection in doubles, snapped to 1/256 pixel as `fillRect` snaps. A box
+  or `fillRect` fill inside it takes, per axis and pixel, the 8-bit coverage
+  of each lower side (255 minus its offset into the pixel, 255 where no side
+  falls in the pixel) and of each upper side, multiplies the fill's and the
+  clip's lower sides and their upper sides (each `a * b / 255`, rounding
+  down), adds the two less 255, and multiplies the axes across. Any other fill
+  is multiplied by the clip rect's `fillRect` coverage, rounding down.
+- A box or `fillRect` fill under any other clip is multiplied by the clip
+  mask rounding down, any other fill to nearest.
+
+## Colour
+
+`ColorCanvas` draws solid fills into 8-bit premultiplied RGBA in sRGB, as a
+CGBitmapContext with `kCGImageAlphaPremultipliedLast` does; one with
+`kCGImageAlphaNoneSkipLast` comes out byte for byte the same, its fourth byte
+included. Coverage and clips are as above, glyphs included; a glyph's
+smoothing level comes from the fill colour.
+
+- The colour converts once per fill, in 32-bit floats: each part and the alpha
+  (times `setAlpha`'s, in doubles) clamped to 0 to 1, then `A = a * 255`, and
+  each channel `(int) (c * A + 0.5f)`, the alpha as `c = 1`. Nothing else is in
+  floating point.
+- Normal (source-over) with a source alpha byte below 255, at coverage `m`:
+  `s' = (s * m + 127) / 255` for every channel, the alpha too, then
+  `s' + (d * (255 - a') + 127) / 255`, `a'` the scaled alpha.
+- Normal with an opaque source, and copy with any source:
+  `(((s * m * 257) >> 8) + ((d * (255 - m) * 257) >> 8) + 2) >> 8`.
+- Clear: `(d * (255 - m) + 127) / 255`.
+- No product exceeds 255 * 255 * 257, so every step fits a 32-bit integer.
+  Results do not depend on a fill's size or position.
 
 ## Glyphs
 

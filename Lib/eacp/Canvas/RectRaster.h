@@ -28,4 +28,10 @@ Mask rasterizeBox(const SubpixelBox& box, int width, int height);
 // CGContextFillRect: the rect in 1/256 pixel, one unit off each side's
 // coverage, then multiplied across.
 Mask rasterizeFillRect(const Rect& rect, int width, int height);
+
+// A box or a fillRect rect inside a clip made of rects alone: per axis and
+// pixel, the lower sides' 8-bit coverages multiplied, the upper sides' too, the
+// two added less 255, then multiplied across.
+Mask rasterizeBox(const SubpixelBox& box, const Rect& clip, int width, int height);
+Mask rasterizeFillRect(const Rect& rect, const Rect& clip, int width, int height);
 } // namespace eacp::Canvas

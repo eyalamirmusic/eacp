@@ -1,6 +1,7 @@
 #pragma once
 
 #include <eacp/Canvas/AlphaCanvas.h>
+#include <eacp/Canvas/ColorCanvas.h>
 #include <eacp/Core/Core.h>
 #include <eacp/Core/Utils/Environment.h>
 #include <NanoTest/NanoTest.h>
@@ -220,9 +221,32 @@ struct TextState
     bool opaqueInk = true;
 };
 
-// Draws a scene's commands on any canvas with AlphaCanvas's calls; false when
-// the scene uses what AlphaCanvas lacks. Glyphs take their outlines from
-// `records`.
+template <typename CanvasType>
+concept PaintsInColor = requires(CanvasType canvas) {
+    canvas.setFillColor(0.0, 0.0, 0.0, 1.0);
+    canvas.setAlpha(1.0);
+    canvas.setBlendMode(BlendMode::normal);
+};
+
+// CGBlendMode's normal, clear and copy.
+inline std::optional<BlendMode> blendModeNamed(int mode)
+{
+    switch (mode)
+    {
+        case 0:
+            return BlendMode::normal;
+        case 16:
+            return BlendMode::clear;
+        case 17:
+            return BlendMode::copy;
+        default:
+            return std::nullopt;
+    }
+}
+
+// Draws a scene's commands on any canvas with AlphaCanvas's calls, and on one
+// with ColorCanvas's the colour, alpha and blend commands too; false when the
+// scene uses what the canvas lacks. Glyphs take their outlines from `records`.
 template <typename CanvasType>
 bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 {
@@ -287,12 +311,31 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
             text.style.smoothingLevel =
                 smoothingLevelOf(number(1), number(2), number(3));
             text.opaqueInk = number(4) == 1.0;
+
+            if constexpr (PaintsInColor<CanvasType>)
+                canvas.setFillColor(number(1), number(2), number(3), number(4));
+        }
+        else if (command == "alpha" && PaintsInColor<CanvasType>)
+        {
+            if constexpr (PaintsInColor<CanvasType>)
+                canvas.setAlpha(number(1));
+        }
+        else if (command == "blend" && PaintsInColor<CanvasType>)
+        {
+            auto mode = blendModeNamed((int) number(1));
+
+            if (!mode)
+                return false;
+
+            if constexpr (PaintsInColor<CanvasType>)
+                canvas.setBlendMode(*mode);
         }
         else if (command == "glyph")
         {
             auto outline = recordedOutline(records, text.fontFile, words[1]);
+            auto inkFits = text.opaqueInk || PaintsInColor<CanvasType>;
 
-            if (!outline || !text.subpixel || !text.opaqueInk)
+            if (!outline || !text.subpixel || !inkFits)
                 return false;
 
             canvas.fillGlyph(*outline, text.style, point(2));
@@ -318,6 +361,63 @@ inline std::optional<Mask> replay(const Scene& scene, const Records& records = {
         return std::nullopt;
 
     return canvas.getMask();
+}
+
+inline bool isColorFormat(const std::string& format)
+{
+    return format == "rgba" || format == "opaque";
+}
+
+// The bitmap an rgba or opaque scene draws, or nullopt when it uses what
+// ColorCanvas lacks.
+inline std::optional<ColorBitmap> replayColor(const Scene& scene,
+                                              const Records& records = {})
+{
+    if (!isColorFormat(scene.format))
+        return std::nullopt;
+
+    auto canvas = ColorCanvas {scene.width, scene.height};
+
+    if (!replayOn(canvas, scene, records))
+        return std::nullopt;
+
+    return canvas.getBitmap();
+}
+
+// A bitmap's bytes as the oracle records them, one per channel.
+inline Vector<std::uint8_t> bytesOf(const Mask& mask)
+{
+    return mask.pixels;
+}
+
+inline Vector<std::uint8_t> bytesOf(const ColorBitmap& bitmap)
+{
+    auto bytes = Vector<std::uint8_t> {};
+
+    for (const auto& pixel: bitmap.pixels)
+        for (auto channel: {pixel.r, pixel.g, pixel.b, pixel.a})
+            bytes.add(channel);
+
+    return bytes;
+}
+
+// The replayed bytes of any scene and their channel count, or nullopt when its
+// canvas lacks something the scene uses.
+inline std::optional<std::pair<Vector<std::uint8_t>, int>>
+    replayBytes(const Scene& scene, const Records& records)
+{
+    if (isColorFormat(scene.format))
+    {
+        if (auto bitmap = replayColor(scene, records))
+            return std::pair {bytesOf(*bitmap), 4};
+
+        return std::nullopt;
+    }
+
+    if (auto mask = replay(scene, records))
+        return std::pair {bytesOf(*mask), 1};
+
+    return std::nullopt;
 }
 
 struct GroupResult
@@ -348,35 +448,45 @@ inline GroupResult compareGroup(const Vector<Scene>& scenes,
             continue;
 
         auto found = records.find(scene.name);
+        auto channels = isColorFormat(scene.format) ? 4 : 1;
 
-        if (found == records.end() || found->second.channels != 1)
+        if (found == records.end() || found->second.channels != channels)
         {
             ++result.missing;
             continue;
         }
 
-        auto mask = replay(scene, records);
+        auto replayed = replayBytes(scene, records);
 
-        if (!mask)
+        if (!replayed)
         {
             ++result.unsupported;
             continue;
         }
 
+        const auto& bytes = replayed->first;
         const auto& expected = found->second;
         auto differing = 0;
 
-        for (auto i = 0; i < mask->pixels.size(); ++i)
+        for (auto i = 0; i < bytes.size(); i += channels)
         {
-            auto difference = std::abs((int) mask->pixels[i]
-                                       - (int) (std::uint8_t) expected.bytes[i]);
-            differing += difference != 0 ? 1 : 0;
-            result.worstDifference = std::max(result.worstDifference, difference);
+            auto pixelDiffers = false;
+
+            for (auto c = i; c < i + channels; ++c)
+            {
+                auto difference = std::abs((int) bytes[c]
+                                           - (int) (std::uint8_t) expected.bytes[c]);
+                pixelDiffers = pixelDiffers || difference != 0;
+                result.worstDifference =
+                    std::max(result.worstDifference, difference);
+            }
+
+            differing += pixelDiffers ? 1 : 0;
         }
 
         ++result.images;
         result.exactImages += differing == 0 ? 1 : 0;
-        result.pixels += mask->pixels.size();
+        result.pixels += bytes.size() / channels;
         result.differingPixels += differing;
     }
 

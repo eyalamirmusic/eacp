@@ -13,7 +13,7 @@ using namespace CanvasTesting;
 
 namespace
 {
-std::uint64_t hashPixels(const Mask& mask)
+std::uint64_t hashPixels(int width, int height, const Vector<std::uint8_t>& bytes)
 {
     auto hash = std::uint64_t {14695981039346656037ull};
 
@@ -23,11 +23,11 @@ std::uint64_t hashPixels(const Mask& mask)
         hash *= 1099511628211ull;
     };
 
-    for (auto value: {mask.width, mask.height})
+    for (auto value: {width, height})
         for (auto i = 0; i < 4; ++i)
             add((std::uint8_t) (value >> (8 * i)));
 
-    for (auto value: mask.pixels)
+    for (auto value: bytes)
         add(value);
 
     return hash;
@@ -55,42 +55,64 @@ int countZones(const Records& records)
     return zones;
 }
 
-long long
-    countDiffering(const Mask& mask, const Records& records, const Scene& scene)
+const Record* recordFor(const Vector<std::uint8_t>& bytes,
+                        int channels,
+                        const Records& records,
+                        const Scene& scene)
 {
     auto found = records.find(scene.name);
 
-    if (found == records.end() || found->second.channels != 1
-        || (int) found->second.bytes.size() != mask.pixels.size())
-        return -1;
+    if (found == records.end() || found->second.channels != channels
+        || found->second.bytes.size() != bytes.size())
+        return nullptr;
 
-    auto differing = 0ll;
+    return &found->second;
+}
 
-    for (auto i = 0; i < mask.pixels.size(); ++i)
-        differing += mask.pixels[i] != (std::uint8_t) found->second.bytes[i] ? 1 : 0;
+bool pixelDiffers(const Vector<std::uint8_t>& bytes,
+                  const Record& record,
+                  int pixel,
+                  int channels)
+{
+    for (auto c = pixel * channels; c < (pixel + 1) * channels; ++c)
+        if (bytes[c] != (std::uint8_t) record.bytes[c])
+            return true;
 
-    return differing;
+    return false;
+}
+
+std::string channelsText(const std::uint8_t* bytes, int channels)
+{
+    auto text = std::string {};
+
+    for (auto c = 0; c < channels; ++c)
+        text += (c == 0 ? "" : ",") + std::to_string((int) bytes[c]);
+
+    return text;
 }
 
 // Each differing pixel as "  x row ours recorded", its row counted from the
-// bottom as scene coordinates are.
-void printDiffering(const Mask& mask, const Records& records, const Scene& scene)
+// bottom as scene coordinates are; colour pixels as r,g,b,a.
+void printDiffering(const Vector<std::uint8_t>& bytes,
+                    int channels,
+                    const Record& record,
+                    const Scene& scene)
 {
-    const auto& expected = records.at(scene.name).bytes;
-
-    for (auto rowFromTop = 0; rowFromTop < mask.height; ++rowFromTop)
-        for (auto x = 0; x < mask.width; ++x)
+    for (auto rowFromTop = 0; rowFromTop < scene.height; ++rowFromTop)
+        for (auto x = 0; x < scene.width; ++x)
         {
-            auto ours = (int) mask.at(x, rowFromTop);
-            auto recorded =
-                (int) (std::uint8_t) expected[rowFromTop * mask.width + x];
+            auto pixel = rowFromTop * scene.width + x;
 
-            if (ours != recorded)
-                std::printf("  %d %d %d %d\n",
-                            x,
-                            mask.height - 1 - rowFromTop,
-                            ours,
-                            recorded);
+            if (!pixelDiffers(bytes, record, pixel, channels))
+                continue;
+
+            auto recorded = (const std::uint8_t*) record.bytes.data();
+            std::printf(
+                "  %d %d %s %s\n",
+                x,
+                scene.height - 1 - rowFromTop,
+                channelsText(bytes.data() + pixel * channels, channels).c_str(),
+                channelsText(recorded + pixel * channels, channels).c_str());
         }
 }
 } // namespace
@@ -122,24 +144,37 @@ int main(int argc, char* argv[])
 
         for (const auto& scene: scenes)
         {
-            auto mask = replay(scene, records);
+            auto replayed = replayBytes(scene, records);
 
-            if (!mask)
+            if (!replayed)
             {
                 std::printf("%s unsupported\n", scene.name.c_str());
                 continue;
             }
 
-            auto differing = countDiffering(*mask, records, scene);
-            std::printf("%s %d %d %016llx %lld\n",
-                        scene.name.c_str(),
-                        mask->width,
-                        mask->height,
-                        (unsigned long long) hashPixels(*mask),
-                        differing);
+            const auto& [bytes, channels] = *replayed;
+            const auto* record = recordFor(bytes, channels, records, scene);
+            auto differing = -1ll;
+
+            if (record != nullptr)
+            {
+                differing = 0;
+
+                for (auto pixel = 0; pixel < scene.width * scene.height; ++pixel)
+                    differing +=
+                        pixelDiffers(bytes, *record, pixel, channels) ? 1 : 0;
+            }
+
+            std::printf(
+                "%s %d %d %016llx %lld\n",
+                scene.name.c_str(),
+                scene.width,
+                scene.height,
+                (unsigned long long) hashPixels(scene.width, scene.height, bytes),
+                differing);
 
             if (showPixels && differing > 0)
-                printDiffering(*mask, records, scene);
+                printDiffering(bytes, channels, *record, scene);
         }
     }
 
