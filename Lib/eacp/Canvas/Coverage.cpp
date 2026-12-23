@@ -14,7 +14,6 @@ constexpr auto extraBits = 8;
 constexpr auto fineBits = subpixelBits + extraBits;
 constexpr auto finePixel = std::int64_t {1} << fineBits;
 constexpr auto valueShift = 1 + 2 * fineBits - 8;
-constexpr auto roundingAllowance = std::int64_t {1} << 10;
 
 struct FinePiece
 {
@@ -304,7 +303,7 @@ void RowAccumulator::write(Mask& mask, int rowFromTop) const
     {
         cumulative += cover[x];
         auto doubledArea = cumulative * 2 * finePixel - area[x];
-        auto value = (doubledArea + roundingAllowance) >> valueShift;
+        auto value = doubledArea >> valueShift;
         mask.at(x, rowFromTop) =
             (std::uint8_t) std::clamp(value, std::int64_t {0}, std::int64_t {255});
     }

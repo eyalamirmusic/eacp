@@ -56,7 +56,11 @@ const auto& mask = canvas.getMask();
 - Per row, the pieces are cut where they end or cross, and only the pieces
   where the winding changes between inside and outside count, so overlapping
   contours add no coverage under the non-zero rule.
-- A pixel's value is `min(floor(256 * area), 255)`.
+- A pixel's value is `min(floor(256 * area), 255)`, with no rounding
+  allowance: the area is summed in integers on a grid of 1/2^20 pixel, where
+  the pieces' crossings with each other and with pixel columns are rounded to
+  the nearest grid point, and an area that lands exactly on a multiple of
+  1/256 keeps that value.
 - A path of one four-corner contour of lines whose sides, snapped, run
   horizontal and vertical (a vertical side may lean less than 1 in 4096)
   fills its bounds by the box route: per axis and pixel an 8-bit length,
