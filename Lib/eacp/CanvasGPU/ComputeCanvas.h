@@ -19,8 +19,9 @@ enum class Backend
 
 // How much coverage work one submission may hold, in the coverage kernel's
 // fuel (CoverageCost): a thread stops after `threadFuel` and resumes in the
-// next submission, and the grants of one submission add up to at most
-// `submissionFuel`. Rows run in groups whose scratch fits `scratchWords`.
+// next submission, and the grants of one submission, each with one step of
+// overrun, plus one unit per pixel it paints add up to at most
+// `submissionFuel`. The rows of one submission share at most `scratchWords`.
 struct CoverageLimits
 {
     std::int64_t threadFuel = std::int64_t {1} << 16;
@@ -28,7 +29,7 @@ struct CoverageLimits
     std::int64_t scratchWords = std::int64_t {1} << 24;
 };
 
-// What the coverage submissions of a canvas held and took.
+// What the submissions of a canvas held and took.
 struct CoverageStatistics
 {
     int submissions = 0;
@@ -38,21 +39,21 @@ struct CoverageStatistics
     std::int64_t largestThreadUsed = 0;
 
     // The largest bound of one submission (its grants, each with one step of
-    // overrun), and the most fuel one submission spent.
+    // overrun, and its painted pixels), and the most one submission spent.
     std::int64_t largestSubmissionBound = 0;
     std::int64_t largestSubmissionUsed = 0;
 
-    // The longest submission, from commit to completion, and its spent fuel.
+    // The longest submission, from commit to completion, and what it spent.
     double longestSubmission = 0;
     std::int64_t longestSubmissionUsed = 0;
 
-    // Coverage and paint submissions from commit to completion.
+    // Every submission from commit to completion.
     double coverageSeconds = 0;
 
     // Where a canvas's time went, in seconds: edges flattened, clipped and
-    // stepped on the CPU; rows grouped and bounded; buffers filled; the GPU
-    // time the API reports for the submissions where it does (zero elsewhere);
-    // state read back.
+    // stepped on the CPU; rows bounded; buffers filled; the GPU time the API
+    // reports for the submissions where it does (zero elsewhere); state read
+    // back.
     double edgeSeconds = 0;
     double planSeconds = 0;
     double uploadSeconds = 0;
@@ -68,6 +69,8 @@ struct CoverageStatistics
 // coverage and every blend done by compute kernels in 32-bit integers; the
 // canvas lives in an integer buffer. Flattening and edge stepping stay on the
 // CPU (eacp-canvas), and so do the rectangle routes, whose coverage is uploaded.
+// Fills wait in a batch until the batch would exceed one submission's limits,
+// or until getMask, save, restore or statistics needs the result.
 class ComputeCanvas
 {
 public:
@@ -104,23 +107,29 @@ public:
     // Reads the canvas back.
     Canvas::Mask getMask() const;
 
-    const CoverageStatistics& statistics() const { return stats; }
+    const CoverageStatistics& statistics() const;
 
     struct Engine;
+    struct Batch;
+    struct Fill;
 
 private:
-    void coverPath(const Canvas::Path& path, Canvas::FillRule rule);
-    void cover(const Vector<Canvas::Polygon>& polygons, Canvas::FillRule rule);
-    void coverEdges(const Canvas::EdgePieces& edges, Canvas::FillRule rule);
-    void paint();
-    void paintWith(unsigned mode);
+    void coverPath(const Canvas::Path& path, Canvas::FillRule rule, unsigned mode);
+    void coverEdges(const Canvas::EdgePieces& edges,
+                    Canvas::FillRule rule,
+                    unsigned mode);
+    void coverMask(const Canvas::Mask& coverage, unsigned mode);
+    void enqueue(Fill& fill);
+    void runAlone(Fill& fill);
+    void flush() const;
 
     int width;
     int height;
     CoverageLimits limits;
     std::unique_ptr<Engine> engine;
+    std::unique_ptr<Batch> batch;
     bool hasClip = false;
     Vector<std::optional<Vector<std::uint32_t>>> savedClips;
-    CoverageStatistics stats;
+    mutable CoverageStatistics stats;
 };
 } // namespace eacp::CanvasGPU

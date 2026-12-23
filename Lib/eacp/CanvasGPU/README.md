@@ -32,6 +32,27 @@ D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
   the fill landed source-over, `src + dst * (255 - src) / 255`, on a canvas of
   one `uint` per pixel.
 
+## Windows and batches
+
+A fill's coverage can be other than zero only in its **window**: the rows that
+hold pieces, and the columns from the leftmost piece to the rightmost (to the
+right edge when a slab of some row winds inside right of every piece, as a row
+cut by the top or bottom of the bitmap can). The kernel clears and resolves
+only the window's columns and writes the window's coverage packed; a fill
+paints only its window, and a clip, which also clears what lies outside it,
+paints the whole canvas with zero coverage outside. A rectangle route's
+coverage is cut to its nonzero box and uploaded.
+
+Fills wait in a batch. One submission covers the rows of every fill in it,
+each fill's coverage in its own words, and the paints follow in order once
+every row has finished. A fill joins the batch while one submission can still
+grant each of the batch's rows one unit of fuel, the batch paints at most
+`submissionFuel` pixels and its rows' scratch fits `scratchWords`, up to 1024
+fills; otherwise the batch is submitted first. A fill beyond one submission on
+its own runs alone, its paint in submissions of at most `submissionFuel`
+pixels. `getMask`, `save`, `restore` and `statistics` submit the batch first.
+Buffers grow as needed and are kept.
+
 ## Bounded submissions
 
 No submission may run long, whatever the path: a GPU watchdog (two seconds on
@@ -54,15 +75,17 @@ order (sorted on the CPU), an insertion sort of the active crossings by (x
 sum, x at the bottom, x at the top, direction, piece), and the winding walk,
 whose run flushes walk their columns resumably.
 
-Before each fill, the CPU computes for every row an upper bound on its fuel
-from the real loop bounds (`coverageWorkBound`: the pairs, the crossings
+For each fill, the CPU computes for every row an upper bound on its fuel from
+the real loop bounds (`coverageWorkBound`: the pairs, the crossings
 `coverageCrossingBound` allows, the boundaries, the pieces in every slab and
-the columns of every run) and plans the submissions (`ComputeCanvas::coverEdges`):
+the columns of the window and of every run) and plans the submissions:
 
 - every unfinished row gets an equal share of `CoverageLimits::submissionFuel`
   (2^23), at most `threadFuel` (2^16) and at most what its bound still allows;
 - a submission holds rows only while their grants, each with one step of
-  overrun, add up to at most `submissionFuel`;
+  overrun, and its painted pixels, one unit each, add up to at most
+  `submissionFuel`; paints join the first submission only when its grants
+  cover every row's whole bound;
 - each submission is one command buffer, committed and waited for, so a
   watchdog times each on its own; the kernel's count of the fuel each row
   spent comes back with its state, and the CPU checks it against the grant
@@ -71,6 +94,11 @@ the columns of every run) and plans the submissions (`ComputeCanvas::coverEdges`
 On an Apple M4 Max a thread spends 2^16 fuel in about 25 ms and a full
 submission takes at most about 50 ms; the limits leave a wide margin below
 two seconds on slower GPUs, and `CoverageLimits` can tighten them.
+
+`CoverageStatistics` counts the submissions, the largest grant, thread use,
+submission bound and use and the longest submission, and where the time went:
+edges on the CPU, planning, uploads, GPU time where the API reports it, and
+state readback.
 
 Pixel buffers hold at most `ComputeCanvas::largestPixels` (2^26) pixels, so
 uploads, reads and paint dispatches stay small too.
@@ -123,14 +151,20 @@ rows' every piece. The other bounds:
 One thread walks a whole row: a row of n pieces with c pairs that may cross
 (x extents meeting, y extents overlapping) costs O(n^2) cheap pair tests,
 O(c) divisions for the crossings, and per slab the active pieces, and its
-scratch is `2n + c + 10n + 3 (width + 1)` words. Rows run in groups whose
-scratch fits `CoverageLimits::scratchWords` (2^24 words); a single row above
-that throws `std::length_error` (with every pair crossing, near 5,800 pieces
-in one row; a row of near-horizontal curve pieces, whose pairs mostly do not
-meet, stays far below it). Long rows are slow rather than unbounded: a
-thread advances about 2.6 million fuel a second on an M4 Max, so a 6200-pixel
-row crossed by near-horizontal curves takes tens of seconds over thousands of
-short submissions, where the CPU rasterizer takes milliseconds.
+scratch is `2n + c + 10n + 3 (columns + 1)` words for the window's columns.
+Rows run in groups whose scratch fits `CoverageLimits::scratchWords` (2^24
+words); a single row above that throws `std::length_error` (with every pair
+crossing, near 5,800 pieces in one row; a row of near-horizontal curve pieces,
+whose pairs mostly do not meet, stays far below it). Long rows are slow rather
+than unbounded: a thread advances about 2.6 million fuel a second on an M4
+Max, so a 6200-pixel row crossed by near-horizontal curves takes tens of
+seconds over thousands of short submissions, where the CPU rasterizer takes
+milliseconds.
+
+Ordinary scenes are faster than the CPU rasterizer on an M4 Max: a page of
+2,932 glyphs at 26 pixels in about 0.1 s against 2.6 s, 300 mixed shapes at
+1080p in about 0.12 s against 0.38 s. Flattening and stepping edges on the CPU
+then takes the largest share of the time.
 
 Every scratch index must stay inside the row's own words, even in a branch
 whose value is discarded (both operands of `||` are evaluated): D3D12 binds

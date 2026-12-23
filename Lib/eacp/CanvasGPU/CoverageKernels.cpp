@@ -117,24 +117,24 @@ std::int64_t coverageCrossingBound(const Vector<Canvas::EdgePiece>& rowPieces)
     return count;
 }
 
-std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int width)
+std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int columns)
 {
     if (pieces == 0)
         return 0;
 
     auto n = (std::int64_t) pieces;
     return 2 * n + crossings + (1 + pieceWords + runWords) * n
-           + 3 * ((std::int64_t) width + 1);
+           + 3 * ((std::int64_t) columns + 1);
 }
 
 double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces,
                          std::int64_t crossings,
-                         int width)
+                         int columns)
 {
     using namespace CoverageCost;
 
     auto n = (double) rowPieces.size();
-    auto w = (double) width;
+    auto w = (double) columns;
     auto resolve = w + 1;
 
     if (rowPieces.empty())
@@ -145,10 +145,10 @@ double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces,
     auto depth = std::floor(std::log2(boundaries)) + 2;
     auto slabs = boundaries - 1;
 
-    auto columns = 0.0;
+    auto spanned = 0.0;
 
     for (const auto& p: rowPieces)
-        columns += (double) std::abs(columnOf(p.x1) - columnOf(p.x0)) + 1;
+        spanned += (double) std::abs(columnOf(p.x1) - columnOf(p.x0)) + 1;
 
     auto init = n + w + 2;
     auto ends = n + 1;
@@ -158,7 +158,7 @@ double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces,
     auto perSlab =
         4 + n * keepStep + n * addStep + 2 * n + n * (n - 1) / 2 + n * flushStep;
     auto flushes = slabs * n + n;
-    auto flushColumns = columns * columnStep + flushes;
+    auto flushColumns = spanned * columnStep + flushes;
     auto final = n * flushStep + 1;
 
     return init + ends + pairSteps + heap + unique + slabs * perSlab + 1
@@ -416,9 +416,17 @@ void CoverageKernel::define()
 
     // Adds the part of a boundary within one column to cover and area: xs is
     // (xu, xv) as two 64-bit values, ys is (yu, yv).
-    auto addWithinColumn = function<void(UInt4, Int2, UInt, UInt, UInt)>(
+    // The row's cover and area hold `columns` columns from `firstColumn` on;
+    // every boundary lies at or right of firstColumn, and parts right of the
+    // window are dropped as parts right of the bitmap are.
+    auto addWithinColumn = function<void(UInt4, Int2, UInt, UInt, UInt, UInt)>(
         "addWithinColumn",
-        [&](UInt4 xs, Int2 ys, UInt coverBase, UInt areaBase, UInt columns)
+        [&](UInt4 xs,
+            Int2 ys,
+            UInt coverBase,
+            UInt areaBase,
+            UInt firstColumn,
+            UInt columns)
         {
             auto xu = uint2(xs.x(), xs.y());
             auto xv = uint2(xs.z(), xs.w());
@@ -426,25 +434,28 @@ void CoverageKernel::define()
             ifThen(dy.get() == 0, [&] { returnEarly(); });
 
             auto lower = var(select(lessSigned(xv, xu), xv, xu));
+            auto column = var(shiftRight64(lower.get(), unsignedInteger(fineBits)));
 
-            ifThen(isNegative(lower.get()),
+            ifThen(isNegative(lower.get())
+                       || (column.get().y() == 0u && column.get().x() < firstColumn),
                    [&]
                    {
                        write(scratch, coverBase, scratch[coverBase] + dy.get());
                        returnEarly();
                    });
 
-            auto column = var(shiftRight64(lower.get(), unsignedInteger(fineBits)));
-            ifThen(column.get().y() != 0u || column.get().x() >= columns,
+            ifThen(column.get().y() != 0u
+                       || column.get().x() - firstColumn >= columns,
                    [&] { returnEarly(); });
 
-            auto at = var(coverBase + column.get().x());
+            auto local = var(column.get().x() - firstColumn);
+            auto at = var(coverBase + local.get());
             write(scratch, at.get(), scratch[at.get()] + dy.get());
 
             auto left = var(shiftLeft64(column.get(), unsignedInteger(fineBits)));
             auto u = toInt(subtract64(xu, left.get()).x());
             auto v = toInt(subtract64(xv, left.get()).x());
-            auto areaAt = var(areaBase + 2u * column.get().x());
+            auto areaAt = var(areaBase + 2u * local.get());
             auto added = var(multiply64(dy.get(), u + v));
             auto sum = var(add64(uint2(toUInt(scratch[areaAt.get()]),
                                        toUInt(scratch[areaAt.get() + 1u])),
@@ -459,16 +470,20 @@ void CoverageKernel::define()
     auto grant = var(toInt(item.get().y()));
     auto fuel = var(grant.get());
 
-    static_assert(coverageRowWords == 8);
-    auto record = var(rows.read4(slot.get() * 2u));
+    static_assert(coverageRowWords == 12);
+    auto record = var(rows.read4(slot.get() * 3u));
     auto first = var(record.get().x());
     auto n = var(record.get().y());
     auto base = var(record.get().z());
     auto pixelRow = var(record.get().w());
-    auto more = var(rows.read4(slot.get() * 2u + 1u));
+    auto more = var(rows.read4(slot.get() * 3u + 1u));
     auto capacity = var(more.get().x());
     auto orderBase = var(more.get().y());
-    auto outRow = var((height - 1u - pixelRow.get()) * width);
+    auto firstColumn = var(more.get().z());
+    auto columns = var(more.get().w());
+    auto last = var(rows.read4(slot.get() * 3u + 2u));
+    auto outRow = var(last.get().x());
+    auto evenOdd = var(last.get().y());
     auto rowBase = var(toInt(pixelRow.get()) * subpixelScale);
 
     auto ysBase = var(base.get());
@@ -476,7 +491,7 @@ void CoverageKernel::define()
     auto pieceBase = var(activeBase.get() + n.get());
     auto runBase = var(pieceBase.get() + pieceWords * n.get());
     auto coverBase = var(runBase.get() + runWords * n.get());
-    auto areaBase = var(coverBase.get() + width + 1u);
+    auto areaBase = var(coverBase.get() + columns.get() + 1u);
 
     auto stateAt = var(slot.get() * unsignedInteger(coverageStateWords));
 
@@ -545,7 +560,7 @@ void CoverageKernel::define()
     { return runBase.get() + runWords * toUInt(piece) + word; };
 
     auto isInside = [&](const Int& w)
-    { return select(evenOdd != 0u, (w & 1) != 0, w != 0); };
+    { return select(evenOdd.get() != 0u, (w & 1) != 0, w != 0); };
 
     // Whether piece a's crossing sorts before piece b's in the current slab:
     // by (x sum, x at the bottom, x at the top, direction, piece).
@@ -683,7 +698,7 @@ void CoverageKernel::define()
                                      auto column = var(toUInt(i.get()) - n.get());
 
                                      ifThen(
-                                         column.get() < width + 1u,
+                                         column.get() < columns.get() + 1u,
                                          [&]
                                          {
                                              write(scratch,
@@ -1258,7 +1273,8 @@ void CoverageKernel::define()
                                              int2(yu.get(), y.get()),
                                              coverBase.get(),
                                              areaBase.get(),
-                                             width);
+                                             firstColumn.get(),
+                                             columns.get());
                              xu = x.get();
                              yu = y.get();
                              x = select(
@@ -1277,7 +1293,8 @@ void CoverageKernel::define()
                                              int2(yu.get(), yb.get()),
                                              coverBase.get(),
                                              areaBase.get(),
-                                             width);
+                                             firstColumn.get(),
+                                             columns.get());
 
                              auto keep = pendingWrite.get() != 0;
                              write(scratch,
@@ -1300,7 +1317,7 @@ void CoverageKernel::define()
                  [&]
                  {
                      ifThen(
-                         toUInt(i.get()) < width,
+                         toUInt(i.get()) < columns.get(),
                          [&]
                          {
                              auto column = toUInt(i.get());
@@ -1381,13 +1398,24 @@ PaintKernel::PaintKernel()
 
 void PaintKernel::define()
 {
-    auto i = threadId() + firstPixel;
+    auto index = var(threadId() + firstPixel);
 
     ifThen(
-        i < pixelCount,
+        index.get() < pixelCount,
         [&]
         {
-            auto source = var(coverage[i]);
+            auto x = var(rectLeft + index.get() % rectWidth);
+            auto y = var(rectTop + index.get() / rectWidth);
+            auto pixel = var(y.get() * canvasWidth + x.get());
+            auto i = pixel.get();
+            auto wx = var(x.get() - windowLeft);
+            auto wy = var(y.get() - windowTop);
+            auto inside =
+                var(select(wx.get() < windowWidth && wy.get() < windowRows, 1u, 0u));
+            auto at = var(select(inside.get() != 0u,
+                                 coverageBase + wy.get() * windowWidth + wx.get(),
+                                 0u));
+            auto source = var(select(inside.get() != 0u, coverage[at.get()], 0u));
 
             ifThen(mode == setClipMode, [&] { write(clip, i, source.get()); });
 
