@@ -582,13 +582,8 @@ void ComputeCanvas::fillGlyph(const Path& outline,
                               const GlyphStyle& style,
                               Point pen)
 {
-    auto contours = flattenGlyph(outline, style, glyphOrigin(pen, style.size));
-
-    if (style.smoothing)
-        contours =
-            smoothGlyph(contours, smoothingOutset(style.size, style.smoothingLevel));
-
-    cover(contours, FillRule::nonZero);
+    cover(glyphContours(outline, style, glyphOrigin(pen, style.size)),
+          FillRule::nonZero);
     paint();
 }
 
