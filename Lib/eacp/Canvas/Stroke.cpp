@@ -295,8 +295,16 @@ public:
         }
 
         out.close();
-        out.moveTo(start - startNormal);
-        join(start, back.back(), back[0]);
+        auto returnNormal = normalAt(startTangent(back[0]));
+
+        if (length(returnNormal + startNormal) < noJoinBelow)
+            out.moveTo(start + returnNormal);
+        else
+        {
+            out.moveTo(start - startNormal);
+            join(start, back.back(), back[0]);
+        }
+
         side(back, false);
         out.close();
     }
@@ -728,7 +736,7 @@ public:
         index = 0;
         auto phase = startPhase;
 
-        while (pattern[index] > 0.0 && phase >= pattern[index])
+        while (phase > 0.0 && phase >= pattern[index])
         {
             phase -= pattern[index];
             index = (index + 1) % pattern.size();
