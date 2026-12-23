@@ -38,6 +38,28 @@ KeyEvent shifted(std::uint16_t code)
     return event;
 }
 
+KeyEvent withModifiers(KeyEvent event, ModifierKeys modifiers)
+{
+    event.modifiers = modifiers;
+    return event;
+}
+
+// What moves by word: Option on Apple, Control everywhere else.
+ModifierKeys byWord()
+{
+    if constexpr (Platform::isApple())
+        return {.alt = true};
+
+    return {.control = true};
+}
+
+ModifierKeys byWordExtendingTheSelection()
+{
+    auto modifiers = byWord();
+    modifiers.shift = true;
+    return modifiers;
+}
+
 struct TextEditorHarness
 {
     TextEditorHarness(std::string startingText = {})
@@ -723,4 +745,630 @@ auto tEditHandlerDeletesEditor =
             check(harness.host.dispatchKeyEvent(event), "the key is taken");
         }
     }
+};
+
+auto tCommandArrowsGoToTheEnds =
+    test("TextEditor/commandAndAnArrowGoesToTheEndOfTheLine") = []
+{
+    auto harness = TextEditorHarness {"hello world"};
+
+    harness.editor.setKeyMap(TextEditor::KeyMap::Apple);
+    harness.editor.setCaretPosition(5);
+    harness.press(withModifiers(keyOf(KeyCode::LeftArrow), {.command = true}));
+    check(harness.editor.getCaretPosition() == 0);
+
+    harness.press(withModifiers(keyOf(KeyCode::RightArrow), {.command = true}));
+    check(harness.editor.getCaretPosition() == 11);
+
+    harness.press(
+        withModifiers(keyOf(KeyCode::LeftArrow), {.shift = true, .command = true}));
+    check(harness.editor.getSelectedText() == "hello world",
+          "and with Shift it selects the way it went");
+};
+
+auto tCommandDeleteTakesTheLine =
+    test("TextEditor/commandAndDeleteTakesTheLineToOneSide") = []
+{
+    auto harness = TextEditorHarness {"hello world"};
+
+    harness.editor.setKeyMap(TextEditor::KeyMap::Apple);
+    harness.editor.setCaretPosition(5);
+    harness.press(withModifiers(keyOf(KeyCode::Delete), {.command = true}));
+
+    check(harness.editor.getText() == " world");
+    check(harness.editor.getCaretPosition() == 0);
+
+    harness.editor.setText("hello world");
+    harness.editor.setCaretPosition(5);
+    harness.press(withModifiers(keyOf(KeyCode::ForwardDelete), {.command = true}));
+
+    check(harness.editor.getText() == "hello");
+    check(harness.editor.getCaretPosition() == 5);
+};
+
+auto tCommandDeleteTakesOnlyASelection =
+    test("TextEditor/commandAndDeleteOverASelectionTakesOnlyTheSelection") = []
+{
+    auto harness = TextEditorHarness {"hello world"};
+
+    harness.editor.setKeyMap(TextEditor::KeyMap::Apple);
+    harness.press(shifted(KeyCode::LeftArrow));
+    harness.press(withModifiers(keyOf(KeyCode::Delete), {.command = true}));
+
+    check(harness.editor.getText() == "hello worl");
+};
+
+auto tTheWindowsKeyIsNotCommand =
+    test("TextEditor/theWindowsKeyIsNotTakenForCommand") = []
+{
+    auto harness = TextEditorHarness {"hello world"};
+
+    harness.editor.setKeyMap(TextEditor::KeyMap::Standard);
+    harness.editor.setCaretPosition(5);
+
+    check(!harness.editor.keyDown(
+        withModifiers(keyOf(KeyCode::LeftArrow), {.command = true})));
+    check(!harness.editor.keyDown(
+        withModifiers(keyOf(KeyCode::Delete), {.command = true})));
+    check(harness.editor.getText() == "hello world");
+    check(harness.editor.getCaretPosition() == 5);
+};
+
+auto tArrowsMoveByWord = test("TextEditor/wordArrowsStopAtEachWord") = []
+{
+    // Accented, so a boundary is never found inside a character, and with
+    // punctuation between words, which is skipped rather than stopped at.
+    auto harness = TextEditorHarness {"caf\xC3\xA9 au-lait"};
+
+    harness.press(withModifiers(keyOf(KeyCode::LeftArrow), byWord()));
+    check(harness.editor.getCaretPosition() == 9);
+
+    harness.press(withModifiers(keyOf(KeyCode::LeftArrow), byWord()));
+    check(harness.editor.getCaretPosition() == 6);
+
+    harness.press(withModifiers(keyOf(KeyCode::LeftArrow), byWord()));
+    check(harness.editor.getCaretPosition() == 0);
+
+    harness.press(withModifiers(keyOf(KeyCode::RightArrow), byWord()));
+    check(harness.editor.getCaretPosition() == 5);
+
+    harness.press(withModifiers(keyOf(KeyCode::RightArrow), byWord()));
+    check(harness.editor.getCaretPosition() == 8);
+
+    harness.press(
+        withModifiers(keyOf(KeyCode::RightArrow), byWordExtendingTheSelection()));
+    check(harness.editor.getSelectedText() == "-lait");
+};
+
+auto tDeleteTakesAWord = test("TextEditor/wordDeleteTakesTheWordBeforeTheCaret") = []
+{
+    auto harness = TextEditorHarness {"hello, world"};
+
+    harness.press(withModifiers(keyOf(KeyCode::Delete), byWord()));
+    check(harness.editor.getText() == "hello, ");
+
+    harness.press(withModifiers(keyOf(KeyCode::Delete), byWord()));
+    check(harness.editor.getText().empty());
+};
+
+auto tPasswordWordsAreTheLine =
+    test("TextEditor/aPasswordFieldMovesByWordToTheEnds") = []
+{
+    auto harness = TextEditorHarness {"hello world"};
+
+    harness.editor.setPasswordCharacter("*");
+    harness.press(withModifiers(keyOf(KeyCode::LeftArrow), byWord()));
+
+    check(harness.editor.getCaretPosition() == 0);
+};
+
+namespace
+{
+// Command on Apple, Control everywhere else: what undo and redo are held with.
+KeyEvent withShortcutModifier(KeyEvent event)
+{
+    if constexpr (Platform::isApple())
+        event.modifiers.command = true;
+    else
+        event.modifiers.control = true;
+
+    return event;
+}
+
+KeyEvent undoKey()
+{
+    auto event = typed("z");
+    event.keyCode = KeyCode::Z;
+    return withShortcutModifier(event);
+}
+
+KeyEvent redoKey()
+{
+    auto event = typed("Z");
+    event.keyCode = KeyCode::Z;
+    event.modifiers.shift = true;
+    return withShortcutModifier(event);
+}
+
+void typeEach(TextEditorHarness& harness, const std::string& characters)
+{
+    for (auto c: characters)
+        harness.press(typed(std::string(1, c)));
+}
+} // namespace
+
+auto tUndoAndRedo = test("TextEditor/undoAndRedoStepThroughTheEdits") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+
+    harness.editor.setCaretPosition(1);
+    harness.press(shifted(KeyCode::RightArrow));
+    harness.press(keyOf(KeyCode::Delete));
+
+    check(harness.editor.getText() == "ac");
+
+    check(harness.editor.keyDown(undoKey()));
+    check(harness.editor.getText() == "abc");
+    check(harness.editor.getSelectedText() == "b",
+          "undo puts back the selection the edit was made over");
+
+    check(harness.editor.keyDown(redoKey()));
+    check(harness.editor.getText() == "ac");
+    check(harness.editor.getCaretPosition() == 1);
+};
+
+auto tNothingToUndoCarriesOn =
+    test("TextEditor/undoWithNothingToUndoCarriesOnToTheWindow") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+
+    check(!harness.editor.keyDown(undoKey()));
+    check(!harness.editor.keyDown(redoKey()));
+    check(harness.editor.getText() == "abc");
+};
+
+auto tTypingCoalesces = test("TextEditor/typingUndoesAWordAtATime") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "hello world");
+
+    harness.press(undoKey());
+    check(harness.editor.getText() == "hello ");
+
+    harness.press(undoKey());
+    check(harness.editor.getText().empty());
+    check(!harness.editor.canUndo());
+};
+
+auto tMovingTheCaretStartsAStep =
+    test("TextEditor/movingTheCaretOrSwitchingToDeletingStartsAStep") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "abc");
+    harness.press(keyOf(KeyCode::LeftArrow));
+    typeEach(harness, "xy");
+
+    check(harness.editor.getText() == "abxyc");
+
+    harness.press(keyOf(KeyCode::Delete));
+    harness.press(keyOf(KeyCode::Delete));
+
+    check(harness.editor.getText() == "abc");
+
+    harness.press(undoKey());
+    check(harness.editor.getText() == "abxyc", "the deletes are one step");
+
+    harness.press(undoKey());
+    check(harness.editor.getText() == "abc", "the typing after the move another");
+
+    harness.press(undoKey());
+    check(harness.editor.getText().empty());
+};
+
+auto tLineKeysAreSteps = test("TextEditor/aLineOrWordDeleteIsAStepOfItsOwn") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "abc");
+    harness.press(keyOf(KeyCode::Delete));
+    harness.press(withModifiers(keyOf(KeyCode::Delete), byWord()));
+
+    check(harness.editor.getText().empty());
+
+    harness.press(undoKey());
+    check(harness.editor.getText() == "ab");
+};
+
+auto tANewEditDropsRedo = test("TextEditor/aNewEditDropsTheRedo") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "ab");
+    harness.press(undoKey());
+    check(harness.editor.canRedo());
+
+    harness.press(typed("c"));
+
+    check(!harness.editor.canRedo());
+    check(!harness.editor.keyDown(redoKey()));
+    check(harness.editor.getText() == "c");
+};
+
+auto tCommitClearsUndo = test("TextEditor/returnAndLosingFocusEndTheHistory") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "ab");
+    harness.press(keyOf(KeyCode::Return));
+
+    check(!harness.editor.canUndo(), "Return commits");
+
+    harness.press(typed("c"));
+    harness.editor.giveAwayKeyboardFocus();
+
+    check(!harness.editor.canUndo(), "and so does losing focus");
+    check(harness.editor.getText() == "abc");
+};
+
+auto tSetTextClearsUndo = test("TextEditor/setTextStartsANewHistory") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "ab");
+    harness.press(undoKey());
+    harness.editor.setText("other");
+
+    check(!harness.editor.canUndo());
+    check(!harness.editor.canRedo());
+};
+
+auto tApplyEditIsUndoable = test("TextEditor/anAppliedEditUndoesLikeTyping") = []
+{
+    auto harness = TextEditorHarness {"hello world"};
+
+    harness.editor.setCaretPosition(5);
+    harness.editor.applyEdit("hello", 2);
+
+    check(harness.editor.getText() == "hello");
+    check(harness.editor.getCaretPosition() == 2);
+
+    harness.press(undoKey());
+    check(harness.editor.getText() == "hello world");
+    check(harness.editor.getCaretPosition() == 5);
+
+    harness.press(redoKey());
+    check(harness.editor.getText() == "hello");
+};
+
+auto tClearUndo = test("TextEditor/clearUndoIsTheAppsOwnCommit") = []
+{
+    auto harness = TextEditorHarness {};
+
+    typeEach(harness, "ab");
+    harness.editor.clearUndo();
+
+    check(!harness.editor.canUndo());
+    check(harness.editor.getText() == "ab");
+};
+
+namespace
+{
+struct EditingKeys
+{
+    TextEditor::KeyMap keyMap;
+    ModifierKeys byWord;
+    ModifierKeys undo;
+    ModifierKeys redo;
+};
+
+const auto appleKeys = EditingKeys {.keyMap = TextEditor::KeyMap::Apple,
+                                    .byWord = {.alt = true},
+                                    .undo = {.command = true},
+                                    .redo = {.shift = true, .command = true}};
+
+const auto standardKeys = EditingKeys {.keyMap = TextEditor::KeyMap::Standard,
+                                       .byWord = {.control = true},
+                                       .undo = {.control = true},
+                                       .redo = {.shift = true, .control = true}};
+
+struct NewEdit
+{
+    TextEditor::KeyMap keyMap;
+    KeyEvent key;
+    TextEditor::EditKind kind;
+    std::string result;
+};
+
+Vector<NewEdit> everyNewEdit()
+{
+    using Kind = TextEditor::EditKind;
+
+    auto edits = Vector<NewEdit> {};
+
+    for (const auto& keys: {appleKeys, standardKeys})
+    {
+        edits.add({keys.keyMap,
+                   withModifiers(keyOf(KeyCode::Delete), keys.byWord),
+                   Kind::DeleteWordBackwards,
+                   "one "});
+        edits.add(
+            {keys.keyMap, withModifiers(typed("z"), keys.undo), Kind::Undo, "one"});
+        edits.add({keys.keyMap,
+                   withModifiers(typed("Z"), keys.redo),
+                   Kind::Redo,
+                   "one two three"});
+    }
+
+    edits.add({TextEditor::KeyMap::Apple,
+               withModifiers(keyOf(KeyCode::Delete), {.command = true}),
+               Kind::DeleteLineBackwards,
+               {}});
+    edits.add({TextEditor::KeyMap::Apple,
+               withModifiers(keyOf(KeyCode::ForwardDelete), {.command = true}),
+               Kind::DeleteLineForwards,
+               "one two"});
+    edits.add({TextEditor::KeyMap::Standard,
+               withModifiers(typed("y"), {.control = true}),
+               Kind::Redo,
+               "one two three"});
+
+    return edits;
+}
+
+// Leaves "one two", with "one" to undo to and "one two three" to redo to.
+void prepareForNewEdit(TextEditor& editor, TextEditor::KeyMap keyMap)
+{
+    editor.setKeyMap(keyMap);
+    editor.setText("one");
+    editor.applyEdit("one two", 7);
+    editor.applyEdit("one two three", 13);
+    editor.undo();
+}
+
+// A forward delete needs text after the caret, which costs it the redo step.
+void prepareForNewEdit(TextEditor& editor, const NewEdit& edit)
+{
+    prepareForNewEdit(editor, edit.keyMap);
+
+    if (edit.kind == TextEditor::EditKind::DeleteLineForwards)
+        editor.applyEdit("one two three", 7);
+}
+} // namespace
+
+auto tNewEditsAreAskedAbout =
+    test("TextEditor/wordLineUndoAndRedoEditsAreAskedAboutOnce") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        auto harness = TextEditorHarness {};
+        prepareForNewEdit(harness.editor, edit);
+
+        auto recorder = EditRecorder {harness.editor, true};
+        check(harness.editor.keyDown(edit.key));
+
+        check(recorder.asked == 1 && recorder.changed == 1);
+        check(recorder.kind == edit.kind);
+        check(recorder.textGoingIn.empty());
+        check(harness.editor.getText() == edit.result);
+    }
+};
+
+auto tRefusedNewEdits =
+    test("TextEditor/aRefusedWordLineUndoOrRedoEditChangesNothing") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        auto harness = TextEditorHarness {};
+        auto& editor = harness.editor;
+        prepareForNewEdit(editor, edit);
+
+        const auto text = editor.getText();
+        const auto couldRedo = editor.canRedo();
+
+        auto recorder = EditRecorder {editor, false};
+        check(editor.keyDown(edit.key), "a refused edit still takes the key");
+
+        check(recorder.asked == 1 && recorder.changed == 0);
+        check(recorder.kind == edit.kind);
+        check(editor.getText() == text);
+        check(editor.getCaretPosition() == 7);
+        check(!editor.hasSelection());
+        check(editor.canRedo() == couldRedo);
+
+        editor.undo();
+        check(editor.getText() == (couldRedo ? "one" : "one two"),
+              "the history is as it was");
+    }
+};
+
+auto tRefusedDeleteOverSelection =
+    test("TextEditor/aRefusedWordOrLineDeleteKeepsTheSelection") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        if (edit.kind == TextEditor::EditKind::Undo
+            || edit.kind == TextEditor::EditKind::Redo)
+            continue;
+
+        auto harness = TextEditorHarness {"abcd"};
+        harness.editor.setKeyMap(edit.keyMap);
+        harness.press(shifted(KeyCode::LeftArrow));
+
+        auto recorder = EditRecorder {harness.editor, false};
+        harness.press(edit.key);
+
+        check(recorder.kind == edit.kind);
+        check(harness.editor.getText() == "abcd");
+        check(harness.editor.getSelectedText() == "d");
+        check(harness.editor.getCaretPosition() == 3);
+    }
+};
+
+auto tConsumedNewKeys = test("TextEditor/aConsumedEditingKeyDoesNothing") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        auto harness = TextEditorHarness {};
+        prepareForNewEdit(harness.editor, edit);
+
+        const auto text = harness.editor.getText();
+        auto recorder = EditRecorder {harness.editor, true};
+        harness.editor.onKeyDown = [](const KeyEvent&) { return true; };
+
+        check(harness.editor.keyDown(edit.key));
+        check(recorder.asked == 0 && recorder.changed == 0);
+        check(harness.editor.getText() == text);
+        check(harness.editor.getCaretPosition() == 7);
+    }
+};
+
+auto tNewEditHandlerDeletesEditor =
+    test("TextEditor/aWordLineUndoOrRedoHandlerMayDeleteTheEditor") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        for (auto allowed: {true, false})
+        {
+            auto harness = DeletableEditorHarness {};
+            prepareForNewEdit(*harness.editor, edit);
+
+            harness.editor->onBeforeEdit =
+                [&harness, allowed](TextEditor::EditKind, const std::string&)
+            {
+                harness.editor.reset();
+                return allowed;
+            };
+
+            check(harness.host.dispatchKeyEvent(edit.key), "the key is taken");
+            check(!harness.editor.has_value());
+        }
+    }
+};
+
+auto tNewEditAfterHandlerSetsText =
+    test("TextEditor/anAllowedWordLineOrUndoEditAppliesToWhatTheHandlerLeft") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        auto harness = TextEditorHarness {};
+        prepareForNewEdit(harness.editor, edit);
+
+        harness.editor.onBeforeEdit = [&](TextEditor::EditKind, const std::string&)
+        {
+            harness.editor.setText("x y");
+            harness.editor.setCaretPosition(1);
+            return true;
+        };
+
+        harness.press(edit.key);
+
+        const auto isHistory = edit.kind == TextEditor::EditKind::Undo
+                               || edit.kind == TextEditor::EditKind::Redo;
+        const auto isForwards =
+            edit.kind == TextEditor::EditKind::DeleteLineForwards;
+        const auto expected = std::string {isHistory    ? "x y"
+                                           : isForwards ? "x"
+                                                        : " y"};
+
+        check(harness.editor.getText() == expected);
+    }
+};
+
+auto tNothingNewToEdit =
+    test("TextEditor/anEditingKeyWithNothingToDoIsNotAskedAbout") = []
+{
+    for (const auto& edit: everyNewEdit())
+    {
+        auto empty = TextEditorHarness {};
+        empty.editor.setKeyMap(edit.keyMap);
+        auto emptyRecorder = EditRecorder {empty.editor, true};
+        empty.press(edit.key);
+        check(emptyRecorder.asked == 0 && emptyRecorder.changed == 0);
+
+        auto locked = TextEditorHarness {};
+        prepareForNewEdit(locked.editor, edit);
+        locked.editor.setReadOnly(true);
+
+        const auto text = locked.editor.getText();
+        auto lockedRecorder = EditRecorder {locked.editor, true};
+        locked.press(edit.key);
+        check(lockedRecorder.asked == 0 && lockedRecorder.changed == 0);
+        check(locked.editor.getText() == text);
+    }
+};
+
+auto tAppEditsAreNotAskedAbout =
+    test("TextEditor/theAppsOwnEditsAreNotAskedAbout") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+    auto recorder = EditRecorder {harness.editor, false};
+
+    harness.editor.applyEdit("abcd", 4);
+    check(harness.editor.getText() == "abcd");
+
+    harness.editor.undo();
+    check(harness.editor.getText() == "abc");
+
+    harness.editor.redo();
+    check(harness.editor.getText() == "abcd");
+    check(recorder.asked == 0);
+};
+
+auto tHandlerSubstitutesEdit =
+    test("TextEditor/theEditHandlerMayMakeItsOwnEditInstead") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+
+    harness.editor.onBeforeEdit = [&](TextEditor::EditKind, const std::string&)
+    {
+        harness.editor.applyEdit("abcX", 4);
+        return false;
+    };
+
+    harness.press(typed("x"));
+    check(harness.editor.getText() == "abcX");
+
+    harness.editor.undo();
+    check(harness.editor.getText() == "abc");
+};
+
+auto tChangeHandlerClearsHistory =
+    test("TextEditor/theChangeHandlerMaySetTheTextDuringAnUndo") = []
+{
+    auto harness = TextEditorHarness {"abc"};
+    harness.editor.applyEdit("abcd", 4);
+
+    harness.editor.onTextChange = [&](const std::string&)
+    { harness.editor.setText("other"); };
+
+    harness.editor.undo();
+
+    check(harness.editor.getText() == "other");
+    check(!harness.editor.canUndo() && !harness.editor.canRedo());
+};
+
+auto tKeyMapsMoveByWord = test("TextEditor/eachKeyMapMovesByItsOwnWordKey") = []
+{
+    for (const auto& keys: {appleKeys, standardKeys})
+    {
+        auto harness = TextEditorHarness {"one two"};
+        harness.editor.setKeyMap(keys.keyMap);
+
+        harness.press(withModifiers(keyOf(KeyCode::LeftArrow), keys.byWord));
+        check(harness.editor.getCaretPosition() == 4);
+
+        harness.editor.setCaretPosition(0);
+        harness.press(withModifiers(keyOf(KeyCode::RightArrow), keys.byWord));
+        check(harness.editor.getCaretPosition() == 3);
+    }
+};
+
+auto tDefaultKeyMap = test("TextEditor/theKeyMapIsThePlatformsOwnByDefault") = []
+{
+    const auto expected = Platform::isApple() ? TextEditor::KeyMap::Apple
+                                              : TextEditor::KeyMap::Standard;
+
+    check(TextEditor {}.getKeyMap() == expected);
 };

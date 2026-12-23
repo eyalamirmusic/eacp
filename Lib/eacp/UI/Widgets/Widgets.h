@@ -4,6 +4,8 @@
 #include "ThemeKeys.h"
 #include "TouchScroller.h"
 
+#include <eacp/Core/Platform/Platform.h>
+
 #include <optional>
 #include <string>
 
@@ -106,15 +108,18 @@ private:
     bool checked = false;
 };
 
-// A single line of editable text. No input methods, right-to-left text or undo.
+// A single line of editable text. No input methods or right-to-left text.
 class TextEditor final : public Component
 {
 public:
     explicit TextEditor(std::string textToUse = {});
 
-    // Moves the caret to the end and drops the selection.
+    // Moves the caret to the end, drops the selection and clears the undo history.
     void setText(std::string newText, bool notify = false);
     const std::string& getText() const;
+
+    // The app's own edit, undone in one step. Never asks onBeforeEdit.
+    void applyEdit(std::string newText, int newCaret, bool notify = false);
 
     // Shown dimmed while the text is empty; never returned by getText.
     void setPlaceholder(std::string newPlaceholder);
@@ -139,6 +144,25 @@ public:
     void setCaretPosition(int position);
     int getCaretPosition() const;
 
+    // Report onTextChange but never ask onBeforeEdit, which the keys do. Return,
+    // losing focus and setText clear the history.
+    void undo();
+    void redo();
+    bool canUndo() const;
+    bool canRedo() const;
+    void clearUndo();
+
+    // Apple: Command by line, Option by word. Standard: Control by word. The
+    // default is the platform's own.
+    enum class KeyMap
+    {
+        Apple,
+        Standard
+    };
+
+    void setKeyMap(KeyMap keyMapToUse);
+    KeyMap getKeyMap() const;
+
     void selectAll();
     void deselect();
     bool hasSelection() const;
@@ -150,7 +174,12 @@ public:
         Paste,
         Cut,
         DeleteBackwards,
-        DeleteForwards
+        DeleteForwards,
+        DeleteWordBackwards,
+        DeleteLineBackwards,
+        DeleteLineForwards,
+        Undo,
+        Redo
     };
 
     // Before the editor's own handling; true consumes the key. May delete the
@@ -158,8 +187,8 @@ public:
     std::function<bool(const KeyEvent&)> onKeyDown = [](const KeyEvent&)
     { return false; };
 
-    // Before a user's edit, with the text going in (empty when deleting); false
-    // refuses it. May delete the editor.
+    // Before a user's edit, with the text going in (empty when deleting, undoing
+    // or redoing); false refuses it. May delete the editor.
     std::function<bool(EditKind, const std::string&)> onBeforeEdit =
         [](EditKind, const std::string&) { return true; };
 
@@ -190,17 +219,46 @@ private:
     int nextCharacter(int from) const;
     int previousCharacter(int from) const;
 
+    int previousWordStart(int from) const;
+    int nextWordEnd(int from) const;
+
+    int lineStart(int from) const;
+    int lineEnd(int from) const;
+
+    using Boundary = int (TextEditor::*)(int from) const;
+
     int selectionLeft() const;
     int selectionRight() const;
+
+    enum class UndoRun
+    {
+        Typing,
+        Deleting,
+        None
+    };
+
+    struct UndoStep
+    {
+        std::string text;
+        int caret = 0;
+        int selectionStart = 0;
+    };
 
     void moveCaret(int position, bool extendSelection);
 
     // False once the editor is deleted, too: touch no member after it.
     bool allowsEdit(EditKind kind, const std::string& textGoingIn);
 
-    void replaceSelection(const std::string& with);
-    void deleteBackwards();
-    void deleteForwards();
+    void replaceSelection(const std::string& with, UndoRun run);
+    void replaceRange(int left, int right, const std::string& with, UndoRun run);
+
+    bool canDeleteTo(Boundary boundary) const;
+    void deleteTo(Boundary boundary, EditKind kind);
+
+    void recordEdit(UndoRun run, const std::string& inserted);
+    bool continuesLastRun(UndoRun run, const std::string& inserted) const;
+    bool isStartOfNewWord(const std::string& inserted) const;
+    void restoreLastStep(Vector<UndoStep>& from, Vector<UndoStep>& to);
 
     int positionAt(float x) const;
 
@@ -208,6 +266,11 @@ private:
     void scrollToCaret();
 
     bool handleClipboardKey(const KeyEvent& event);
+    bool handleShortcutKey(const KeyEvent& event);
+    bool handleLineKey(const KeyEvent& event);
+    bool handleWholeLineKey(const KeyEvent& event);
+    bool handleWordKey(const KeyEvent& event);
+    bool handleUndoKey(const KeyEvent& event);
 
     std::string displayedPrefix(int bytes) const;
     std::string displayed() const;
@@ -222,6 +285,13 @@ private:
 
     int caret = 0;
     int selectionStart = 0;
+
+    Vector<UndoStep> undoSteps;
+    Vector<UndoStep> redoSteps;
+    UndoRun lastRun = UndoRun::None;
+    int caretAfterLastEdit = 0;
+
+    KeyMap keyMap = Platform::isApple() ? KeyMap::Apple : KeyMap::Standard;
 
     float scrollOffset = 0.f;
     bool readOnly = false;
