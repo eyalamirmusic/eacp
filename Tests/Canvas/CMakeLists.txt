@@ -26,3 +26,21 @@ target_compile_definitions(CanvasTests PRIVATE
 # A hash of every replayed scene's pixels, to compare machines and builds.
 add_executable(CanvasReplay Replay.cpp)
 target_link_libraries(CanvasReplay PRIVATE eacp-canvas NanoTest)
+
+# The same scenes through the compute kernels of eacp-canvas-gpu.
+if (TARGET eacp-canvas-gpu)
+    add_executable(CanvasComputeReplay ComputeReplay.cpp)
+    target_link_libraries(CanvasComputeReplay PRIVATE eacp-canvas-gpu NanoTest)
+
+    # The compute canvas against eacp-canvas, byte for byte, on the CPU executor
+    # and on the GPU; the device cases print [SKIPPED] with no adapter.
+    nano_add_executable(CanvasComputeTests
+            SOURCES ComputeTests.cpp
+            TARGETS eacp-canvas-gpu
+            GROUP_BY CASE
+            PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
+
+    target_compile_definitions(CanvasComputeTests PRIVATE
+            EACP_CANVAS_REFERENCE_DIR="${EACP_CANVAS_REFERENCE_DIR}"
+            EACP_CANVAS_HELDOUT_DIR="${EACP_CANVAS_HELDOUT_DIR}")
+endif ()

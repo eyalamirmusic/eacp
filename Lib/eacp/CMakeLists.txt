@@ -37,6 +37,9 @@ if (EACP_HAS_GPU)
 
     # Batched textured quads, also on eacp-gpu alone - no glyphs involved.
     add_subdirectory(Sprites)
+
+    # eacp-canvas's coverage and blending as compute kernels.
+    add_subdirectory(CanvasGPU)
 endif ()
 
 if (EACP_HAS_TEXT)
