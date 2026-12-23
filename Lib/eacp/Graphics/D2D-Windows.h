@@ -30,4 +30,7 @@ std::optional<RegisteredFontNames> registerMemoryFontData(const void* data,
 // Matches a family name, then a PostScript or full face name, as
 // CTFontCreateWithName does. Empty when nothing matches.
 std::wstring resolveFontFamilyName(const std::wstring& name);
+
+// Empty when the face does not say.
+std::wstring fontFamilyNameOf(IDWriteFontFace* face);
 } // namespace eacp::Graphics

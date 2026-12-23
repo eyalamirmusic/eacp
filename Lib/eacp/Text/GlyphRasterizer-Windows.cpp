@@ -543,8 +543,23 @@ struct GlyphRasterizer::Native
 
     FontMetrics metrics(const FontVariant& variant) const
     {
+        return metricsOf(faceFor(variant), request.pixelSize());
+    }
+
+    FaceMetrics faceMetrics(int font, const FontVariant& variant) const
+    {
+        const auto at = faceOf({0, font}, variant);
+
+        if (font == 0 || at.face == nullptr)
+            return {Strings::narrow(family), metrics(variant)};
+
+        return {Strings::narrow(Graphics::fontFamilyNameOf(at.face)),
+                metricsOf(at.face, at.emSize)};
+    }
+
+    static FontMetrics metricsOf(IDWriteFontFace* face, float emSize)
+    {
         auto result = FontMetrics {};
-        auto* face = faceFor(variant);
 
         if (face == nullptr)
             return result;
@@ -553,7 +568,7 @@ struct GlyphRasterizer::Native
         face->GetMetrics(&fontMetrics);
 
         const auto perUnit =
-            request.pixelSize() / static_cast<float>(fontMetrics.designUnitsPerEm);
+            emSize / static_cast<float>(fontMetrics.designUnitsPerEm);
 
         result.ascent = fontMetrics.ascent * perUnit;
         result.descent = fontMetrics.descent * perUnit;
@@ -564,7 +579,7 @@ struct GlyphRasterizer::Native
         auto glyph = UINT16 {};
 
         if (SUCCEEDED(face->GetGlyphIndices(&reference, 1, &glyph)) && glyph != 0)
-            result.advance = advanceOf(face, glyph, request.pixelSize());
+            result.advance = advanceOf(face, glyph, emSize);
 
         return result;
     }
@@ -974,6 +989,11 @@ std::string GlyphRasterizer::resolvedFamily() const
 FontMetrics GlyphRasterizer::metrics(const FontVariant& variant) const
 {
     return impl->metrics(variant);
+}
+
+FaceMetrics GlyphRasterizer::faceMetrics(int font, const FontVariant& variant) const
+{
+    return impl->faceMetrics(font, variant);
 }
 
 float GlyphRasterizer::scale() const

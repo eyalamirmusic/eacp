@@ -97,6 +97,10 @@ public:
     FontMetrics metrics(const FontVariant& variant, int face = 0) const;
     FontMetrics metrics(FontStyle style = FontStyle::Regular, int face = 0) const;
 
+    // In points. font is the GlyphKey::font of a glyph shaped in face.
+    FaceMetrics
+        faceMetrics(int font, const FontVariant& variant, int face = 0) const;
+
     constexpr float scale() const { return deviceScale; }
 
     // Device pixels per point. A change clears the atlas; face indices survive.

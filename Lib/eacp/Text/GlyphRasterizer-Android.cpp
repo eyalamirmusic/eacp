@@ -1002,6 +1002,11 @@ FontMetrics GlyphRasterizer::metrics(const FontVariant& variant) const
     return impl->metrics(variant);
 }
 
+FaceMetrics GlyphRasterizer::faceMetrics(int, const FontVariant& variant) const
+{
+    return {impl->resolved, impl->metrics(variant)};
+}
+
 float GlyphRasterizer::scale() const
 {
     return impl->request.scale;

@@ -31,6 +31,17 @@ Font uiFont(float spacing = 0.f)
     return font;
 }
 
+// Segoe UI's Han fallback has Segoe UI's own ascent and descent.
+Font fontUnlikeItsFallback(float spacing)
+{
+    auto font = uiFont(spacing);
+
+    if (Platform::isWindows())
+        font.family = "Arial";
+
+    return font;
+}
+
 bool fontResolves(Recorder& recorder)
 {
     return recorder.g.lineHeight() > 0.f;
@@ -163,6 +174,58 @@ auto tHostMetrics = test("TextSpacing/hostAndComponentReportTheSameMetrics") = [
 
     check(isNear(spaced, plain + 1.5f * sampleGaps));
     check(isNear(host.measureText(sample, uiFont(1.5f)), spaced));
+};
+
+auto tHostFaces = test("TextSpacing/hostReportsTheFacesTextIsDrawnIn") = []
+{
+    auto recorder = Recorder {};
+
+    if (!fontResolves(recorder))
+        return;
+
+    auto host = ComponentHost {};
+
+    const auto font = fontUnlikeItsFallback(1.5f);
+    const auto requested = host.getFontMetrics(font);
+
+    const auto isRequested = [&](const Text::MeasuredFace& measured)
+    {
+        const auto& metrics = measured.face.metrics;
+
+        return !measured.fallback && metrics.ascent == requested.ascent
+               && metrics.descent == requested.descent
+               && metrics.leading == requested.leading
+               && metrics.advance == requested.advance;
+    };
+
+    const auto latin = host.measureTextWithFaces(sample, font);
+
+    check(latin.width == host.measureText(sample, font));
+    check(latin.faces.size() == 1);
+    check(isRequested(latin.faces[0]));
+
+    // Android does not tell which face drew a glyph, and the web embeds no Han.
+    if (Platform::isAndroid() || Platform::isWeb())
+        return;
+
+    const auto mixedText = std::string {"Latin \xe6\xbc\xa2\xe5\xad\x97"};
+    const auto mixed = host.measureTextWithFaces(mixedText, font);
+
+    check(mixed.width == host.measureText(mixedText, font));
+    check(mixed.faces.size() == 2);
+    check(isRequested(mixed.faces[0]));
+
+    const auto& fallback = mixed.faces[1];
+
+    check(fallback.fallback);
+    check(!fallback.face.family.empty());
+    check(fallback.face.metrics.ascent > 0.f);
+    check(fallback.face.metrics.ascent != requested.ascent
+              || fallback.face.metrics.descent != requested.descent,
+          Strings::format("{} has ascent {} and descent {}, as the font asked for",
+                          fallback.face.family,
+                          fallback.face.metrics.ascent,
+                          fallback.face.metrics.descent));
 };
 
 // The whole path: a component's spaced caption, recorded and drawn, reaches

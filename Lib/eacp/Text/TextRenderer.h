@@ -37,6 +37,20 @@ struct SnappedPen
 SnappedPen
     snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid = {});
 
+// In points. fallback is false for the face asked for.
+struct MeasuredFace
+{
+    FaceMetrics face;
+    bool fallback = false;
+};
+
+// Each face that drew a glyph once, in visual order; none for empty text.
+struct MeasuredText
+{
+    float width = 0.f;
+    Vector<MeasuredFace> faces;
+};
+
 // Lays out and draws strings through its own atlas and glyph renderer.
 // See README.md for per-frame usage.
 class TextRenderer
@@ -105,6 +119,9 @@ public:
     float measure(std::string_view text, FontStyle style = FontStyle::Regular);
     float measure(std::string_view text, const Font& font);
 
+    // measure()'s width, with the faces the text is drawn in.
+    MeasuredText measureWithFaces(std::string_view text, const Font& font);
+
     void begin();
 
     // See GlyphRenderer::setClip. Kept across begin() until changed; an empty
@@ -128,7 +145,6 @@ private:
                  Graphics::Point pen,
                  const Graphics::Color& color,
                  const Font& font,
-                 bool emit,
                  Vector<PlacedGlyph>* into = nullptr);
 
     void queueGlyph(Graphics::Point pen,

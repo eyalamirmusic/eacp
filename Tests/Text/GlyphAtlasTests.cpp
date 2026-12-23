@@ -289,6 +289,24 @@ auto tConvertsMetricsToPoints = test("GlyphAtlas/convertsPixelMetricsToPoints") 
     check(metrics.lineHeight() == 14.f);
 };
 
+auto tFaceMetricsDefault =
+    test("GlyphAtlas/faceMetricsDefaultToTheRequestedFace") = []
+{
+    auto harness = Harness {};
+    harness.atlas->setScale(2.f);
+
+    const auto requested = harness.atlas->metrics(FontStyle::Bold);
+    const auto fallback = harness.atlas->faceMetrics(1, variantOf(FontStyle::Bold));
+
+    check(fallback.family.empty());
+    check(fallback.metrics.ascent == requested.ascent);
+    check(fallback.metrics.descent == requested.descent);
+    check(fallback.metrics.leading == requested.leading);
+    check(fallback.metrics.advance == requested.advance);
+
+    check(harness.atlas->faceMetrics(0, {}, 7).metrics.lineHeight() == 0.f);
+};
+
 auto tMetricsFollowStyle = test("GlyphAtlas/metricsAreReportedPerStyle") = []
 {
     auto harness = Harness {};

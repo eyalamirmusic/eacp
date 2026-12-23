@@ -519,7 +519,24 @@ struct GlyphRasterizer::Native
 
     FontMetrics metrics(const FontVariant& variant) const
     {
-        auto font = fontFor(variant);
+        return metricsOf(fontFor(variant));
+    }
+
+    FaceMetrics faceMetrics(int fontIndex, const FontVariant& variant) const
+    {
+        auto font = fontOf({0, fontIndex}, variant);
+
+        if (font == nullptr)
+            font = fontFor(variant);
+
+        if (font == nullptr)
+            return {};
+
+        return {familyNameOf(font), metricsOf(font)};
+    }
+
+    static FontMetrics metricsOf(CTFontRef font)
+    {
         auto result = FontMetrics {};
 
         if (font == nullptr)
@@ -780,6 +797,11 @@ std::string GlyphRasterizer::resolvedFamily() const
 FontMetrics GlyphRasterizer::metrics(const FontVariant& variant) const
 {
     return impl->metrics(variant);
+}
+
+FaceMetrics GlyphRasterizer::faceMetrics(int font, const FontVariant& variant) const
+{
+    return impl->faceMetrics(font, variant);
 }
 
 float GlyphRasterizer::scale() const

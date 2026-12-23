@@ -392,6 +392,13 @@ float ComponentHost::measureText(std::string_view textToMeasure,
     return renderer().measure(textToMeasure, fontToUse);
 }
 
+Text::MeasuredText
+    ComponentHost::measureTextWithFaces(std::string_view textToMeasure,
+                                        const Font& fontToUse) const
+{
+    return renderer().measureWithFaces(textToMeasure, fontToUse);
+}
+
 float ComponentHost::getLineHeight(const Font& fontToUse) const
 {
     return renderer().lineHeight(fontToUse);

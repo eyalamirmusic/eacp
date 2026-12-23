@@ -134,4 +134,11 @@ struct FontMetrics
 
     constexpr float lineHeight() const { return ascent + descent + leading; }
 };
+
+// family is the platform's name for the face, empty when it has none.
+struct FaceMetrics
+{
+    std::string family;
+    FontMetrics metrics;
+};
 } // namespace eacp::Text

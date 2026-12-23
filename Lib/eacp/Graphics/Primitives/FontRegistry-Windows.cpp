@@ -284,4 +284,13 @@ std::wstring resolveFontFamilyName(const std::wstring& name)
     return familyOfNamedFace(collection, name);
 }
 
+std::wstring fontFamilyNameOf(IDWriteFontFace* face)
+{
+    auto named = ComPtr<IDWriteFontFace3>();
+
+    if (face == nullptr || FAILED(face->QueryInterface(IID_PPV_ARGS(&named))))
+        return {};
+
+    return familyNameOf(named);
+}
 } // namespace eacp::Graphics
