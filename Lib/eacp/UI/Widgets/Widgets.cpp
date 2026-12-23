@@ -186,6 +186,59 @@ bool isShortcutModifier(const ModifierKeys& modifiers)
 {
     return modifiers.command || modifiers.control;
 }
+
+bool isPartOfMultiByteCharacter(char byte)
+{
+    return (static_cast<unsigned char>(byte) & 0x80) != 0;
+}
+
+bool isWordByte(char byte)
+{
+    return Strings::isAsciiAlphanumeric(byte) || isPartOfMultiByteCharacter(byte);
+}
+
+bool isLetterKeyInEitherCase(const KeyEvent& event, char letter)
+{
+    const auto& pressed = event.charactersIgnoringModifiers;
+
+    return pressed.size() == 1 && Strings::toLowerAscii(pressed.front()) == letter;
+}
+
+bool isLineModifier(const ModifierKeys& modifiers, TextEditor::KeyMap keyMap)
+{
+    return keyMap == TextEditor::KeyMap::Apple && modifiers.command;
+}
+
+bool isWordModifier(const ModifierKeys& modifiers, TextEditor::KeyMap keyMap)
+{
+    return keyMap == TextEditor::KeyMap::Apple ? modifiers.alt : modifiers.control;
+}
+
+bool isUndoModifier(const ModifierKeys& modifiers, TextEditor::KeyMap keyMap)
+{
+    const auto isShortcutHeld =
+        keyMap == TextEditor::KeyMap::Apple ? modifiers.command : modifiers.control;
+
+    return isShortcutHeld && !modifiers.alt;
+}
+
+bool isUndoKey(const KeyEvent& event, TextEditor::KeyMap keyMap)
+{
+    return isUndoModifier(event.modifiers, keyMap) && !event.modifiers.shift
+           && isLetterKeyInEitherCase(event, 'z');
+}
+
+bool isRedoKey(const KeyEvent& event, TextEditor::KeyMap keyMap)
+{
+    if (!isUndoModifier(event.modifiers, keyMap))
+        return false;
+
+    if (event.modifiers.shift)
+        return isLetterKeyInEitherCase(event, 'z');
+
+    return keyMap == TextEditor::KeyMap::Standard
+           && isLetterKeyInEitherCase(event, 'y');
+}
 } // namespace
 
 Checkbox::Checkbox(std::string textToUse)
@@ -312,6 +365,7 @@ Font TextEditor::fontToDrawIn() const
 
 void TextEditor::setText(std::string newText, bool notify)
 {
+    clearUndo();
     text = std::move(newText);
 
     caret = (int) text.size();
@@ -322,6 +376,81 @@ void TextEditor::setText(std::string newText, bool notify)
 
     if (notify)
         onTextChange(text);
+}
+
+void TextEditor::applyEdit(std::string newText, int newCaret, bool notify)
+{
+    if (newText != text)
+        recordEdit(UndoRun::None, {});
+
+    text = std::move(newText);
+    moveCaret(newCaret, false);
+    caretAfterLastEdit = caret;
+
+    if (notify)
+        onTextChange(text);
+}
+
+void TextEditor::undo()
+{
+    restoreLastStep(undoSteps, redoSteps);
+}
+
+void TextEditor::redo()
+{
+    restoreLastStep(redoSteps, undoSteps);
+}
+
+void TextEditor::clearUndo()
+{
+    undoSteps.clear();
+    redoSteps.clear();
+    lastRun = UndoRun::None;
+}
+
+void TextEditor::restoreLastStep(Vector<UndoStep>& from, Vector<UndoStep>& to)
+{
+    if (readOnly || from.empty())
+        return;
+
+    auto step = std::move(from.back());
+    from.pop_back();
+    to.push_back({text, caret, selectionStart});
+
+    text = std::move(step.text);
+    caret = step.caret;
+    selectionStart = step.selectionStart;
+    lastRun = UndoRun::None;
+
+    scrollToCaret();
+    repaint();
+    onTextChange(text);
+}
+
+void TextEditor::recordEdit(UndoRun run, const std::string& inserted)
+{
+    if (!continuesLastRun(run, inserted))
+        undoSteps.push_back({text, caret, selectionStart});
+
+    redoSteps.clear();
+    lastRun = run;
+}
+
+bool TextEditor::continuesLastRun(UndoRun run, const std::string& inserted) const
+{
+    if (run == UndoRun::None || lastRun != run)
+        return false;
+
+    if (caret != caretAfterLastEdit || hasSelection())
+        return false;
+
+    return run != UndoRun::Typing || !isStartOfNewWord(inserted);
+}
+
+bool TextEditor::isStartOfNewWord(const std::string& inserted) const
+{
+    return !inserted.empty() && caret > 0 && isWordByte(inserted.front())
+           && !isWordByte(text[(std::size_t) caret - 1]);
 }
 
 void TextEditor::setPlaceholder(std::string newPlaceholder)
@@ -414,6 +543,48 @@ int TextEditor::previousCharacter(int from) const
     return position;
 }
 
+int TextEditor::previousWordStart(int from) const
+{
+    if (!passwordCharacter.empty())
+        return lineStart(from);
+
+    auto position = std::clamp(from, 0, (int) text.size());
+
+    while (position > 0 && !isWordByte(text[(std::size_t) position - 1]))
+        --position;
+
+    while (position > 0 && isWordByte(text[(std::size_t) position - 1]))
+        --position;
+
+    return position;
+}
+
+int TextEditor::nextWordEnd(int from) const
+{
+    if (!passwordCharacter.empty())
+        return lineEnd(from);
+
+    auto position = std::clamp(from, 0, (int) text.size());
+
+    while (position < (int) text.size() && !isWordByte(text[(std::size_t) position]))
+        ++position;
+
+    while (position < (int) text.size() && isWordByte(text[(std::size_t) position]))
+        ++position;
+
+    return position;
+}
+
+int TextEditor::lineStart(int) const
+{
+    return 0;
+}
+
+int TextEditor::lineEnd(int) const
+{
+    return (int) text.size();
+}
+
 void TextEditor::setCaretPosition(int position)
 {
     moveCaret(position, false);
@@ -466,50 +637,57 @@ bool TextEditor::allowsEdit(EditKind kind, const std::string& textGoingIn)
     return handler(kind, textGoingIn) && self.get() != nullptr;
 }
 
-void TextEditor::replaceSelection(const std::string& with)
+void TextEditor::replaceSelection(const std::string& with, UndoRun run)
+{
+    replaceRange(selectionLeft(), selectionRight(), with, run);
+}
+
+void TextEditor::replaceRange(int left,
+                              int right,
+                              const std::string& with,
+                              UndoRun run)
 {
     if (readOnly)
         return;
 
-    auto left = selectionLeft();
-    auto right = selectionRight();
+    if (left != right || !with.empty())
+        recordEdit(run, with);
 
     text.replace((std::size_t) left, (std::size_t) (right - left), with);
 
     caret = left + (int) with.size();
     selectionStart = caret;
+    caretAfterLastEdit = caret;
 
     scrollToCaret();
     repaint();
     onTextChange(text);
 }
 
-void TextEditor::deleteBackwards()
+bool TextEditor::canDeleteTo(Boundary boundary) const
 {
-    if (readOnly || (!hasSelection() && caret == 0))
-        return;
-
-    if (!allowsEdit(EditKind::DeleteBackwards, {}))
-        return;
-
-    if (!hasSelection())
-        selectionStart = previousCharacter(caret);
-
-    replaceSelection({});
+    return !readOnly && (hasSelection() || (this->*boundary)(caret) != caret);
 }
 
-void TextEditor::deleteForwards()
+void TextEditor::deleteTo(Boundary boundary, EditKind kind)
 {
-    if (readOnly || (!hasSelection() && caret >= (int) text.size()))
+    if (!canDeleteTo(boundary) || !allowsEdit(kind, {}) || !canDeleteTo(boundary))
         return;
 
-    if (!allowsEdit(EditKind::DeleteForwards, {}))
+    if (hasSelection())
+    {
+        replaceSelection({}, UndoRun::None);
         return;
+    }
 
-    if (!hasSelection())
-        selectionStart = nextCharacter(caret);
+    const auto position = (this->*boundary)(caret);
+    const auto isOneCharacter =
+        kind == EditKind::DeleteBackwards || kind == EditKind::DeleteForwards;
 
-    replaceSelection({});
+    replaceRange(std::min(position, caret),
+                 std::max(position, caret),
+                 {},
+                 isOneCharacter ? UndoRun::Deleting : UndoRun::None);
 }
 
 float TextEditor::textOrigin() const
@@ -598,6 +776,7 @@ void TextEditor::focusGained()
 
 void TextEditor::focusLost()
 {
+    clearUndo();
     deselect();
     repaint();
     onFocusChange(false);
@@ -623,7 +802,7 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
 
         if (pressed == "x" && !readOnly
             && (!hasSelection() || allowsEdit(EditKind::Cut, {})))
-            replaceSelection({});
+            replaceSelection({}, UndoRun::None);
 
         return true;
     }
@@ -635,13 +814,104 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
             auto pasted = Clipboard::getText();
 
             if (allowsEdit(EditKind::Paste, pasted))
-                replaceSelection(pasted);
+                replaceSelection(pasted, UndoRun::None);
         }
 
         return true;
     }
 
     return false;
+}
+
+bool TextEditor::handleLineKey(const KeyEvent& event)
+{
+    if (isLineModifier(event.modifiers, keyMap))
+        return handleWholeLineKey(event);
+
+    if (isWordModifier(event.modifiers, keyMap))
+        return handleWordKey(event);
+
+    return false;
+}
+
+bool TextEditor::handleWholeLineKey(const KeyEvent& event)
+{
+    using namespace eacp::Graphics;
+
+    const auto extend = event.modifiers.shift;
+
+    switch (event.keyCode)
+    {
+        case KeyCode::LeftArrow:
+            moveCaret(lineStart(caret), extend);
+            return true;
+
+        case KeyCode::RightArrow:
+            moveCaret(lineEnd(caret), extend);
+            return true;
+
+        case KeyCode::Delete:
+            deleteTo(&TextEditor::lineStart, EditKind::DeleteLineBackwards);
+            return true;
+
+        case KeyCode::ForwardDelete:
+            deleteTo(&TextEditor::lineEnd, EditKind::DeleteLineForwards);
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+bool TextEditor::handleWordKey(const KeyEvent& event)
+{
+    using namespace eacp::Graphics;
+
+    const auto extend = event.modifiers.shift;
+
+    switch (event.keyCode)
+    {
+        case KeyCode::LeftArrow:
+            moveCaret(previousWordStart(caret), extend);
+            return true;
+
+        case KeyCode::RightArrow:
+            moveCaret(nextWordEnd(caret), extend);
+            return true;
+
+        case KeyCode::Delete:
+            deleteTo(&TextEditor::previousWordStart, EditKind::DeleteWordBackwards);
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+bool TextEditor::handleUndoKey(const KeyEvent& event)
+{
+    if (isUndoKey(event, keyMap) && canUndo())
+    {
+        if (!readOnly && allowsEdit(EditKind::Undo, {}))
+            undo();
+
+        return true;
+    }
+
+    if (isRedoKey(event, keyMap) && canRedo())
+    {
+        if (!readOnly && allowsEdit(EditKind::Redo, {}))
+            redo();
+
+        return true;
+    }
+
+    return false;
+}
+
+bool TextEditor::handleShortcutKey(const KeyEvent& event)
+{
+    return handleUndoKey(event) || handleClipboardKey(event) || handleLineKey(event);
 }
 
 bool TextEditor::keyDown(const KeyEvent& event)
@@ -654,7 +924,7 @@ bool TextEditor::keyDown(const KeyEvent& event)
     if (handler(event) || self.get() == nullptr)
         return true;
 
-    if (handleClipboardKey(event))
+    if (handleShortcutKey(event))
         return true;
 
     if (isShortcutModifier(event.modifiers))
@@ -674,24 +944,25 @@ bool TextEditor::keyDown(const KeyEvent& event)
 
         case KeyCode::Home:
         case KeyCode::UpArrow:
-            moveCaret(0, extend);
+            moveCaret(lineStart(caret), extend);
             return true;
 
         case KeyCode::End:
         case KeyCode::DownArrow:
-            moveCaret((int) text.size(), extend);
+            moveCaret(lineEnd(caret), extend);
             return true;
 
         case KeyCode::Delete:
-            deleteBackwards();
+            deleteTo(&TextEditor::previousCharacter, EditKind::DeleteBackwards);
             return true;
 
         case KeyCode::ForwardDelete:
-            deleteForwards();
+            deleteTo(&TextEditor::nextCharacter, EditKind::DeleteForwards);
             return true;
 
         case KeyCode::Return:
         case KeyCode::KeypadEnter:
+            clearUndo();
             onReturnKey(text);
             return true;
 
@@ -710,7 +981,7 @@ bool TextEditor::keyDown(const KeyEvent& event)
         return false;
 
     if (allowsEdit(EditKind::Typing, event.characters))
-        replaceSelection(event.characters);
+        replaceSelection(event.characters, UndoRun::Typing);
 
     return true;
 }
@@ -1357,6 +1628,26 @@ const std::string& TextEditor::getPasswordCharacter() const
 int TextEditor::getCaretPosition() const
 {
     return caret;
+}
+
+bool TextEditor::canUndo() const
+{
+    return !undoSteps.empty();
+}
+
+bool TextEditor::canRedo() const
+{
+    return !redoSteps.empty();
+}
+
+void TextEditor::setKeyMap(KeyMap keyMapToUse)
+{
+    keyMap = keyMapToUse;
+}
+
+TextEditor::KeyMap TextEditor::getKeyMap() const
+{
+    return keyMap;
 }
 
 bool TextEditor::hasSelection() const

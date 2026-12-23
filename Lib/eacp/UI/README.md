@@ -400,13 +400,42 @@ Return and Escape keys with `onReturnKey` and `onEscapeKey`, and focus with
 - `onKeyDown(event)` gets every key before the editor does. Returning true
   consumes it: the editor does nothing and no parent sees it.
 - `onBeforeEdit(kind, text)` is called before each edit a user makes, with a
-  `TextEditor::EditKind` and the text going in, empty for a cut or a delete.
-  Returning false leaves the text, selection and caret as they were. An edit
-  that is allowed applies to the text and selection as the callback left them.
-  A refused cut has already copied the selection to the clipboard. `setText`,
-  a read-only editor, and a delete or cut with nothing to remove do not call it.
+  `TextEditor::EditKind` and the text going in, empty for a cut, a delete, an
+  undo or a redo. Returning false leaves the text, selection, caret and undo
+  history as they were. An edit that is allowed applies to the text, selection
+  and history as the callback left them. A refused cut has already copied the
+  selection to the clipboard. A read-only editor, and a delete or cut with
+  nothing to remove, do not call it; nor do the app's own calls to `setText`,
+  `applyEdit`, `undo` and `redo`, which are safe to make from inside it.
 
 Either may delete the editor, which counts as consuming the key.
+
+`TextEditor::KeyMap` picks the keys, by default the platform's own;
+`setKeyMap` overrides it. Shift with a movement key extends the selection, and
+Backspace or Delete over a selection takes only the selection.
+
+| Action | `KeyMap::Apple` | `KeyMap::Standard` | `EditKind` |
+| --- | --- | --- | --- |
+| Line start, end | Command-Left, Right; Home, End | Home, End | |
+| Previous word start, next word end | Option-Left, Right | Control-Left, Right | |
+| Delete a character | Backspace; Delete | Backspace; Delete | `DeleteBackwards`; `DeleteForwards` |
+| Delete to the word's start | Option-Backspace | Control-Backspace | `DeleteWordBackwards` |
+| Delete to the line's start | Command-Backspace | | `DeleteLineBackwards` |
+| Delete to the line's end | Command-Delete | | `DeleteLineForwards` |
+| Undo | Command-Z | Control-Z | `Undo` |
+| Redo | Shift-Command-Z | Control-Y, Shift-Control-Z | `Redo` |
+
+Delete here is the forward delete key. A word is a run of ASCII letters and
+digits and any non-ASCII characters. With a password character set, the word
+keys go to the ends of the line.
+
+**Undo.** A run of typing, or of deleting a character at a time, is one step;
+moving the caret, typing the start of a word, or any other edit begins the
+next. Undo and redo restore the caret and selection and report `onTextChange`.
+With nothing to undo or redo, the key passes on to the parent. Return, losing
+focus and `setText` clear the history; an app that commits a value some other
+way calls `clearUndo`. `applyEdit(text, caret)` is an edit the app makes, such
+as a completion: one undoable step, silent unless passed `notify = true`.
 
 **Popups.** An open `ComboBox` list or `PopupMenu` is a component over the
 whole root, not a native window, so it stays inside the tree's surface (a list
