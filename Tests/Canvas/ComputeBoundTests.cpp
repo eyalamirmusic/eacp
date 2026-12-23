@@ -266,4 +266,49 @@ auto tDeviceWide = nano::test("Canvas/Compute/deviceWideShapes") = []
                Backend::device,
                {});
 };
+
+// The quick set: fewer and smaller scenes of the cases above, for every run.
+auto tQuickExecutorAdversarial =
+    nano::test("Canvas/Compute/quick/executorBoundedAdversarial") = []
+{
+    auto scenes = adversarialScenes(16);
+    checkBound("Canvas/Compute/quick/executorBoundedAdversarial",
+               scenes,
+               Backend::executor,
+               smallLimits);
+    checkBound("Canvas/Compute/quick/executorBoundedAdversarial default limits",
+               scenes,
+               Backend::executor,
+               {});
+};
+
+auto tQuickDeviceAdversarial =
+    nano::test("Canvas/Compute/quick/deviceBoundedAdversarial") = []
+{
+    auto scenes = adversarialScenes(40);
+    checkBound("Canvas/Compute/quick/deviceBoundedAdversarial",
+               scenes,
+               Backend::device,
+               smallLimits);
+    checkBound("Canvas/Compute/quick/deviceBoundedAdversarial default limits",
+               scenes,
+               Backend::device,
+               {});
+};
+
+auto tQuickExecutorWide = nano::test("Canvas/Compute/quick/executorWideShapes") = []
+{
+    checkBound("Canvas/Compute/quick/executorWideShapes",
+               wideScenes(1, 20261223u),
+               Backend::executor,
+               smallLimits);
+};
+
+auto tQuickDeviceWide = nano::test("Canvas/Compute/quick/deviceWideShapes") = []
+{
+    checkBound("Canvas/Compute/quick/deviceWideShapes",
+               wideScenes(6, 20261224u),
+               Backend::device,
+               {});
+};
 } // namespace CanvasComputeBoundTests

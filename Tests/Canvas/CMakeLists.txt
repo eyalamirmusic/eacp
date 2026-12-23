@@ -37,11 +37,14 @@ if (TARGET eacp-canvas-gpu)
     target_link_libraries(CanvasComputeBench PRIVATE eacp-canvas-gpu NanoTest)
 
     # The compute canvas against eacp-canvas, byte for byte, on the CPU executor
-    # and on the GPU; the device cases print [SKIPPED] with no adapter.
+    # and on the GPU; the device cases print [SKIPPED] with no adapter. The
+    # full cases are nightly; the quick ones and the two cheap full ones run
+    # on every push.
     nano_add_executable(CanvasComputeTests
             SOURCES ComputeTests.cpp ComputeBoundTests.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
+            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes)$)"
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
 
     target_compile_definitions(CanvasComputeTests PRIVATE

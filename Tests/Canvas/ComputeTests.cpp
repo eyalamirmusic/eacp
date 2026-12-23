@@ -43,14 +43,15 @@ struct Comparison
     std::string firstDifference;
 };
 
-// Every scene eacp-canvas replays, drawn again on the compute canvas: the
-// bytes must be the same.
-Comparison compareScenes(const SceneSet& set, Backend backend)
+// Every scene eacp-canvas replays (every `stride`th), drawn again on the
+// compute canvas: the bytes must be the same.
+Comparison compareScenes(const SceneSet& set, Backend backend, int stride = 1)
 {
     auto result = Comparison {};
 
-    for (const auto& scene: set.scenes)
+    for (auto index = 0; index < set.scenes.size(); index += stride)
     {
+        const auto& scene = set.scenes[index];
         auto expected = replay(scene, set.records);
 
         if (!expected || scene.width > ComputeCanvas::maxWidth)
@@ -108,7 +109,8 @@ bool canRun(const std::string& test, Backend backend)
 void checkSet(const std::string& test,
               Backend backend,
               const std::optional<SceneSet>& set,
-              const std::string& missing)
+              const std::string& missing,
+              int stride = 1)
 {
     if (!canRun(test, backend))
         return;
@@ -119,7 +121,7 @@ void checkSet(const std::string& test,
         return;
     }
 
-    auto result = compareScenes(*set, backend);
+    auto result = compareScenes(*set, backend, stride);
     Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
                                    test,
                                    backendName(backend),
@@ -249,12 +251,12 @@ Vector<Scene> randomScenes(int count, unsigned seed)
     return scenes;
 }
 
-void checkRandomShapes(const std::string& test, Backend backend)
+void checkRandomShapes(const std::string& test, Backend backend, int count = 60)
 {
     if (!canRun(test, backend))
         return;
 
-    auto set = SceneSet {randomScenes(60, 20261222u), {}};
+    auto set = SceneSet {randomScenes(count, 20261222u), {}};
     auto result = compareScenes(set, backend);
     Console::print(Strings::format("[exact] {} on {}: {} scenes, {} identical {}",
                                    test,
@@ -262,7 +264,7 @@ void checkRandomShapes(const std::string& test, Backend backend)
                                    result.scenes,
                                    result.identical,
                                    result.firstDifference));
-    nano::check(result.scenes == 60, "every random scene is drawn");
+    nano::check(result.scenes == count, "every random scene is drawn");
     nano::check(result.identical == result.scenes, "every scene is identical");
 }
 
@@ -308,5 +310,42 @@ auto tDeviceGlyphHeldOut = nano::test("Canvas/Compute/deviceGlyphHeldOut") = []
              Backend::device,
              glyphHeldOutSet(),
              noGlyphHeldOut);
+};
+
+// The quick set: a sample of the cases above, for every run.
+auto tQuickExecutorRandom =
+    nano::test("Canvas/Compute/quick/executorRandomShapes") = []
+{
+    checkRandomShapes(
+        "Canvas/Compute/quick/executorRandomShapes", Backend::executor, 8);
+};
+
+auto tQuickExecutorReference =
+    nano::test("Canvas/Compute/quick/executorReference") = []
+{
+    checkSet("Canvas/Compute/quick/executorReference",
+             Backend::executor,
+             referenceSet(),
+             noReference,
+             8);
+};
+
+auto tQuickDeviceHeldOut = nano::test("Canvas/Compute/quick/deviceHeldOut") = []
+{
+    checkSet("Canvas/Compute/quick/deviceHeldOut",
+             Backend::device,
+             heldOutSet(),
+             noHeldOut,
+             4);
+};
+
+auto tQuickDeviceGlyphHeldOut =
+    nano::test("Canvas/Compute/quick/deviceGlyphHeldOut") = []
+{
+    checkSet("Canvas/Compute/quick/deviceGlyphHeldOut",
+             Backend::device,
+             glyphHeldOutSet(),
+             noGlyphHeldOut,
+             4);
 };
 } // namespace CanvasComputeTests

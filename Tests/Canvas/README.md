@@ -97,6 +97,30 @@ edges and curves across canvases up to 6200 pixels wide, and check both the
 pixels and that no thread or submission spent more than its limits allow; the
 executor cases need no GPU.
 
+`CanvasComputeTests` has a quick set and a full set. The full set is every
+case named `Canvas/Compute/<backend>...`; all but `deviceRandomShapes` and
+`deviceReference` carry the CTest label `nightly`. The quick set is those two
+and the `Canvas/Compute/quick/...` cases, which run the same checks on a
+sample: 8 of the 60 random scenes on the executor, every 8th reference scene
+on the executor, every 4th scene of `heldout2` and of `gheldout2` on the GPU,
+the adversarial rows with 16 slivers on the executor and 40 on the GPU (in
+place of 48 and 120), and 1 and 6 of the wide scenes (in place of 24 and 80).
+The quick set takes about a minute in a debug build on an M4 Max, the full set
+about nine.
+
+```bash
+ctest --test-dir build -R '^Canvas/Compute/' -LE nightly   # quick set
+ctest --test-dir build -R '^Canvas/Compute/'               # quick and full
+ctest --test-dir build -R '^Canvas/Compute/' -L nightly    # full only
+build/Tests/Canvas/CanvasComputeTests --test-group Canvas  # all, one process
+```
+
+`CanvasComputeBench executor|device repeats scenes.txt records.bin ...` times
+each scene on `eacp-canvas` and on `ComputeCanvas` (the median of `repeats`),
+says whether the pixels are identical, and prints where the compute canvas
+spent its time (`CoverageStatistics`) with the largest grant, thread use,
+submission bound and use, and the longest submission.
+
 ## Scene file
 
 One command a line. `scene name width height format` starts a new bitmap, its
