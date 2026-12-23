@@ -119,7 +119,7 @@ and 200), every 2nd reference colour scene, every 12th of `c-fitted2` and
 every 8th of `c-heldout2` on the GPU, and every 4th alpha and 2nd colour scene
 of `s-heldout2` on the GPU.
 The quick set takes about a minute in a debug build on an M4 Max, the full set
-about nine.
+about eleven.
 
 ```bash
 ctest --test-dir build -R '^Canvas/Compute/' -LE nightly   # quick set
