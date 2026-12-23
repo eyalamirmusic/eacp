@@ -22,3 +22,7 @@ nano_add_executable(CanvasTests
 target_compile_definitions(CanvasTests PRIVATE
         EACP_CANVAS_REFERENCE_DIR="${EACP_CANVAS_REFERENCE_DIR}"
         EACP_CANVAS_HELDOUT_DIR="${EACP_CANVAS_HELDOUT_DIR}")
+
+# A hash of every replayed scene's pixels, to compare machines and builds.
+add_executable(CanvasReplay Replay.cpp)
+target_link_libraries(CanvasReplay PRIVATE eacp-canvas NanoTest)
