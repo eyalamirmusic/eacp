@@ -220,14 +220,12 @@ struct TextState
     bool opaqueInk = true;
 };
 
-// The bitmap a scene draws, or nullopt when it uses what AlphaCanvas lacks.
-// Glyphs take their outlines from `records`.
-inline std::optional<Mask> replay(const Scene& scene, const Records& records = {})
+// Draws a scene's commands on any canvas with AlphaCanvas's calls; false when
+// the scene uses what AlphaCanvas lacks. Glyphs take their outlines from
+// `records`.
+template <typename CanvasType>
+bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 {
-    if (scene.format != "alpha")
-        return std::nullopt;
-
-    auto canvas = AlphaCanvas {scene.width, scene.height};
     auto path = Path {};
     auto text = TextState {};
 
@@ -295,15 +293,29 @@ inline std::optional<Mask> replay(const Scene& scene, const Records& records = {
             auto outline = recordedOutline(records, text.fontFile, words[1]);
 
             if (!outline || !text.subpixel || !text.opaqueInk)
-                return std::nullopt;
+                return false;
 
             canvas.fillGlyph(*outline, text.style, point(2));
         }
         else if (command.ends_with("info"))
             continue;
         else
-            return std::nullopt;
+            return false;
     }
+
+    return true;
+}
+
+// The bitmap a scene draws, or nullopt when it uses what AlphaCanvas lacks.
+inline std::optional<Mask> replay(const Scene& scene, const Records& records = {})
+{
+    if (scene.format != "alpha")
+        return std::nullopt;
+
+    auto canvas = AlphaCanvas {scene.width, scene.height};
+
+    if (!replayOn(canvas, scene, records))
+        return std::nullopt;
 
     return canvas.getMask();
 }
