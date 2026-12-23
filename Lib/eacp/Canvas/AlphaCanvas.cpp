@@ -9,29 +9,32 @@ AlphaCanvas::AlphaCanvas(int width, int height)
 
 void AlphaCanvas::fill(const Path& path, FillRule rule)
 {
-    compositeOver(target, clipRegion.fill(path, rule, target.width, target.height));
+    paint(rasterize(path, rule, target.width, target.height));
 }
 
 void AlphaCanvas::fillRect(const Rect& rect)
 {
-    compositeOver(target, clipRegion.fillRect(rect, target.width, target.height));
+    paint(rasterizeFillRect(rect, target.width, target.height));
 }
 
 void AlphaCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point pen)
 {
-    compositeOver(target,
-                  clipRegion.apply(rasterizeGlyph(
-                      outline, style, pen, target.width, target.height)));
+    paint(rasterizeGlyph(outline, style, pen, target.width, target.height));
 }
 
 void AlphaCanvas::clip(const Path& path, FillRule rule)
 {
-    clipRegion.intersect(path, rule, target.width, target.height);
+    auto coverage = rasterize(path, rule, target.width, target.height);
+
+    if (clipMask)
+        multiply(*clipMask, coverage);
+    else
+        clipMask = std::move(coverage);
 }
 
 void AlphaCanvas::save()
 {
-    savedClips.add(clipRegion);
+    savedClips.add(clipMask);
 }
 
 void AlphaCanvas::restore()
@@ -39,7 +42,15 @@ void AlphaCanvas::restore()
     if (savedClips.empty())
         return;
 
-    clipRegion = std::move(savedClips.back());
+    clipMask = std::move(savedClips.back());
     savedClips.erase(savedClips.end() - 1, savedClips.end());
+}
+
+void AlphaCanvas::paint(Mask coverage)
+{
+    if (clipMask)
+        multiply(coverage, *clipMask);
+
+    compositeOver(target, coverage);
 }
 } // namespace eacp::Canvas

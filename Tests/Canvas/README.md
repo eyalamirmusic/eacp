@@ -49,6 +49,19 @@ The cubic cases (`Canvas/Cubic/...`) read, from the same directory,
 `h-cubic1-bylevel-replay.txt`, which draws the 2x scenes at twice the size
 without the CTM, as CoreText draws them identically.
 
+The colour cases (`Canvas/Color/...`) replay `rgba` and `opaque` scenes with
+`ColorCanvas`: the `blend/...` scenes of the reference recording (normal,
+clear and copy), and from `EACP_CANVAS_HELDOUT_DIR` `c-fitted2.txt`/`.bin`,
+the sweeps the colour rules were read from, and `c-heldout1.txt`/`.bin`,
+random scenes recorded afterwards. Both come from `Oracle/MakeColorScenes.py`
+(`fitted`, and `heldout` with seed 7319), and draw DejaVu Sans from
+`ThirdParty/DejaVu`. Each held-out colour scene `hc/...` has one alpha scene
+`hcov/.../<k>` per fill; the `exactCoverage` cases compare only the pixels
+where `ColorCanvas`'s coverage matches every one of them, which isolates the
+colour arithmetic. A scene replays `fillcolor`, `alpha` and `blend` 0, 16 and
+17; other blend modes, gradients, shadows, layers and `text` are
+unsupported.
+
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists
 them), so two machines or builds compare by their output alone.

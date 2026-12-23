@@ -493,6 +493,130 @@ inline GroupResult compareGroup(const Vector<Scene>& scenes,
     return result;
 }
 
+// The coverage ColorCanvas draws for an alpha scene of opaque fills: the alpha of
+// the scene replayed in colour.
+inline std::optional<Mask> colorCoverage(const Scene& alphaScene,
+                                         const Records& records)
+{
+    auto asColor = alphaScene;
+    asColor.format = "rgba";
+    auto bitmap = replayColor(asColor, records);
+
+    if (!bitmap)
+        return std::nullopt;
+
+    auto mask = Mask {bitmap->width, bitmap->height};
+
+    for (auto i = 0; i < mask.pixels.size(); ++i)
+        mask.pixels[i] = bitmap->pixels[i].a;
+
+    return mask;
+}
+
+// For a colour scene "<colourRoot><rest>", whose fills are drawn one each by the
+// alpha scenes "<coverageRoot><rest>/<k>": 1 at the pixels where ColorCanvas's
+// coverage matches every one of them, so where the colour scene's coverage is
+// exact.
+inline std::optional<Vector<std::uint8_t>>
+    exactCoveragePixels(const Scene& scene,
+                        const std::map<std::string, const Scene*>& byName,
+                        const Records& records,
+                        const std::string& colourRoot,
+                        const std::string& coverageRoot)
+{
+    auto exact = Vector<std::uint8_t> {};
+    exact.resize(scene.width * scene.height, 1);
+    auto base = coverageRoot + scene.name.substr(colourRoot.size()) + "/";
+
+    for (auto k = 0;; ++k)
+    {
+        auto found = byName.find(base + std::to_string(k));
+
+        if (found == byName.end())
+            return k == 0 ? std::nullopt : std::optional {exact};
+
+        auto record = records.find(found->first);
+        auto mask = colorCoverage(*found->second, records);
+
+        if (record == records.end() || !mask
+            || record->second.bytes.size() != exact.size())
+            return std::nullopt;
+
+        for (auto i = 0; i < exact.size(); ++i)
+            if (mask->pixels[i] != (std::uint8_t) record->second.bytes[i])
+                exact[i] = 0;
+    }
+}
+
+// compareGroup over the pixels of each colour scene whose coverage is exact.
+inline GroupResult compareExactCoverage(const Vector<Scene>& scenes,
+                                        const Records& records,
+                                        const std::string& group,
+                                        const std::string& colourRoot,
+                                        const std::string& coverageRoot)
+{
+    auto byName = std::map<std::string, const Scene*> {};
+
+    for (const auto& scene: scenes)
+        byName[scene.name] = &scene;
+
+    auto result = GroupResult {};
+
+    for (const auto& scene: scenes)
+    {
+        if (!isInGroup(scene.name, group))
+            continue;
+
+        auto found = records.find(scene.name);
+        auto exact =
+            exactCoveragePixels(scene, byName, records, colourRoot, coverageRoot);
+
+        if (found == records.end() || found->second.channels != 4 || !exact)
+        {
+            ++result.missing;
+            continue;
+        }
+
+        auto bitmap = replayColor(scene, records);
+
+        if (!bitmap)
+        {
+            ++result.unsupported;
+            continue;
+        }
+
+        auto bytes = bytesOf(*bitmap);
+        const auto& expected = found->second.bytes;
+        auto differing = 0;
+
+        for (auto pixel = 0; pixel < exact->size(); ++pixel)
+        {
+            if (!(*exact)[pixel])
+                continue;
+
+            auto pixelDiffers = false;
+
+            for (auto c = pixel * 4; c < pixel * 4 + 4; ++c)
+            {
+                auto difference =
+                    std::abs((int) bytes[c] - (int) (std::uint8_t) expected[c]);
+                pixelDiffers = pixelDiffers || difference != 0;
+                result.worstDifference =
+                    std::max(result.worstDifference, difference);
+            }
+
+            differing += pixelDiffers ? 1 : 0;
+            ++result.pixels;
+        }
+
+        ++result.images;
+        result.exactImages += differing == 0 ? 1 : 0;
+        result.differingPixels += differing;
+    }
+
+    return result;
+}
+
 inline std::string describe(const std::string& group, const GroupResult& r)
 {
     auto percent =
@@ -538,11 +662,8 @@ struct Expectation
     std::string why = {};
 };
 
-inline void checkExpectation(const Vector<Scene>& scenes,
-                             const Records& records,
-                             const Expectation& expectation)
+inline void checkResult(const GroupResult& result, const Expectation& expectation)
 {
-    auto result = compareGroup(scenes, records, expectation.group);
     auto label = std::string {expectation.exact ? "exact" : "approximate"};
 
     if (!expectation.why.empty())
@@ -565,5 +686,12 @@ inline void checkExpectation(const Vector<Scene>& scenes,
                 "differing pixels within the measured bound");
     nano::check(result.worstDifference <= expectation.maxDifference,
                 "worst difference within the measured bound");
+}
+
+inline void checkExpectation(const Vector<Scene>& scenes,
+                             const Records& records,
+                             const Expectation& expectation)
+{
+    checkResult(compareGroup(scenes, records, expectation.group), expectation);
 }
 } // namespace CanvasTesting
