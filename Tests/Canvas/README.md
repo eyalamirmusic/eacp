@@ -62,9 +62,28 @@ colour arithmetic. A scene replays `fillcolor`, `alpha` and `blend` 0, 16 and
 17; other blend modes, gradients, shadows, layers and `text` are
 unsupported.
 
+The stroke cases (`Canvas/Stroke/...`) replay the `stroke/...` scenes of the
+reference recording and, from `EACP_CANVAS_HELDOUT_DIR`, `s-probe1` to
+`s-probe6` (`.txt`/`.bin`), the sweeps the stroke rules were read from, and
+`s-heldout2`, random strokes recorded afterwards by
+`Oracle/MakeStrokeScenes.py` with seed 31337: polylines, closed polygons,
+curves, rects, ellipses and rounded rects, dashes, transforms, and colour
+through clips. Beside the pixels they compare outlines: `strokeinfo name
+width cap join limit` records `CGPathCreateCopyByStrokingPath`'s outline of
+the path, `strokedinfo name` the one the current stroke state gives (in user
+space under a transform), and `dashinfo name phase count lengths...`
+`CGPathCreateCopyByDashingPath`'s dashes. An outline group labelled `[exact]`
+must have the same elements with every point within 1e-9; an `[approximate]`
+one keeps as many the same as measured, and its largest distance between the
+flattened outlines within the measured bound. A scene replays `width`, `cap`,
+`join`, `miter`, `dash`, `ctm`, `strokecolor`, `stroke` and `strokedfill`
+(the stroke's outline filled); `arc` and `arcto` are unsupported.
+
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists
-them), so two machines or builds compare by their output alone.
+them), so two machines or builds compare by their output alone. `--outlines`
+prints, per outline record, `same` or `differs` and the largest distance;
+`--outline name` also prints `eacp-canvas`'s outline of that record.
 `CanvasComputeTests` and `CanvasComputeReplay executor|device ...`, built with
 `EACP_HAS_GPU`, do the same for `eacp-canvas-gpu`'s kernels against
 `eacp-canvas`, byte for byte (`Lib/eacp/CanvasGPU/README.md`); the device cases

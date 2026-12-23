@@ -35,9 +35,10 @@ const auto& mask = canvas.getMask();
 | `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |
 | `Clip.h` | `ClipRegion`: the clips so far, and fills' coverage through them. |
 | `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `ColorBitmap`. |
-| `ColorCanvas.h` | `setFillColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `clip`, `save`/`restore` on an RGBA bitmap. |
+| `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `clip`, `save`/`restore` on an RGBA bitmap. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
-| `AlphaCanvas.h` | `fill`, `fillRect`, `fillGlyph`, `clip`, `save`/`restore` on one mask. |
+| `Stroke.h` | `StrokeStyle` (width, `LineCap`, `LineJoin`, miter limit, dashes); `strokeOutline` and `dashPath`, as `CGPathCreateCopyByStrokingPath` and `CGPathCreateCopyByDashingPath` build them; `deviceStroke` and `strokeCoverage`, a stroke as `CGContextStrokePath` draws it. |
+| `AlphaCanvas.h` | `fill`, `fillRect`, `fillGlyph`, `stroke`, `clip`, `save`/`restore` on one mask. |
 
 ## The rules
 
@@ -87,6 +88,44 @@ const auto& mask = canvas.getMask();
   is multiplied by the clip rect's `fillRect` coverage, rounding down.
 - A box or `fillRect` fill under any other clip is multiplied by the clip
   mask rounding down, any other fill to nearest.
+
+## Strokes
+
+`stroke(path, style, transform)` outlines the path in its own space, maps
+the outline through the transform and fills it with the non-zero rule, as
+CoreGraphics strokes wider lines. The outline is the one
+`CGPathCreateCopyByStrokingPath` returns, element for element for lines:
+
+- An open subpath is one contour: the left side forward, the end cap, the
+  right side backward, the start cap. A closed one is two: the left side with
+  the closing join, then the right side, from the start point.
+- Each segment emits its offset end point. The inner side of a join is a
+  line to the next offset start, through the vertex when either segment is
+  shorter than half the width. The outer side is a miter while
+  `limit^2 (1 + cos turn) >= 2`, else a bevel; a round join is one cubic
+  arc, `4/3 tan(angle / 4)` long. With `s = width * sin(turn / 2)`, a join
+  with `s < 0.1` emits nothing and one with `s < sqrt(0.05)` is a bevel. A
+  turn of 180 degrees is a round arc on the second side only.
+- Caps: butt, square (half the width on), round (two quarter arcs). A
+  subpath of no length draws a dot facing `(1, 1) / sqrt(2)`, or the
+  direction of a segment shorter than 1e-4, which is dropped; butt dots draw
+  nothing, and a width of 0 draws nothing.
+- Curves are cut where `x''` or `y''` is 0, then each piece is offset by a
+  cubic through the offset ends and the offset middle, halved until the
+  offset at t = 1/4 and 3/4 is within 0.1 pixel. CoreGraphics' own pieces
+  differ by up to a few tenths of a pixel, more at cusps.
+- Dashes restart each subpath, continue around corners, and do not join across
+  a closed subpath's start. An odd pattern repeats; the phase wraps. A dash
+  of no length is a segment 1/65536 long, and a dash ending on a segment's
+  end carries such a piece into the next. Curves are measured along a
+  polyline halved until its second differences are within 0.3625 pixel, and
+  cut by de Casteljau.
+
+A line at most one pixel wide under a rotation, reflection or uniform scale
+draws differently: each segment alone, one pixel wide without joins, butt
+ended except axis-aligned ends, their coverage added and then multiplied by
+the width. This is an approximation; CoreGraphics' thin lines have a profile
+of their own.
 
 ## Colour
 
