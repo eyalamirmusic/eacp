@@ -47,7 +47,9 @@ them), so two machines or builds compare by their output alone.
 `CanvasComputeTests` and `CanvasComputeReplay executor|device ...`, built with
 `EACP_HAS_GPU`, do the same for `eacp-canvas-gpu`'s kernels against
 `eacp-canvas`, byte for byte (`Lib/eacp/CanvasGPU/README.md`); the device cases
-print `[SKIPPED]` with no adapter.
+print `[SKIPPED]` with no adapter. On D3D12, `EACP_CANVAS_DXC_DIRECTORY` (the
+folder holding `dxcompiler.dll`) has `CanvasComputeReplay` compile through DXC
+in place of FXC.
 
 ## Scene file
 

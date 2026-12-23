@@ -8,9 +8,11 @@
 #include "Common.h"
 
 #include <eacp/CanvasGPU/ComputeCanvas.h>
+#include <eacp/GPU/Shader/Dxc.h>
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace CanvasTesting;
 
@@ -50,6 +52,10 @@ int main(int argc, char* argv[])
     auto useDevice = std::string_view {argv[1]} == "device";
     auto backend =
         useDevice ? CanvasGPU::Backend::device : CanvasGPU::Backend::executor;
+
+    if (auto dxc = std::getenv("EACP_CANVAS_DXC_DIRECTORY"))
+        GPU::Dxc::setOptions(
+            {.enabled = true, .locateLibrary = [dxc] { return FilePath {dxc}; }});
 
     if (useDevice && !CanvasGPU::ComputeCanvas::hasDevice())
     {
@@ -119,6 +125,12 @@ int main(int argc, char* argv[])
         }
     }
 
-    std::fprintf(stderr, "compute canvas time %.2f s\n", computeTime);
+    auto dxc = GPU::Dxc::status();
+    std::fprintf(stderr,
+                 "compute canvas time %.2f s, DXC %s %s %s\n",
+                 computeTime,
+                 std::string {GPU::Dxc::stateName(dxc.state)}.c_str(),
+                 dxc.version.c_str(),
+                 dxc.error.c_str());
     return 0;
 }
