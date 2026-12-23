@@ -137,3 +137,10 @@ Smoothed text is approximate: round tops at the x-height come out up to
 
 Not modelled: Helvetica, Times, Menlo and Geneva are fitted some other way,
 and the rule is up to 255/255 off on them at most sizes.
+
+Not modelled either, fitted or not: where a smoothed curve's tangent is
+vertical or horizontal, CoreText often leaves out a notch of area `a²` or
+`2a²` (up to 47/255 in one pixel at `a = 0.3`). Moving a probe circle by
+1/20 pixel switches the notch on and off, so it is not translation
+invariant; corners of straight edges never get one, and offsetting curve
+pieces before flattening does not produce it.
