@@ -385,4 +385,33 @@ EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstClip, "clip", 291, 5, clipCoverage);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstPaint, "paint", 38, 5, nearTie);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstTransform, "transform", 111, 18, nearTie);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOpaque, "opaque", 58, 26, nearTie);
+
+// g2-heldout2, recorded by MakeGradientScenes.py after the rules of 24141779.
+#define EACP_CANVAS_GRADIENT_HELDOUT(registration, name, ...)                       \
+    auto registration = nano::test("Canvas/Gradient/HeldOut2/" name) = []           \
+    {                                                                               \
+        checkRecorded("Canvas/Gradient/HeldOut2/" name,                             \
+                      "g2-heldout2",                                                \
+                      Expectation {"hg/" name, __VA_ARGS__});                       \
+    }
+
+constexpr auto apartOrigin = "two unextended gradients between circles apart, "
+                             "not explained, and near ties";
+constexpr auto rotatedPoint = "a gradient from a point at the centre of its end "
+                              "circle under a rotation, nested circles off "
+                              "centre, and near ties";
+
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldAxis, "linear/axis");
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldOblique, "linear/oblique", false, 94, 36, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldStops, "stops", false, 35, 50, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(
+    tHeldCentred, "radial/centred", false, 153, 255, edgeTie);
+EACP_CANVAS_GRADIENT_HELDOUT(
+    tHeldInside, "radial/inside", false, 2707, 58, nestedOrigin);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldApart, "radial/apart", false, 279, 8, apartOrigin);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldClip, "clip", false, 12, 25, clipCoverage);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldPaint, "paint", false, 143, 9, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(
+    tHeldTransform, "transform", false, 3939, 20, rotatedPoint);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldOpaque, "opaque", false, 383, 59, nestedOrigin);
 } // namespace GradientTests

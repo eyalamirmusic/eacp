@@ -250,9 +250,10 @@ Known differences: where `t * N` lies within about 0.003 above a whole number,
 along oblique linear and radial gradients, CoreGraphics takes the lower cell,
 which at t = 0 and t = 1 decides whether the pixel is drawn; ramps over about
 500 pixels pick a neighbouring cell on a fraction of a percent of pixels; path
-clips carry their coverage differences into the gradient; and the tile origin
-of an unextended gradient between nested circles off centre is not always
-CoreGraphics'.
+clips carry their coverage differences into the gradient; the tile origin of
+an unextended gradient between nested circles off centre, or sometimes between
+circles apart, is not always CoreGraphics'; and a gradient from a point at the
+centre of its end circle under a rotation dithers differently.
 
 ## Glyphs
 
