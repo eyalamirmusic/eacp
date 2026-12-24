@@ -1,5 +1,6 @@
 #include "GradientKernels.h"
 #include "CoverageKernels.h"
+#include "Elapsed.h"
 
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
@@ -170,12 +171,6 @@ std::span<const std::uint32_t> constSpanOf(const Vector<std::uint32_t>& values)
 std::span<std::uint32_t> spanOf(Vector<std::uint32_t>& values)
 {
     return {values.data(), (std::size_t) values.size()};
-}
-
-double secondsSince(std::chrono::steady_clock::time_point started)
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
-        .count();
 }
 
 template <typename Kernel>

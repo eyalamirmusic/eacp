@@ -1,5 +1,6 @@
 #include "ComputeCanvas.h"
 #include "CoverageKernels.h"
+#include "Elapsed.h"
 #include "GradientKernels.h"
 
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
@@ -62,12 +63,6 @@ template <typename T>
 std::span<const T> constSpanOf(const Vector<T>& values)
 {
     return {values.data(), (std::size_t) values.size()};
-}
-
-double secondsSince(std::chrono::steady_clock::time_point started)
-{
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
-        .count();
 }
 
 void require(bool condition, const char* what)
