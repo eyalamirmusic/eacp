@@ -96,7 +96,9 @@ std::optional<std::array<int, 2>>
         highest = std::max(highest, p.y);
     }
 
-    return std::array {(int) std::floor(left), height - (int) std::ceil(highest)};
+    constexpr auto snap = 1.0 / (1 << 20);
+    return std::array {(int) std::floor(left + snap),
+                       height - (int) std::ceil(highest - snap)};
 }
 
 int columnOfConstantRows(int x)
@@ -180,6 +182,9 @@ void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
 {
     using Place = GradientSample::Place;
 
+    if (!isDrawable(stops))
+        return;
+
     auto field = LinearField {start, end, transform};
     auto ramp = GradientRamp {stops, GradientRamp::cellCountFor(field.length())};
     auto cells = LinearGradientCells {field, ramp.getCellCount(), target.height};
@@ -236,7 +241,7 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     auto field =
         RadialField {startCentre, startRadius, endCentre, endRadius, transform};
 
-    if (field.isEmpty())
+    if (field.isEmpty() || !isDrawable(stops))
         return;
 
     auto ramp = GradientRamp {stops, GradientRamp::cellCountFor(field.length())};
@@ -288,7 +293,12 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     };
 
     auto tileColumn = [&](int x)
-    { return field.growsFromItsCentre() ? (x + 1) >> 1 : x; };
+    {
+        if (field.isSinglePoint())
+            return columnOfConstantRows(x);
+
+        return field.growsFromItsCentre() ? (x + 1) >> 1 : x;
+    };
 
     paintShading(colourAt, tileColumn, *origin, coverage);
 }
@@ -316,13 +326,8 @@ void ColorCanvas::paintShading(
 
             auto source =
                 dither(*colour, tileColumn(x - tileOrigin[0]), row - tileOrigin[1]);
-
-            for (auto fade: {alpha, covered})
-                if (fade != 255)
-                    for (auto* channel: {&source.r, &source.g, &source.b, &source.a})
-                        *channel = (std::uint8_t) ((*channel * fade + 127) / 255);
-
-            target.at(x, row) = blend(target.at(x, row), source, 255, state.mode);
+            target.at(x, row) =
+                blendShading(target.at(x, row), source, alpha, covered, state.mode);
         }
 }
 

@@ -150,6 +150,17 @@ Rgba16 GradientRamp::at(int cell) const
     return colours[std::clamp(cell + 1, 0, (int) colours.size() - 1)];
 }
 
+bool isDrawable(const Vector<GradientStop>& stops)
+{
+    if (stops.empty())
+        return false;
+
+    return std::all_of(stops.begin(),
+                       stops.end(),
+                       [](const GradientStop& stop)
+                       { return stop.location >= 0.0 && stop.location <= 1.0; });
+}
+
 Rgba8 dither(Rgba16 colour, int column, int row)
 {
     auto rank = ditherRanks[row & 15][column & 15];
@@ -163,6 +174,10 @@ LinearField::LinearField(Point start, Point end, const Transform& transform)
 {
     auto dx = end.x - start.x;
     auto dy = end.y - start.y;
+
+    if (dx == 0.0 && dy == 0.0)
+        dx = 1.0;
+
     auto lengthSquared = dx * dx + dy * dy;
     auto determinant = transform.a * transform.d - transform.b * transform.c;
 
@@ -258,7 +273,7 @@ RadialField::RadialField(Point startCentre,
     auto areaScale =
         std::sqrt(std::abs(transform.a * transform.d - transform.b * transform.c));
     span = std::hypot(deviceStep.x, deviceStep.y) + std::abs(radiusStep) * areaScale;
-    empty = !(span > 0.0) || !std::isfinite(span);
+    empty = !std::isfinite(span);
     fromCentre = centreStep.x == 0.0 && centreStep.y == 0.0 && radius == 0.0;
 }
 
@@ -274,10 +289,10 @@ std::optional<double> RadialField::at(Point p, GradientExtent extent) const
 
     if (quadratic == 0.0)
     {
-        if (b == 0.0)
+        if (b == 0.0 && c == 0.0)
             return std::nullopt;
 
-        roots[count++] = c / (2.0 * b);
+        roots[count++] = b == 0.0 ? std::copysign(HUGE_VAL, c) : c / (2.0 * b);
     }
     else
     {
@@ -295,8 +310,13 @@ std::optional<double> RadialField::at(Point p, GradientExtent extent) const
     }
 
     for (auto i = 0; i < count; ++i)
-        if (radius + roots[i] * radiusStep >= 0.0 && allowed(roots[i], extent))
+    {
+        auto radiusThere =
+            radiusStep == 0.0 ? radius : radius + roots[i] * radiusStep;
+
+        if (radiusThere >= 0.0 && allowed(roots[i], extent))
             return roots[i];
+    }
 
     return std::nullopt;
 }

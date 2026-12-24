@@ -32,6 +32,11 @@ Rgba8 premultiply(double red, double green, double blue, double alpha);
 // integers.
 Rgba8 blend(Rgba8 destination, Rgba8 source, int coverage, BlendMode mode);
 
+// One pixel after a shading's dithered `source` lands on it through the global
+// alpha and the clip's coverage, each 0 to 255, in 32-bit integers.
+Rgba8 blendShading(
+    Rgba8 destination, Rgba8 source, int alpha, int coverage, BlendMode mode);
+
 // 8-bit premultiplied RGBA, rows stored from the top of the bitmap.
 struct ColorBitmap
 {

@@ -97,6 +97,31 @@ Rgba8 blend(Rgba8 destination, Rgba8 source, int coverage, BlendMode mode)
     return sourceOver(destination, source, coverage);
 }
 
+Rgba8 blendShading(
+    Rgba8 destination, Rgba8 source, int alpha, int coverage, BlendMode mode)
+{
+    auto faded = perChannel(
+        source, source, [&](int s, int) { return multiplyRounding(s, alpha); });
+
+    switch (mode)
+    {
+        case BlendMode::copy:
+            return perChannel(
+                destination,
+                faded,
+                [&](int s, int d)
+                { return (s * coverage + d * (full - coverage) + 127) / full; });
+        case BlendMode::clear:
+            return clear(destination, coverage);
+        case BlendMode::normal:
+            break;
+    }
+
+    auto covered = perChannel(
+        faded, faded, [&](int s, int) { return multiplyRounding(s, coverage); });
+    return sourceOver(destination, covered, full);
+}
+
 ColorBitmap::ColorBitmap(int widthToUse, int heightToUse)
     : width(widthToUse)
     , height(heightToUse)

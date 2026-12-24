@@ -59,8 +59,8 @@ random scenes recorded afterwards. Both come from `Oracle/MakeColorScenes.py`
 `hcov/.../<k>` per fill or glyph; the `exactCoverage` cases compare only the pixels
 where `ColorCanvas`'s coverage matches every one of them, which isolates the
 colour arithmetic. A scene replays `fillcolor`, `alpha` and `blend` 0, 16 and
-17; other blend modes, gradients, shadows, layers and `text` are
-unsupported.
+17, and `linear` and `radial` gradients; other blend modes, shadows, layers
+and `text` are unsupported.
 
 The stroke cases (`Canvas/Stroke/...`) replay the `stroke/...` scenes of the
 reference recording and, from `EACP_CANVAS_HELDOUT_DIR`, `s-probe1` to
@@ -81,6 +81,18 @@ one keeps as many the same as measured, and its largest distance between the
 flattened outlines within the measured bound. A scene replays `width`, `cap`,
 `join`, `miter`, `dash`, `ctm`, `strokecolor`, `stroke` and `strokedfill`
 (the stroke's outline filled); `arc` and `arcto` are unsupported.
+
+The gradient cases (`Canvas/Gradient/...`) replay `linear` and `radial`
+scenes with `ColorCanvas`, from `EACP_CANVAS_HELDOUT_DIR`: `g2-probe1` to
+`g2-probe15` (`.txt`/`.bin`), the sweeps the gradient rules were read from
+(ramp lengths, value levels, dither phase, options, angles, stops, global
+alpha, blending, transforms, clips, radial geometries, bitmap size and split
+drawing, degenerate gradients), and `g2-heldout1`, random gradients recorded
+afterwards by `Oracle/MakeGradientScenes.py` with seed 90210. `linear x0 y0 x1
+y1 options count stops...` and `radial x0 y0 r0 x1 y1 r1 options count
+stops...` draw a gradient, each stop `location red green blue alpha`; options
+1 extends before the start, 2 after the end. A scene replays `ctm` for
+gradients as their transform.
 
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists

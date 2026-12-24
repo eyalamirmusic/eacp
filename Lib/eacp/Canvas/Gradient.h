@@ -56,6 +56,10 @@ private:
     Vector<Rgba16> colours;
 };
 
+// False for stops CoreGraphics draws nothing with: none, or a location outside
+// 0 to 1.
+bool isDrawable(const Vector<GradientStop>& stops);
+
 // The colour rounded to 8 bits per channel by CoreGraphics' 16 x 16 dither, at
 // (column, row) of its tile.
 Rgba8 dither(Rgba16 colour, int column, int row);
@@ -76,7 +80,8 @@ struct GradientSample
 };
 
 // t of a linear gradient at a point of the bitmap: t = x * perX + y * perY + atZero,
-// 0 at the start and 1 at the end, constant across the axis in user space.
+// 0 at the start and 1 at the end, constant across the axis in user space. A start
+// equal to the end runs to one unit along user x.
 struct LinearField
 {
     LinearField(Point start, Point end, const Transform& transform);
@@ -112,6 +117,9 @@ public:
 
     // The circles' centres meet and the start circle is a point.
     bool growsFromItsCentre() const { return fromCentre; }
+
+    // Both circles are the same point.
+    bool isSinglePoint() const { return fromCentre && endRadius == 0.0; }
 
     // The corners of the shape CoreGraphics bounds an unextended radial gradient
     // by, in the bitmap; empty when it uses the whole clip instead.

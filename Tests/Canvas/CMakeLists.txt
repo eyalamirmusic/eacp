@@ -14,7 +14,7 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
 
 nano_add_executable(CanvasTests
         SOURCES ColorTests.cpp CubicTests.cpp FittedTests.cpp GlyphTests.cpp
-            HeldOutTests.cpp
+            GradientTests.cpp HeldOutTests.cpp
             RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp
         TARGETS eacp-canvas
         GROUP_BY CASE
