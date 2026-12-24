@@ -1,5 +1,6 @@
 #include "ComputeCanvas.h"
 #include "CoverageKernels.h"
+#include "GradientKernels.h"
 
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
@@ -16,9 +17,12 @@ using namespace Canvas;
 
 // One paint dispatch series: pixels [first, first + count) of a rectangle of
 // the canvas (rows from the top), whose coverage within the window comes from
-// the kernel's coverage or the uploaded words at `base`.
+// the kernel's coverage or the uploaded words at `base`. With `gradient`,
+// GradientKernel over that rectangle, its record at word `base` of the
+// gradient records.
 struct ComputeCanvas::PaintCall
 {
+    bool gradient = false;
     bool uploaded = false;
     ComputeCanvas::Paint how;
     std::uint32_t base = 0;
@@ -39,6 +43,10 @@ using PaintCall = ComputeCanvas::PaintCall;
 
 // The most paints one submission holds.
 constexpr int batchPaints = 1024;
+
+// The most gradient ramp words one submission holds: room for the largest
+// ramp (largestGradientCells) with the dither ranks.
+constexpr std::int64_t gradientRampWords = std::int64_t {1} << 24;
 
 template <typename T>
 std::span<T> spanOf(Vector<T>& values)
@@ -85,6 +93,32 @@ void setPaint(Kernel& kernel, const PaintCall& paint, int width, std::int64_t fi
     kernel.clipBase = paint.how.clipBase;
     kernel.sourceClipBase = paint.how.sourceClipBase;
 }
+
+void setGradient(GradientKernel& kernel,
+                 const PaintCall& call,
+                 int width,
+                 std::int64_t first)
+{
+    kernel.firstPixel = (unsigned) first;
+    kernel.pixelCount = (unsigned) (call.first + call.count);
+    kernel.canvasWidth = (unsigned) width;
+    kernel.rectLeft = (unsigned) call.rectLeft;
+    kernel.rectTop = (unsigned) call.rectTop;
+    kernel.rectWidth = (unsigned) std::max(call.rectWidth, 1);
+    kernel.record = call.base;
+    kernel.clipBase = call.how.clipBase;
+}
+
+// Dispatches of at most PaintKernel::paintPixels threads each.
+template <typename Dispatch>
+void inDispatches(const PaintCall& call, Dispatch&& dispatch)
+{
+    for (auto first = call.first; first < call.first + call.count;
+         first += PaintKernel::paintPixels)
+        dispatch(first,
+                 (int) std::min<std::int64_t>(PaintKernel::paintPixels,
+                                              call.first + call.count - first));
+}
 } // namespace
 
 struct ComputeCanvas::Engine
@@ -108,12 +142,20 @@ struct ComputeCanvas::Engine
 
     virtual Vector<std::int32_t> readState(int slots) = 0;
 
+    // Gradient records and ramps (the dither ranks first) for the next
+    // submissions; kept when there are no records.
+    virtual void uploadGradients(const Vector<std::uint32_t>& records,
+                                 const Vector<std::uint32_t>& ramps) = 0;
+
     // The clip buffer's slots of one word a pixel: grown to `slots`, keeping
     // the slots it had, or one slot read or written.
     virtual void growClip(int slots) = 0;
     virtual Vector<std::uint32_t> readClip(int slot) = 0;
     virtual void writeClip(int slot, const Vector<std::uint32_t>& words) = 0;
     virtual Vector<std::uint32_t> readTarget() = 0;
+
+    // Rows [top, bottom) of a clip slot (rows from the top).
+    virtual Vector<std::uint32_t> readClipRows(int slot, int top, int bottom) = 0;
 
     // GPU seconds the API reported for the submissions so far.
     double gpuSeconds = 0;
@@ -130,6 +172,8 @@ public:
     {
         clip.resize(std::max(width * height, 1), 0u);
         target.resize(width * height, 0u);
+        gradientRecords.resize(gradientRecordWords, 0u);
+        gradientRamps = gradientDitherWordsOf();
     }
 
     void upload(const Vector<std::int32_t>& piecesToUse,
@@ -179,28 +223,50 @@ public:
 
         for (const auto& paint: paints)
         {
+            if (paint.gradient)
+            {
+                auto bindings = GPU::CpuCompute::Bindings {};
+                bindings.set(gradientKernel.records, constSpanOf(gradientRecords));
+                bindings.set(gradientKernel.ramps, constSpanOf(gradientRamps));
+                bindings.set(gradientKernel.clip, constSpanOf(clip));
+                bindings.set(gradientKernel.target, spanOf(target));
+                inDispatches(paint,
+                             [&](std::int64_t first, int threads)
+                             {
+                                 setGradient(gradientKernel, paint, width, first);
+                                 gradientExecutor.dispatch(bindings, threads);
+                             });
+                continue;
+            }
+
             auto bindings = GPU::CpuCompute::Bindings {};
             bindings.set(paintKernel.coverage,
                          paint.uploaded ? constSpanOf(uploaded)
                                         : constSpanOf(coverage));
             bindings.set(paintKernel.clip, spanOf(clip));
             bindings.set(paintKernel.target, spanOf(target));
-
-            for (auto first = paint.first; first < paint.first + paint.count;
-                 first += PaintKernel::paintPixels)
-            {
-                setPaint(paintKernel, paint, width, first);
-                paintExecutor.dispatch(
-                    bindings,
-                    (int) std::min<std::int64_t>(PaintKernel::paintPixels,
-                                                 paint.first + paint.count - first));
-            }
+            inDispatches(paint,
+                         [&](std::int64_t first, int threads)
+                         {
+                             setPaint(paintKernel, paint, width, first);
+                             paintExecutor.dispatch(bindings, threads);
+                         });
         }
 
         return secondsSince(started);
     }
 
     Vector<std::int32_t> readState(int) override { return state; }
+
+    void uploadGradients(const Vector<std::uint32_t>& records,
+                         const Vector<std::uint32_t>& ramps) override
+    {
+        if (records.empty())
+            return;
+
+        gradientRecords = records;
+        gradientRamps = ramps;
+    }
 
     void growClip(int slots) override
     {
@@ -218,6 +284,16 @@ public:
         return words;
     }
 
+    Vector<std::uint32_t> readClipRows(int slot, int top, int bottom) override
+    {
+        auto words = Vector<std::uint32_t> {};
+
+        for (auto i = top * width; i < bottom * width; ++i)
+            words.add(clip[slot * width * height + i]);
+
+        return words;
+    }
+
     void writeClip(int slot, const Vector<std::uint32_t>& words) override
     {
         for (auto i = 0; i < words.size(); ++i)
@@ -231,8 +307,12 @@ private:
     int height;
     CoverageKernel coverageKernel;
     PaintKernel paintKernel;
+    GradientKernel gradientKernel;
     GPU::CpuCompute::Executor coverageExecutor {coverageKernel};
     GPU::CpuCompute::Executor paintExecutor {paintKernel};
+    GPU::CpuCompute::Executor gradientExecutor {gradientKernel};
+    Vector<std::uint32_t> gradientRecords;
+    Vector<std::uint32_t> gradientRamps;
     Vector<std::int32_t> pieces;
     Vector<std::uint32_t> rows;
     Vector<std::int32_t> scratch;
@@ -291,13 +371,19 @@ public:
         , state(device)
         , coverage(device)
         , uploaded(device)
+        , gradientRecords(device)
+        , gradientRamps(device)
     {
         auto zeros = Vector<std::uint32_t> {};
         zeros.resize(std::max(width * height, 1), 0u);
         clip.update(zeros.data(), pixelBytes);
         target.update(zeros.data(), pixelBytes);
+        auto record = Vector<std::uint32_t> {};
+        record.resize(gradientRecordWords, 0u);
+        uploadGradients(record, gradientDitherWordsOf());
         coverageKernel.prepare(device);
         paintKernel.prepare(device);
+        gradientKernel.prepare(device);
     }
 
     void upload(const Vector<std::int32_t>& piecesToUse,
@@ -344,20 +430,32 @@ public:
 
             for (const auto& paint: paints)
             {
+                if (paint.gradient)
+                {
+                    gradientKernel.records = gradientRecords.buffer;
+                    gradientKernel.ramps = gradientRamps.buffer;
+                    gradientKernel.clip = clip;
+                    gradientKernel.target = target;
+                    inDispatches(paint,
+                                 [&](std::int64_t first, int threads)
+                                 {
+                                     setGradient(
+                                         gradientKernel, paint, width, first);
+                                     pass.dispatch(gradientKernel, threads);
+                                 });
+                    continue;
+                }
+
                 paintKernel.coverage =
                     paint.uploaded ? uploaded.buffer : coverage.buffer;
                 paintKernel.clip = clip;
                 paintKernel.target = target;
-
-                for (auto first = paint.first; first < paint.first + paint.count;
-                     first += PaintKernel::paintPixels)
-                {
-                    setPaint(paintKernel, paint, width, first);
-                    pass.dispatch(paintKernel,
-                                  (int) std::min<std::int64_t>(
-                                      PaintKernel::paintPixels,
-                                      paint.first + paint.count - first));
-                }
+                inDispatches(paint,
+                             [&](std::int64_t first, int threads)
+                             {
+                                 setPaint(paintKernel, paint, width, first);
+                                 pass.dispatch(paintKernel, threads);
+                             });
             }
         }
 
@@ -372,6 +470,16 @@ public:
         words.resize(std::max(slots, 1) * coverageStateWords, 0);
         state.buffer.read(words.data(), 4 * words.size());
         return words;
+    }
+
+    void uploadGradients(const Vector<std::uint32_t>& records,
+                         const Vector<std::uint32_t>& ramps) override
+    {
+        if (records.empty())
+            return;
+
+        gradientRecords.write(device, records);
+        gradientRamps.write(device, ramps);
     }
 
     void growClip(int slots) override
@@ -391,6 +499,19 @@ public:
         words.resize(pixelBytes / 4, 0u);
         clip.read(words.data(), pixelBytes, slot * pixelBytes);
         words.resize(width * height);
+        return words;
+    }
+
+    Vector<std::uint32_t> readClipRows(int slot, int top, int bottom) override
+    {
+        auto words = Vector<std::uint32_t> {};
+        words.resize((bottom - top) * width, 0u);
+
+        if (!words.empty())
+            clip.read(words.data(),
+                      4 * words.size(),
+                      slot * pixelBytes + std::int64_t {4} * top * width);
+
         return words;
     }
 
@@ -429,9 +550,12 @@ private:
     GrowingBuffer state;
     GrowingBuffer coverage;
     GrowingBuffer uploaded;
+    GrowingBuffer gradientRecords;
+    GrowingBuffer gradientRamps;
     Vector<std::int32_t> zeros;
     CoverageKernel coverageKernel;
     PaintKernel paintKernel;
+    GradientKernel gradientKernel;
 };
 
 std::unique_ptr<ComputeCanvas::Engine>
@@ -538,6 +662,8 @@ struct ComputeCanvas::Batch
     std::int64_t paintPixels = 0;
     Vector<std::uint32_t> uploaded;
     Vector<PaintCall> paints;
+    Vector<std::uint32_t> gradientRecords;
+    Vector<std::uint32_t> gradientRamps;
 
     int slots() const { return rows.size() / coverageRowWords; }
 
@@ -552,6 +678,8 @@ struct ComputeCanvas::Batch
         paintPixels = 0;
         uploaded.clear();
         paints.clear();
+        gradientRecords.clear();
+        gradientRamps.clear();
     }
 
     // Rows [from, to) of the fill's band, writing coverage from `base` on.
@@ -629,6 +757,7 @@ ComputeCanvas::ComputeCanvas(int widthToUse,
         limits.clipSlotWords / pixels, 1, largestSlotCount);
     slotUses.add(0);
     slotSupport.add(SlotSupport {});
+    slotCovered.add(std::nullopt);
 }
 
 ComputeCanvas::~ComputeCanvas() = default;
@@ -1029,6 +1158,7 @@ void ComputeCanvas::flush() const
     auto uploadStarted = std::chrono::steady_clock::now();
     engine->upload(
         b.pieces, b.rows, b.scratchWords, b.slots(), b.coverageWords, b.uploaded);
+    engine->uploadGradients(b.gradientRecords, b.gradientRamps);
     stats.uploadSeconds += secondsSince(uploadStarted);
 
     auto painted =
@@ -1050,6 +1180,7 @@ PaintCall ComputeCanvas::clipPaintOf(const Fill& fill)
     auto slot = (int) (fill.how.clipBase
                        / std::max<std::int64_t>((std::int64_t) width * height, 1));
     auto& support = slotSupport[slot];
+    slotCovered[slot].reset();
     auto window = SlotSupport {};
 
     if (!fill.isEmpty())
@@ -1333,6 +1464,7 @@ void ComputeCanvas::restore()
     flush();
     engine->writeClip(clipSlot, *saved.words);
     slotSupport[clipSlot] = {0, 0, width, height};
+    slotCovered[clipSlot].reset();
 }
 
 std::uint32_t ComputeCanvas::baseOf(int slot) const
@@ -1361,6 +1493,7 @@ int ComputeCanvas::freeSlot()
         flush();
         slotUses.resize(std::min(maxSlots, 2 * slot), 0);
         slotSupport.resize(slotUses.size(), SlotSupport {});
+        slotCovered.resize(slotUses.size(), std::nullopt);
         engine->growClip(slotUses.size());
         stats.clipSlots = slotUses.size();
         return slot;
@@ -1391,6 +1524,146 @@ void ComputeCanvas::spillSaved(int slot)
             saved.words = words;
             --slotUses[slot];
         }
+}
+
+GradientPaint ComputeCanvas::gradientPaint(double globalAlpha, BlendMode mode)
+{
+    auto paint =
+        CanvasGPU::gradientPaintOf(nullptr, globalAlpha, mode, width, height);
+
+    if (hasClip)
+    {
+        paint.clipped = true;
+        paint.covered = clipCovered();
+    }
+
+    return paint;
+}
+
+// The pixels the clip covers, as Canvas::coveredPixels finds them: for a rect
+// clip from its coverage on the CPU; for any other, from its slot, read back
+// once until the slot is written again.
+std::optional<PixelBox> ComputeCanvas::clipCovered()
+{
+    auto boxOf = [](const Mask& mask, int left, int top) -> std::optional<PixelBox>
+    {
+        auto box = coveredPixels(mask);
+
+        if (!box)
+            return std::nullopt;
+
+        return PixelBox {
+            box->left + left, box->top + top, box->right + left, box->bottom + top};
+    };
+
+    if (clipRect)
+    {
+        auto window = rasterizeFillRectWindow(*clipRect, width, height);
+        return boxOf(window.mask, window.left, window.top);
+    }
+
+    auto& known = slotCovered[clipSlot];
+
+    // Outside its support the slot holds zero: only the support's rows are read.
+    const auto& support = slotSupport[clipSlot];
+
+    if (!known && support.isEmpty())
+        known = std::optional<PixelBox> {};
+
+    if (!known)
+    {
+        flush();
+        auto started = std::chrono::steady_clock::now();
+        auto words = engine->readClipRows(clipSlot, support.top, support.bottom);
+        auto mask =
+            Mask {support.right - support.left, support.bottom - support.top};
+
+        for (auto row = 0; row < mask.height; ++row)
+            for (auto x = 0; x < mask.width; ++x)
+                mask.at(x, row) = (std::uint8_t)
+                    words[(std::int64_t) row * width + support.left + x];
+
+        known = boxOf(mask, support.left, support.top);
+        stats.readbackSeconds += secondsSince(started);
+        ++stats.clipBoxReads;
+    }
+
+    return *known;
+}
+
+// A gradient joins the batch like a fill, its pixels costing pixelCost each;
+// beyond one submission it runs alone in planGradientSubmissions' ranges.
+void ComputeCanvas::drawGradient(const GradientDraw& draw)
+{
+    auto pixels = (std::int64_t) (draw.rect.right - draw.rect.left)
+                  * (draw.rect.bottom - draw.rect.top);
+    ++stats.gradients;
+
+    if (pixels <= 0)
+        return;
+
+    auto call = PaintCall {};
+    call.gradient = true;
+    call.how.clipBase = baseOf(clipSlot);
+    call.rectLeft = draw.rect.left;
+    call.rectTop = draw.rect.top;
+    call.rectWidth = draw.rect.right - draw.rect.left;
+    call.count = pixels;
+
+    auto& b = *batch;
+    auto cost = draw.pixelCost;
+
+    auto rampsWith = [&](Vector<std::uint32_t> ramps)
+    {
+        if (ramps.empty())
+            ramps = gradientDitherWordsOf();
+
+        auto at = (std::uint32_t) ramps.size();
+
+        for (auto word: draw.ramp)
+            ramps.add(word);
+
+        return std::pair {ramps, at};
+    };
+
+    if (pixels * cost > limits.submissionFuel)
+    {
+        flush();
+        auto [ramps, at] = rampsWith({});
+        auto record = draw.record;
+        record[GradientRecord::rampBase] = at;
+        auto uploadStarted = std::chrono::steady_clock::now();
+        engine->uploadGradients(record, ramps);
+        stats.uploadSeconds += secondsSince(uploadStarted);
+
+        for (const auto& range: planGradientSubmissions(draw, limits))
+        {
+            auto part = call;
+            part.first = range.first;
+            part.count = range.count;
+            auto parts = Vector<PaintCall> {};
+            parts.add(part);
+            paintAll(*engine, stats, limits, parts, part.count * cost);
+        }
+
+        ++stats.paints;
+        return;
+    }
+
+    if (b.paints.size() >= batchPaints
+        || b.paintPixels + pixels * cost > limits.submissionFuel
+        || b.gradientRamps.size() + draw.ramp.size() > gradientRampWords)
+        flush();
+
+    auto [ramps, at] = rampsWith(std::move(b.gradientRamps));
+    b.gradientRamps = std::move(ramps);
+    call.base = (std::uint32_t) b.gradientRecords.size();
+
+    for (auto i = 0; i < draw.record.size(); ++i)
+        b.gradientRecords.add(i == GradientRecord::rampBase ? at : draw.record[i]);
+
+    b.paintPixels += pixels * cost;
+    b.paints.add(call);
 }
 
 Vector<std::uint32_t> ComputeCanvas::readPixels() const
@@ -1485,6 +1758,62 @@ void ComputeColorCanvas::fillGlyph(const Path& outline,
     inked.smoothingLevel =
         smoothingLevelOf(state.fill.red, state.fill.green, state.fill.blue);
     canvas.drawGlyph(outline, inked, pen, paint(state.fill));
+}
+
+namespace
+{
+bool drawPrepared(ComputeCanvas& canvas,
+                  const PreparedGradient& prepared,
+                  void (ComputeCanvas::*draw)(const GradientDraw&))
+{
+    if (prepared.status == PreparedGradient::Status::unsupported)
+        return false;
+
+    if (prepared.status == PreparedGradient::Status::draws)
+        (canvas.*draw)(prepared.draw);
+
+    return true;
+}
+} // namespace
+
+bool ComputeColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
+                                            Point start,
+                                            Point end,
+                                            GradientExtent extent,
+                                            const Transform& transform)
+{
+    auto prepared =
+        prepareLinearGradient(stops,
+                              start,
+                              end,
+                              extent,
+                              transform,
+                              canvas.gradientPaint(state.globalAlpha, state.mode),
+                              canvas.width,
+                              canvas.height);
+    return drawPrepared(canvas, prepared, &ComputeCanvas::drawGradient);
+}
+
+bool ComputeColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
+                                            Point startCentre,
+                                            double startRadius,
+                                            Point endCentre,
+                                            double endRadius,
+                                            GradientExtent extent,
+                                            const Transform& transform)
+{
+    auto prepared =
+        prepareRadialGradient(stops,
+                              startCentre,
+                              startRadius,
+                              endCentre,
+                              endRadius,
+                              extent,
+                              transform,
+                              canvas.gradientPaint(state.globalAlpha, state.mode),
+                              canvas.width,
+                              canvas.height);
+    return drawPrepared(canvas, prepared, &ComputeCanvas::drawGradient);
 }
 
 void ComputeColorCanvas::clip(const Path& path, FillRule rule)

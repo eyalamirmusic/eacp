@@ -16,6 +16,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 namespace CanvasTesting
 {
@@ -239,6 +240,20 @@ concept PaintsGradients = requires(CanvasType canvas) {
                               GradientExtent {},
                               Transform {});
 };
+
+// Whether a canvas drew a gradient: one that may refuse a gradient returns
+// false for it, having drawn nothing.
+template <typename Draw>
+bool drewGradient(Draw&& draw)
+{
+    if constexpr (std::is_same_v<std::invoke_result_t<Draw>, bool>)
+        return draw();
+    else
+    {
+        draw();
+        return true;
+    }
+}
 
 // A scene's gradient as the oracle reads it: a count, then location and sRGB
 // with alpha per stop, starting at words[first].
@@ -507,11 +522,21 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
                 return false;
 
             if constexpr (PaintsGradients<CanvasType>)
-                canvas.drawLinearGradient(*stops,
-                                          point(1),
-                                          point(3),
-                                          gradientExtentNamed((int) number(5)),
-                                          strokeState.transform);
+            {
+                auto drew = drewGradient(
+                    [&]
+                    {
+                        return canvas.drawLinearGradient(
+                            *stops,
+                            point(1),
+                            point(3),
+                            gradientExtentNamed((int) number(5)),
+                            strokeState.transform);
+                    });
+
+                if (!drew)
+                    return false;
+            }
             else
                 return false;
         }
@@ -523,13 +548,23 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
                 return false;
 
             if constexpr (PaintsGradients<CanvasType>)
-                canvas.drawRadialGradient(*stops,
-                                          point(1),
-                                          number(3),
-                                          point(4),
-                                          number(6),
-                                          gradientExtentNamed((int) number(7)),
-                                          strokeState.transform);
+            {
+                auto drew = drewGradient(
+                    [&]
+                    {
+                        return canvas.drawRadialGradient(
+                            *stops,
+                            point(1),
+                            number(3),
+                            point(4),
+                            number(6),
+                            gradientExtentNamed((int) number(7)),
+                            strokeState.transform);
+                    });
+
+                if (!drew)
+                    return false;
+            }
             else
                 return false;
         }

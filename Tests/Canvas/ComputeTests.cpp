@@ -766,12 +766,13 @@ bool drawsGradient(const Scene& scene)
     return false;
 }
 
-// The compute canvases draw no gradients: every gradient scene is counted as one
-// they do not draw, and the rest are identical.
-auto tQuickExecutorGradients =
-    nano::test("Canvas/Compute/quick/executorGradientsUnsupported") = []
+// ComputeColorCanvas draws every gradient of the set, each scene identical to
+// ColorCanvas's.
+void checkGradientScenes(const std::string& test, Backend backend, int stride)
 {
-    constexpr auto test = "Canvas/Compute/quick/executorGradientsUnsupported";
+    if (!canRun(test, backend))
+        return;
+
     const auto& set = gradientHeldOutSet();
 
     if (!set)
@@ -782,7 +783,6 @@ auto tQuickExecutorGradients =
         return;
     }
 
-    constexpr auto stride = 4;
     auto gradientScenes = 0;
     auto colorScenes = 0;
 
@@ -791,13 +791,29 @@ auto tQuickExecutorGradients =
             && drawsGradient(scene) && scene.width <= ComputeCanvas::maxWidth)
             ++gradientScenes;
 
-    auto result = compareScenes(*set, Backend::executor, stride, SceneKind::color);
-    reportComparison(test, Backend::executor, result);
+    auto result = compareScenes(*set, backend, stride, SceneKind::color);
+    reportComparison(test, backend, result);
     nano::check(gradientScenes > 0, "the set has gradient scenes");
-    nano::check(result.unsupported == gradientScenes,
-                "every gradient scene is counted as not drawn");
-    nano::check(result.identical == result.scenes, "every other scene is identical");
+    nano::check(result.unsupported == 0, "every gradient scene is drawn");
+    nano::check(result.identical == result.scenes, "every scene is identical");
+}
+
+auto tQuickExecutorGradientScenes =
+    nano::test("Canvas/Compute/quick/executorGradientScenes") = []
+{
+    checkGradientScenes(
+        "Canvas/Compute/quick/executorGradientScenes", Backend::executor, 16);
 };
+
+auto tQuickDeviceGradientScenes =
+    nano::test("Canvas/Compute/quick/deviceGradientScenes") = []
+{
+    checkGradientScenes(
+        "Canvas/Compute/quick/deviceGradientScenes", Backend::device, 4);
+};
+
+auto tDeviceGradientScenes = nano::test("Canvas/Compute/deviceGradientScenes") = []
+{ checkGradientScenes("Canvas/Compute/deviceGradientScenes", Backend::device, 1); };
 
 constexpr int nestedWidth = 48;
 constexpr int nestedHeight = 40;

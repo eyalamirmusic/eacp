@@ -138,10 +138,11 @@ colour, with 1, 2, 3 and the default number of clip slots: every budget must
 match the CPU, the small ones must read saved clips back and the default must
 not. The `StrokeHeldOut` cases draw `s-heldout2`, alpha and colour;
 strokes in `scenes.txt` are among the reference cases. A scene with a stroke
-at most a pixel wide or a gradient, which the compute canvases do not draw, is
-left out and counted on a `[skipped scenes]` line with the first such scene's
-name; `quick/executorGradientsUnsupported` checks that every 4th scene of
-`g2-heldout4` is counted so.
+at most a pixel wide, which the compute canvases do not draw, is left out and
+counted on a `[skipped scenes]` line with the first such scene's name. The
+`GradientScenes` cases replay the `rgba` and `opaque` scenes of the g2-
+recordings on `ComputeColorCanvas`: none may be refused, and every one must
+match `ColorCanvas`.
 
 The gradient cases (`ComputeGradientTests.cpp`) check `GradientKernels.h`.
 `quick/executorGradientArithmetic` and `quick/deviceGradientArithmetic` run
@@ -194,9 +195,12 @@ scenes.txt` writes its scenes: mixed shapes at 1080p and 4K, a page of 2,932
 black glyphs plain and smoothed, and a colour page of 2,956 glyphs in five
 colours over a background with translucent panels, and 720 cards each drawn
 as `save`, a rect or rounded-rect clip, a filled rect, a translucent ellipse,
-three glyphs and `restore`; replay them with `gheldout2.bin`. On an M4 Max
-(Metal) the colour page takes about 110 ms plain and 125 ms smoothed against
-1.6 s on `ColorCanvas`, and the cards about 180 ms against 4.5 s.
+three glyphs and `restore`, and over a page-wide linear gradient 720 cards
+each clipped the same way and filled with a linear or a radial gradient;
+replay them with `gheldout2.bin`. On an M4 Max (Metal) the colour page takes
+about 110 ms plain and 125 ms smoothed against 1.6 s on `ColorCanvas`, the
+cards about 140 ms against 4.5 s, and the gradient cards about 240 ms against
+1.3 s.
 
 ## Scene file
 

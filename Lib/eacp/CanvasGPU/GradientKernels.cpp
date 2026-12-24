@@ -191,6 +191,7 @@ void setRange(Kernel& kernel,
     kernel.rectTop = (unsigned) draw.rect.top;
     kernel.rectWidth = (unsigned) std::max(draw.rect.right - draw.rect.left, 1);
     kernel.record = 0u;
+    kernel.clipBase = 0u;
 }
 
 Vector<std::uint32_t> rampsOf(const GradientDraw& draw)
@@ -696,9 +697,12 @@ void GradientKernel::define()
     { return toInt(a.y()) < toInt(b.y()) || (a.y() == b.y() && a.x() < b.x()); };
 
     auto finished = [&] { returnEarly(); };
-    auto index = var(threadId() + firstPixel);
-    ifThen(index.get() >= pixelCount, finished);
+    auto thread = var(threadId() + firstPixel);
+    ifThen(thread.get() >= pixelCount, finished);
 
+    // A thread past the range takes its first pixel, so every index stays inside
+    // the buffers even where a load is moved ahead of the return.
+    auto index = var(select(thread.get() < pixelCount, thread.get(), firstPixel));
     auto x = var(rectLeft + index.get() % rectWidth);
     auto row = var(rectTop + index.get() / rectWidth);
     auto pixel = var(row.get() * canvasWidth + x.get());
@@ -711,8 +715,10 @@ void GradientKernel::define()
     auto cells = var(field(GradientRecord::cells));
     auto hasFlag = [&](unsigned flag) { return (flags.get() & flag) != 0u; };
     auto clipped = var(hasFlag(GradientRecord::clipBit));
-    auto coverage = var(
-        select(clipped.get(), clip[select(clipped.get(), pixel.get(), 0u)], 255u));
+    auto coverage =
+        var(select(clipped.get(),
+                   clip[select(clipped.get(), clipBase + pixel.get(), 0u)],
+                   255u));
     ifThen(coverage.get() == 0u, finished);
 
     auto position = var(uint2(word(0u), 0u));

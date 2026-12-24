@@ -222,8 +222,9 @@ recorded so far differs on it.
 ## Gradients
 
 `GradientKernels.h` draws `ColorCanvas`'s linear and radial gradients in
-32-bit integers. The canvases do not call it yet: `ComputeColorCanvas` still
-counts a gradient as not drawn.
+32-bit integers. `ComputeColorCanvas::drawLinearGradient` and
+`drawRadialGradient` draw through it, and return false with nothing drawn for a
+gradient the kernel refuses.
 
 ```cpp
 auto paint = CanvasGPU::gradientPaintOf(&clipCoverage, alpha, mode, width, height);
@@ -290,7 +291,18 @@ The kernel refuses, as `unsupported`, what it cannot draw exactly:
 - bitmaps wider than `ComputeCanvas::largestWidth` or above `largestPixels`.
 
 Every index stays inside its buffer in every branch: the clip is read at
-pixel 0 without a clip, the ramp entry is clamped to `0 ... N + 1`.
+pixel 0 without a clip, the ramp entry is clamped to `0 ... N + 1`, and a
+thread past the range reads the range's first pixel.
+
+On `ComputeColorCanvas` a gradient reads the clip from its slot, at the
+kernel's `clipBase`, with no readback. The dither tile's origin needs the exact
+box of the pixels the clip covers, which the slot's support box only bounds: a
+clip of rectangles gives it on the CPU, a path clip reads the slot's support
+rows back once after each clip change (`clipBoxReads`). A gradient whose
+pixels cost at most `submissionFuel` joins the batch in draw order, its record
+and ramp appended to the batch's buffers, while the batch has room within the
+paint budget and `2^24` ramp words; a larger one flushes the batch and takes
+`planGradientSubmissions` submissions of its own.
 
 In a release build on an M4 Max (Metal), a full 1920 x 1080 canvas takes about
 3 ms linear in 12 submissions and 7 ms radial in 32, against 16 ms and 43 ms

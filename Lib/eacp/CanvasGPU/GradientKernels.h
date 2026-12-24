@@ -234,6 +234,9 @@ struct GradientKernel final : GradientKernelBase
     GPU::Uniform<GPU::UInt> rectWidth;
     GPU::Uniform<GPU::UInt> record;
 
+    // The word of `clip` where the canvas's clip coverage starts.
+    GPU::Uniform<GPU::UInt> clipBase;
+
     EACP_SHADER(records,
                 ramps,
                 clip,
@@ -244,7 +247,8 @@ struct GradientKernel final : GradientKernelBase
                 rectLeft,
                 rectTop,
                 rectWidth,
-                record)
+                record,
+                clipBase)
 };
 
 // The arithmetic of GradientArithmetic, one case per thread, for tests: eight

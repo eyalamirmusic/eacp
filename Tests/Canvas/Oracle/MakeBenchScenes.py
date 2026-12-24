@@ -8,7 +8,9 @@ glyphs, 50 lines of up to 70) in black, unsmoothed and smoothed;
 bench/colorpage/plain and bench/colorpage/smooth are the same text in five
 colours on a background with translucent panels, in rgba; bench/clipcards is
 720 cards, each drawn as save, clip to its rounded or plain rect, fills and
-three glyphs, restore. Replay them with gheldout2.bin as the records.
+three glyphs, restore; bench/gradientcards is a page-high linear gradient
+under 720 cards, each clipped to its rounded or plain rect and filled with a
+linear or radial gradient. Replay them with gheldout2.bin as the records.
 """
 import math
 import random
@@ -125,6 +127,45 @@ def clipCards(lines, ids, name):
             lines.append("restore")
 
 
+def gradientCards(lines, name):
+    r = random.Random(17)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+
+    def stops(count):
+        words = [str(count)]
+        for k in range(count):
+            location = k / (count - 1)
+            words += [f"{location:.3f}"] + [f"{r.random():.3f}" for _ in range(3)]
+            words.append(f"{0.6 + 0.4 * r.random():.3f}")
+        return " ".join(words)
+
+    lines.append(f"linear 0 0 0 {HEIGHT} 3 {stops(3)}")
+    columns, rows = 24, 30
+    cardWidth, cardHeight = WIDTH / columns, HEIGHT / rows
+
+    for row in range(rows):
+        for column in range(columns):
+            x = column * cardWidth + 3
+            y = row * cardHeight + 3
+            w, h = cardWidth - 6, cardHeight - 6
+            lines.append("save")
+            if (row + column) % 3 == 0:
+                lines.append(f"rect {x:.2f} {y:.2f} {w:.2f} {h:.2f}")
+            else:
+                lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 8 8")
+            lines.append("clip")
+            if (row + column) % 2 == 0:
+                lines.append(
+                    f"linear {x:.2f} {y:.2f} {x + w:.2f} {y + h:.2f} 3 {stops(2)}"
+                )
+            else:
+                lines.append(
+                    f"radial {x + w * 0.3:.2f} {y + h * 0.3:.2f} 0 "
+                    f"{x + w / 2:.2f} {y + h / 2:.2f} {max(w, h) * 0.7:.2f} 3 {stops(3)}"
+                )
+            lines.append("restore")
+
+
 def shape(lines, rng, w, h, size):
     kind = rng.randint(0, 5)
     cx, cy = rng.uniform(0, w), rng.uniform(0, h)
@@ -187,6 +228,7 @@ def main():
     colorPage(lines, ids, "bench/colorpage/plain", 0)
     colorPage(lines, ids, "bench/colorpage/smooth", 1)
     clipCards(lines, ids, "bench/clipcards")
+    gradientCards(lines, "bench/gradientcards")
     open(out, "w").write("\n".join(lines) + "\n")
 
 

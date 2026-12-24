@@ -2,6 +2,7 @@
 
 #include <eacp/Canvas/AlphaCanvas.h>
 #include <eacp/Canvas/ColorCanvas.h>
+#include <eacp/Canvas/Gradient.h>
 
 #include <memory>
 #include <optional>
@@ -9,6 +10,9 @@
 
 namespace eacp::CanvasGPU
 {
+struct GradientDraw;
+struct GradientPaint;
+
 enum class Backend
 {
     // EACP's CPU interpreter for compute kernels.
@@ -72,6 +76,10 @@ struct CoverageStatistics
     // they ran out.
     int clipSlots = 1;
     int clipSpills = 0;
+
+    // Gradients drawn, and path clips read back to find the pixels they cover.
+    int gradients = 0;
+    int clipBoxReads = 0;
 };
 
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
@@ -182,6 +190,9 @@ private:
     void runAlone(Fill& fill, const PaintCall& paint);
     PaintCall clipPaintOf(const Fill& fill);
     void flush() const;
+    GradientPaint gradientPaint(double globalAlpha, Canvas::BlendMode mode);
+    std::optional<Canvas::PixelBox> clipCovered();
+    void drawGradient(const GradientDraw& draw);
     Vector<std::uint32_t> readPixels() const;
     int freeSlot();
     void spillSaved(int slot);
@@ -220,6 +231,10 @@ private:
     };
 
     Vector<SlotSupport> slotSupport;
+
+    // Per slot, the pixels where it is not zero once read back for a gradient,
+    // until the slot is written again.
+    Vector<std::optional<std::optional<Canvas::PixelBox>>> slotCovered;
     mutable CoverageStatistics stats;
 };
 
@@ -253,6 +268,24 @@ public:
     void fillGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen);
+
+    // CGContextDrawLinearGradient and CGContextDrawRadialGradient as
+    // ColorCanvas draws them, through GradientKernel. A gradient the kernel
+    // refuses (GradientKernels.h, PreparedGradient::unsupported) is not drawn:
+    // false, and the canvas is left as it was.
+    bool drawLinearGradient(const Vector<Canvas::GradientStop>& stops,
+                            Canvas::Point start,
+                            Canvas::Point end,
+                            Canvas::GradientExtent extent,
+                            const Canvas::Transform& transform = {});
+    bool drawRadialGradient(const Vector<Canvas::GradientStop>& stops,
+                            Canvas::Point startCentre,
+                            double startRadius,
+                            Canvas::Point endCentre,
+                            double endRadius,
+                            Canvas::GradientExtent extent,
+                            const Canvas::Transform& transform = {});
+
     void clip(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
 
