@@ -181,7 +181,8 @@ inline std::optional<Path> recordedOutline(const Records& records,
 }
 
 // The heights the oracle recorded for a font at a size of 2048, as
-// "zones/<font file>".
+// "zones/<font file>", with the optional lines "fit 2" and "knotWidth <em
+// fraction>".
 inline std::optional<GlyphZones> recordedZones(const Records& records,
                                                const std::string& fontFile)
 {
@@ -209,6 +210,10 @@ inline std::optional<GlyphZones> recordedZones(const Records& records,
             zones.capTop = value;
         else if (words[0] == "fontTop")
             zones.fontTop = value;
+        else if (words[0] == "fit")
+            zones.fit = value == 2.0 ? GlyphFit::second : GlyphFit::first;
+        else if (words[0] == "knotWidth")
+            zones.knotWidth = value;
     }
 
     if (zones.xHeightTop <= 0.0 || zones.capTop <= 0.0)

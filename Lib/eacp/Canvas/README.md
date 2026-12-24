@@ -332,11 +332,19 @@ the scale is uniform and positive: so at 2x, 3.5 to 9 points in half points,
 never 9.5 and above. Antialiasing off, `CTFontCreatePathForGlyph` and
 fractional sizes are never fitted. A font is fitted only if it has glyphs
 named `o` and `X`; their tops `x` and `c` and the font's bounding-box top
-`t` (`GlyphStyle::zones`, in outline units) are all the fit reads.
+`t` (`GlyphStyle::zones`, in outline units) are all the first of two fits
+reads.
+
+A font whose `meta` table has an `appl` entry starting `00 00 00 02`
+(Helvetica, Helvetica Neue, Times, Menlo, Geneva, Monaco, Lucida Grande and
+Avenir) gets the second fit, every other font the first. This library does
+not read fonts: the caller sets `GlyphZones::fit`, the first by default.
 
 Every glyph of a font and size gets the same map of heights `y` above the
-baseline; x never changes. With `a` the smoothing outset (0 unsmoothed),
-`T = 2a`, and `h = (c - x) / 2` (all in pixels):
+baseline; x never changes.
+
+The first fit, with `a` the smoothing outset (0 unsmoothed), `T = 2a`, and
+`h = (c - x) / 2` (all in pixels):
 
 - `X = floor(x + 0.0175 * size + 0.5)`, from the unsmoothed `x`.
 - With `r1 = (X - h) / (x + T - h)`, the cap height moves to the first of
@@ -362,10 +370,63 @@ separates them.
 Smoothed text is approximate: round tops at the x-height come out up to
 48/255 short and the cap decision misses more often.
 
-Not modelled: Helvetica, Times, Menlo and Geneva are fitted some other way,
-and the rule is up to 255/255 off on them at most sizes.
+The second fit, with `a` and `T` as in the first, `round(v) = floor(v + 0.5)`,
+`w = min(W * size, (c - x) / 2)` and `B = 0.01513 * size` (all in pixels):
 
-Not modelled either, fitted or not: where a smoothed curve's tangent is
+- `W` is the font's knot width, a fraction of the em
+  (`GlyphZones::knotWidth`, 83.6/2048 by default).
+- There are two candidates for `(X, C)`: raised, `(round(x + 2B),
+  round(c + 2B))`, and plain, `(round(x), round(c))`.
+- With `r1 = (X - w) / (x - w)` and `r2 = (C - X - w) / (c - x - w)`, a
+  candidate's `C` stands if `r2 >= 0.75` and `r2 - r1 <= 0.3`; otherwise the
+  cap height stays at `c`.
+- If both have the same `X`, raised is taken. Otherwise the one with the
+  lower `|X - x - B| / (x - w) + g` is, raised on a tie, where `g` is
+  `|r2 - 1|` if `C` stands, else `|round(c - x) - (c - x)| / (c - x - w)` for
+  `X` above `x` and `(x + 0.016 * size - X) / (c - x - w)` for `X` at or below
+  it.
+- Smoothing changes neither `X` nor the candidate taken, both chosen from the
+  unsmoothed `x` and `c`. A `C` that stands is tested once more, with
+  `r1 = (X - T - w) / (x - w)` and `r2 = (C - X - w - T) / (c - x - w - T)`
+  against the same limits. A cap height that fails either test stays at
+  `C = c + T`.
+- The shift is piecewise linear through `(w, 0)`, `(x, X - x - T)`,
+  `(c - w - T, C - c - T)`, `(c, C - c - T)` and `(max(t, c), 0)`, constant
+  beyond the ends, and moves points as in the first fit: the outline's when
+  unsmoothed, else those of the curve pieces smoothing has moved whole, with
+  `y` taken `a` below them, and the curves are flattened afterwards.
+- Zones with `x - w` or `c - x` below 1/256 pixel stay unfitted, and so does
+  the cap height where `c - x - w - T` is not positive. Those limits are this
+  library's, not measured from CoreText.
+
+These constants, like the widths below, were measured on macOS 27.2.1 from
+CoreText's output. `W` by font:
+
+| Font | `W` |
+|---|---|
+| Helvetica | 85/2048 |
+| Times | 37.5/2048 |
+| Menlo | 82.5/2048 |
+| Geneva | 83.5/2048 |
+| Monaco | 76.5/2048 |
+| Lucida Grande | 77/2048 |
+| Helvetica Neue | 78/1000 |
+| Avenir | 64/1000 |
+
+With these widths unsmoothed Helvetica, Times, Menlo and Geneva come within
+1/255 at every fitted size but Geneva 13. The default `W` keeps that bound
+for Helvetica, Menlo and Geneva; Times, whose `W` is less than half of it, is
+then up to 36/255 off.
+
+Smoothed, the same four fonts come within 50/255 at every fitted size but
+Geneva 13, on glyphs with curves; their straight-sided glyphs come within
+9/255, as smoothed ones that are not fitted do.
+
+The wrong candidate is taken at Geneva 13 and Monaco 13 (`X` is 7, CoreText's
+is 8) and at Avenir 7 (4, CoreText's is 3): up to 243/255 off. Smoothing
+inherits the choice: smoothed Geneva 13 is up to 241/255 off.
+
+Not modelled, fitted or not: where a smoothed curve's tangent is
 vertical or horizontal, CoreText often leaves out a notch of area `a²` or
 `2a²` (up to 47/255 in one pixel at `a = 0.3`). Moving a probe circle by
 1/20 pixel switches the notch on and off, so it is not translation

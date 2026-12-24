@@ -40,6 +40,12 @@ The fitted cases (`Canvas/Fitted/...`) read these from
 the reference glyphs and `gheldout2`), `h-box1.txt`/`.bin` (boxes of a
 synthesized font at every fitted size) and `h-heldout2.txt`/`.bin` (fonts not
 used to work out the fit). Their fonts are symlinks in `hfonts/` beside them.
+A `zones/<font>` record may also hold the lines `fit 2` and `knotWidth <em
+fraction>` for the second fit; the recordings have neither, so the
+`secondFit...` cases add them for Helvetica, Times, Menlo and Geneva, whose
+unsmoothed scenes the `firstFit...` cases replay without them. The
+`smoothedSecondFit...` cases replay the smoothed scenes of the same fonts both
+ways: as a whole without the lines, then size by size with them.
 
 The cubic cases (`Canvas/Cubic/...`) read, from the same directory,
 `h-cubicfit.txt`/`.bin` (synthesized CFF fonts, each glyph a few cubics, in

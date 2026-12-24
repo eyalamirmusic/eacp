@@ -97,6 +97,70 @@ const std::optional<FittedData>& fontsHeldOut()
     return data;
 }
 
+struct SecondFitWidth
+{
+    std::string font;
+    double knotWidth = defaultKnotWidth;
+};
+
+std::optional<FittedData> heldOutScenesNaming(const std::string& part)
+{
+    const auto& all = fontsHeldOut();
+
+    if (!all)
+        return std::nullopt;
+
+    auto data = FittedData {{}, all->records};
+
+    for (const auto& scene: all->scenes)
+        if (scene.name.find(part) != std::string::npos)
+            data.scenes.add(scene);
+
+    return data;
+}
+
+std::optional<FittedData> withSecondFit(const std::optional<FittedData>& data)
+{
+    if (!data)
+        return std::nullopt;
+
+    auto fitted = *data;
+
+    for (const auto& [font, knotWidth]:
+         {SecondFitWidth {"Helvetica", 85.0 / 2048},
+          SecondFitWidth {"Times-Roman", 37.5 / 2048},
+          SecondFitWidth {"Menlo-Regular", 82.5 / 2048},
+          SecondFitWidth {"Geneva.ttf", 83.5 / 2048}})
+        fitted.records["zones/" + font].bytes +=
+            Strings::format("fit 2\nknotWidth {}\n", knotWidth);
+
+    return fitted;
+}
+
+const std::optional<FittedData>& unsmoothedFirstFit()
+{
+    static const auto data = heldOutScenesNaming("/plain/");
+    return data;
+}
+
+const std::optional<FittedData>& unsmoothedSecondFit()
+{
+    static const auto data = withSecondFit(unsmoothedFirstFit());
+    return data;
+}
+
+const std::optional<FittedData>& smoothedFirstFit()
+{
+    static const auto data = heldOutScenesNaming("/smooth/");
+    return data;
+}
+
+const std::optional<FittedData>& smoothedSecondFit()
+{
+    static const auto data = withSecondFit(smoothedFirstFit());
+    return data;
+}
+
 void checkFittedGroup(const std::optional<FittedData>& data,
                       const std::string& files,
                       const std::string& test,
@@ -149,6 +213,71 @@ void checkFittedGroup(const std::optional<FittedData>& data,
                          testName,                                                  \
                          Expectation {__VA_ARGS__});                                \
     }
+
+#define EACP_CANVAS_FIRST_FIT_TEST(registration, testName, ...)                     \
+    auto registration = nano::test(testName) = []                                   \
+    {                                                                               \
+        checkFittedGroup(unsmoothedFirstFit(),                                      \
+                         "h-heldout2.txt and h-heldout2.bin",                       \
+                         testName,                                                  \
+                         Expectation {__VA_ARGS__});                                \
+    }
+
+struct SizeBound
+{
+    int size = 0;
+    int maxDifferingPixels = 0;
+    int maxDifference = 0;
+    std::string why = "second fit; residue as unfitted";
+};
+
+void checkBySize(const std::optional<FittedData>& data,
+                 const std::string& test,
+                 const std::string& font,
+                 const Vector<SizeBound>& bounds)
+{
+    for (const auto& bound: bounds)
+        checkFittedGroup(data,
+                         "h-heldout2.txt and h-heldout2.bin",
+                         test,
+                         {"hh2/" + font + "/" + std::to_string(bound.size),
+                          false,
+                          bound.maxDifferingPixels,
+                          bound.maxDifference,
+                          bound.why});
+}
+
+void checkSecondFit(const std::string& test,
+                    const std::string& font,
+                    const Vector<SizeBound>& bounds)
+{
+    checkBySize(unsmoothedSecondFit(), test, font, bounds);
+}
+
+struct MeasuredBound
+{
+    int maxDifferingPixels = 0;
+    int maxDifference = 0;
+};
+
+constexpr auto smoothedCurves = "smoothed second fit; mostly at curves";
+
+void checkSmoothedFits(const std::string& test,
+                       const std::string& font,
+                       const MeasuredBound& firstFit,
+                       const Vector<SizeBound>& secondFit)
+{
+    checkFittedGroup(
+        smoothedFirstFit(),
+        "h-heldout2.txt and h-heldout2.bin",
+        test,
+        {"hh2/" + font,
+         false,
+         firstFit.maxDifferingPixels,
+         firstFit.maxDifference,
+         "smoothed; the first fit on a font CoreText gives the second"});
+    checkBySize(smoothedSecondFit(), test, font, secondFit);
+}
 
 constexpr auto fittedPlain = "fitted; residue as unfitted";
 constexpr auto fittedSmoothed =
@@ -374,4 +503,190 @@ EACP_CANVAS_FITTED_FONTS_TEST(tFittedLibreBodoni,
                               8364,
                               251,
                               heldOutCubic);
+
+constexpr auto firstFitOnSecondFitFont =
+    "unsmoothed; the first fit on a font CoreText gives the second";
+
+EACP_CANVAS_FIRST_FIT_TEST(tFirstFitHelvetica,
+                           "Canvas/Fitted/firstFitHelvetica",
+                           "hh2/Helvetica",
+                           false,
+                           3515,
+                           211,
+                           firstFitOnSecondFitFont);
+EACP_CANVAS_FIRST_FIT_TEST(tFirstFitTimes,
+                           "Canvas/Fitted/firstFitTimes",
+                           "hh2/Times-Roman",
+                           false,
+                           4743,
+                           238,
+                           firstFitOnSecondFitFont);
+EACP_CANVAS_FIRST_FIT_TEST(tFirstFitMenlo,
+                           "Canvas/Fitted/firstFitMenlo",
+                           "hh2/Menlo-Regular",
+                           false,
+                           3278,
+                           255,
+                           firstFitOnSecondFitFont);
+EACP_CANVAS_FIRST_FIT_TEST(tFirstFitGeneva,
+                           "Canvas/Fitted/firstFitGeneva",
+                           "hh2/Geneva.ttf",
+                           false,
+                           3977,
+                           86,
+                           firstFitOnSecondFitFont);
+
+constexpr auto wrongXHeight = "second fit; the x-height goes to 7, CoreText's to 8";
+
+auto tSecondFitHelvetica = nano::test("Canvas/Fitted/secondFitHelvetica") = []
+{
+    checkSecondFit("Canvas/Fitted/secondFitHelvetica",
+                   "Helvetica",
+                   {{7, 18, 1},
+                    {8, 21, 1},
+                    {9, 26, 1},
+                    {10, 34, 1},
+                    {11, 32, 1},
+                    {12, 35, 1},
+                    {13, 36, 1},
+                    {14, 41, 1},
+                    {15, 57, 1},
+                    {16, 40, 1},
+                    {17, 52, 1},
+                    {18, 42, 1}});
+};
+
+auto tSecondFitTimes = nano::test("Canvas/Fitted/secondFitTimes") = []
+{
+    checkSecondFit("Canvas/Fitted/secondFitTimes",
+                   "Times-Roman",
+                   {{7, 26, 1},
+                    {8, 23, 1},
+                    {9, 31, 1},
+                    {10, 29, 1},
+                    {11, 37, 1},
+                    {12, 50, 1},
+                    {13, 53, 1},
+                    {14, 34, 1},
+                    {15, 44, 1},
+                    {16, 39, 1},
+                    {17, 49, 1},
+                    {18, 46, 1}});
+};
+
+auto tSecondFitMenlo = nano::test("Canvas/Fitted/secondFitMenlo") = []
+{
+    checkSecondFit("Canvas/Fitted/secondFitMenlo",
+                   "Menlo-Regular",
+                   {{7, 12, 1},
+                    {8, 21, 1},
+                    {9, 26, 1},
+                    {10, 19, 1},
+                    {11, 23, 1},
+                    {12, 29, 1},
+                    {13, 35, 1},
+                    {14, 37, 1},
+                    {15, 53, 1},
+                    {16, 54, 1},
+                    {17, 48, 1},
+                    {18, 53, 1}});
+};
+
+auto tSecondFitGeneva = nano::test("Canvas/Fitted/secondFitGeneva") = []
+{
+    checkSecondFit("Canvas/Fitted/secondFitGeneva",
+                   "Geneva.ttf",
+                   {{7, 21, 1},
+                    {8, 27, 1},
+                    {9, 22, 1},
+                    {10, 24, 1},
+                    {11, 27, 1},
+                    {12, 36, 1},
+                    {13, 631, 243, wrongXHeight},
+                    {14, 37, 1},
+                    {15, 43, 1},
+                    {16, 48, 1},
+                    {17, 51, 1},
+                    {18, 67, 1}});
+};
+
+auto tSmoothedSecondFitHelvetica =
+    nano::test("Canvas/Fitted/smoothedSecondFitHelvetica") = []
+{
+    checkSmoothedFits("Canvas/Fitted/smoothedSecondFitHelvetica",
+                      "Helvetica",
+                      {14270, 182},
+                      {{7, 163, 43, smoothedCurves},
+                       {8, 220, 36, smoothedCurves},
+                       {9, 147, 10, smoothedCurves},
+                       {10, 239, 49, smoothedCurves},
+                       {11, 159, 8, smoothedCurves},
+                       {12, 280, 38, smoothedCurves},
+                       {13, 355, 34, smoothedCurves},
+                       {14, 388, 22, smoothedCurves},
+                       {15, 409, 21, smoothedCurves},
+                       {16, 378, 19, smoothedCurves},
+                       {17, 312, 42, smoothedCurves},
+                       {18, 355, 41, smoothedCurves}});
+};
+
+auto tSmoothedSecondFitTimes =
+    nano::test("Canvas/Fitted/smoothedSecondFitTimes") = []
+{
+    checkSmoothedFits("Canvas/Fitted/smoothedSecondFitTimes",
+                      "Times-Roman",
+                      {22036, 253},
+                      {{7, 206, 36, smoothedCurves},
+                       {8, 265, 36, smoothedCurves},
+                       {9, 185, 29, smoothedCurves},
+                       {10, 191, 37, smoothedCurves},
+                       {11, 273, 39, smoothedCurves},
+                       {12, 316, 44, smoothedCurves},
+                       {13, 373, 31, smoothedCurves},
+                       {14, 363, 25, smoothedCurves},
+                       {15, 313, 28, smoothedCurves},
+                       {16, 425, 29, smoothedCurves},
+                       {17, 406, 38, smoothedCurves},
+                       {18, 392, 35, smoothedCurves}});
+};
+
+auto tSmoothedSecondFitMenlo =
+    nano::test("Canvas/Fitted/smoothedSecondFitMenlo") = []
+{
+    checkSmoothedFits("Canvas/Fitted/smoothedSecondFitMenlo",
+                      "Menlo-Regular",
+                      {14535, 251},
+                      {{7, 169, 4, smoothedCurves},
+                       {8, 242, 43, smoothedCurves},
+                       {9, 133, 36, smoothedCurves},
+                       {10, 182, 39, smoothedCurves},
+                       {11, 215, 43, smoothedCurves},
+                       {12, 280, 18, smoothedCurves},
+                       {13, 299, 45, smoothedCurves},
+                       {14, 352, 46, smoothedCurves},
+                       {15, 386, 29, smoothedCurves},
+                       {16, 467, 50, smoothedCurves},
+                       {17, 258, 9, smoothedCurves},
+                       {18, 258, 37, smoothedCurves}});
+};
+
+auto tSmoothedSecondFitGeneva =
+    nano::test("Canvas/Fitted/smoothedSecondFitGeneva") = []
+{
+    checkSmoothedFits("Canvas/Fitted/smoothedSecondFitGeneva",
+                      "Geneva.ttf",
+                      {17803, 253},
+                      {{7, 176, 5, smoothedCurves},
+                       {8, 254, 30, smoothedCurves},
+                       {9, 136, 12, smoothedCurves},
+                       {10, 201, 13, smoothedCurves},
+                       {11, 163, 14, smoothedCurves},
+                       {12, 345, 39, smoothedCurves},
+                       {13, 2475, 241, wrongXHeight},
+                       {14, 393, 19, smoothedCurves},
+                       {15, 380, 30, smoothedCurves},
+                       {16, 435, 30, smoothedCurves},
+                       {17, 309, 20, smoothedCurves},
+                       {18, 348, 39, smoothedCurves}});
+};
 } // namespace CanvasFittedTests

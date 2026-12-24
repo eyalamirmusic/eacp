@@ -32,6 +32,62 @@ constexpr auto xHeightRoundingBiasPerPixelOfSize = 0.0175;
 constexpr auto minCapBandStretch = 0.75;
 constexpr auto maxCapBandStretchOverLowerBand = 0.30;
 
+constexpr auto preferredRisePerPixelOfSize = 0.01513;
+constexpr auto unfittedCapLoweringCostPerPixelOfSize = 0.016;
+constexpr auto narrowestFittedBand = 1.0 / 256;
+
+double roundHalfUp(double v)
+{
+    return std::floor(v + 0.5);
+}
+
+struct ZonePlacement
+{
+    double xHeight = 0.0;
+    std::optional<double> capHeight;
+    double cost = 0.0;
+};
+
+bool capStands(double lowerStretch, double upperStretch)
+{
+    return upperStretch >= minCapBandStretch
+           && upperStretch - lowerStretch <= maxCapBandStretchOverLowerBand;
+}
+
+bool capStandsSmoothed(double x,
+                       double c,
+                       double fittedX,
+                       double fittedCap,
+                       double knot,
+                       double thickening)
+{
+    auto upperBand = c - x - knot - thickening;
+
+    if (upperBand <= 0.0)
+        return false;
+
+    return capStands((fittedX - thickening - knot) / (x - knot),
+                     (fittedCap - fittedX - knot - thickening) / upperBand);
+}
+
+ZonePlacement placeZones(
+    double x, double c, double fittedX, double fittedCap, double knot, double size)
+{
+    auto lowerBand = x - knot;
+    auto upperBand = c - x - knot;
+    auto lowerStretch = (fittedX - knot) / lowerBand;
+    auto upperStretch = (fittedCap - fittedX - knot) / upperBand;
+    auto rise = std::abs(fittedX - x - preferredRisePerPixelOfSize * size);
+
+    if (capStands(lowerStretch, upperStretch))
+        return {fittedX, fittedCap, rise / lowerBand + std::abs(upperStretch - 1)};
+
+    auto capCost = fittedX > x
+                       ? std::abs(roundHalfUp(c - x) - (c - x))
+                       : x + unfittedCapLoweringCostPerPixelOfSize * size - fittedX;
+    return {fittedX, std::nullopt, rise / lowerBand + capCost / upperBand};
+}
+
 struct ShiftKnot
 {
     double y = 0.0;
@@ -442,8 +498,15 @@ FittedZones fitZones(
 {
     auto x = xHeight + thickening;
     auto c = capHeight + thickening;
-    auto zones = FittedZones {xHeight, capHeight, fontTop, thickening, x, c};
     auto band = (capHeight - xHeight) / 2;
+    auto zones = FittedZones {xHeight,
+                              capHeight,
+                              fontTop,
+                              thickening,
+                              x,
+                              c,
+                              band,
+                              xHeight + band - thickening};
 
     if (band <= 0.0 || band >= x)
         return zones;
@@ -468,6 +531,47 @@ FittedZones fitZones(
     return zones;
 }
 
+FittedZones fitZonesSecond(double xHeight,
+                           double capHeight,
+                           double fontTop,
+                           double size,
+                           double knotWidth,
+                           double thickening)
+{
+    auto knot = std::min(knotWidth * size, (capHeight - xHeight) / 2);
+    auto zones = FittedZones {xHeight,
+                              capHeight,
+                              fontTop,
+                              thickening,
+                              xHeight + thickening,
+                              capHeight + thickening,
+                              knot,
+                              std::max(xHeight, capHeight - knot - thickening)};
+
+    if (capHeight - xHeight < narrowestFittedBand
+        || xHeight - knot < narrowestFittedBand)
+        return zones;
+
+    auto place = [&](double fittedX, double fittedCap)
+    { return placeZones(xHeight, capHeight, fittedX, fittedCap, knot, size); };
+
+    auto raise = 2 * preferredRisePerPixelOfSize * size;
+    auto raised =
+        place(roundHalfUp(xHeight + raise), roundHalfUp(capHeight + raise));
+    auto plain = place(roundHalfUp(xHeight), roundHalfUp(capHeight));
+    auto takesRaised = raised.xHeight == plain.xHeight || raised.cost <= plain.cost;
+    const auto& chosen = takesRaised ? raised : plain;
+
+    zones.fittedXHeight = chosen.xHeight;
+
+    if (chosen.capHeight
+        && capStandsSmoothed(
+            xHeight, capHeight, chosen.xHeight, *chosen.capHeight, knot, thickening))
+        zones.fittedCapHeight = *chosen.capHeight;
+
+    return zones;
+}
+
 std::optional<FittedZones> fittedZonesFor(const GlyphStyle& style)
 {
     if (!style.zones || !isFittedSize(style.size))
@@ -477,6 +581,15 @@ std::optional<FittedZones> fittedZonesFor(const GlyphStyle& style)
     auto thickening = style.smoothing
                           ? 2 * smoothingOutset(style.size, style.smoothingLevel)
                           : 0.0;
+
+    if (style.zones->fit == GlyphFit::second)
+        return fitZonesSecond(style.zones->xHeightTop * scale,
+                              style.zones->capTop * scale,
+                              style.zones->fontTop * scale,
+                              style.size,
+                              style.zones->knotWidth,
+                              thickening);
+
     return fitZones(style.zones->xHeightTop * scale,
                     style.zones->capTop * scale,
                     style.zones->fontTop * scale,
@@ -487,12 +600,11 @@ std::optional<FittedZones> fittedZonesFor(const GlyphStyle& style)
 double fitHeight(const FittedZones& zones, double y)
 {
     auto t = zones.thickening;
-    auto band = (zones.capHeight - zones.xHeight) / 2;
     auto capShift = zones.fittedCapHeight - zones.capHeight - t;
     auto knots = std::array<ShiftKnot, 5> {
-        ShiftKnot {band, 0.0},
+        ShiftKnot {zones.lowerKnot, 0.0},
         ShiftKnot {zones.xHeight, zones.fittedXHeight - zones.xHeight - t},
-        ShiftKnot {zones.xHeight + band - t, capShift},
+        ShiftKnot {zones.upperKnot, capShift},
         ShiftKnot {zones.capHeight, capShift},
         ShiftKnot {std::max(zones.fontTop, zones.capHeight), 0.0}};
 

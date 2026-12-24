@@ -9,6 +9,17 @@
 
 namespace eacp::Canvas
 {
+// CoreText's vertical fits. `second` is for a font whose `meta` table has an
+// `appl` entry starting 00 00 00 02, `first` for any other.
+enum class GlyphFit
+{
+    first,
+    second
+};
+
+// A fraction of the em.
+inline constexpr auto defaultKnotWidth = 83.6 / 2048;
+
 // The heights CoreText fits glyphs to, in the outline's units: the tops of the
 // glyphs named "o" and "X", and the top of the font's bounding box.
 struct GlyphZones
@@ -16,6 +27,12 @@ struct GlyphZones
     double xHeightTop = 0.0;
     double capTop = 0.0;
     double fontTop = 0.0;
+
+    GlyphFit fit = GlyphFit::first;
+
+    // The second fit's distance from the baseline and from the cap height to
+    // the nearest bend of its map, as a fraction of the em.
+    double knotWidth = defaultKnotWidth;
 };
 
 struct GlyphStyle
@@ -47,18 +64,32 @@ struct FittedZones
     double thickening = 0.0;
     double fittedXHeight = 0.0;
     double fittedCapHeight = 0.0;
+
+    // Heights up to `lowerKnot` never move; those from `upperKnot` to
+    // `capHeight` move with the cap height.
+    double lowerKnot = 0.0;
+    double upperKnot = 0.0;
 };
 
 // Whether CoreText fits glyphs of this many pixels per em: whole sizes 7 to 18.
 bool isFittedSize(double size);
 
-// Fits zone heights in pixels for a glyph of `size` pixels per em whose
-// smoothing thickens it by `thickening` (twice the outset, 0 unsmoothed).
+// The first fit of zone heights in pixels, for a glyph of `size` pixels per em
+// whose smoothing thickens it by `thickening` (twice the outset, 0 unsmoothed).
 FittedZones fitZones(double xHeight,
                      double capHeight,
                      double fontTop,
                      double size,
                      double thickening = 0.0);
+
+// The second fit, with `thickening` as in the first. Zones too close to each
+// other or to the baseline stay unfitted.
+FittedZones fitZonesSecond(double xHeight,
+                           double capHeight,
+                           double fontTop,
+                           double size,
+                           double knotWidth = defaultKnotWidth,
+                           double thickening = 0.0);
 
 // The zones fitted for the style, or nullopt when its glyphs are not fitted.
 std::optional<FittedZones> fittedZonesFor(const GlyphStyle& style);
