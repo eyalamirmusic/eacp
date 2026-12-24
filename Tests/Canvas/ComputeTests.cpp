@@ -42,8 +42,8 @@ struct Comparison
     int identical = 0;
     std::string firstDifference;
 
-    // Scenes the CPU canvas draws and the compute canvas does not: strokes of
-    // lines at most a pixel wide, and gradients.
+    // Scenes the CPU canvas draws and the compute canvas does not; none since
+    // the compute canvases draw thin lines and gradients.
     int unsupported = 0;
     std::string firstUnsupported;
 
@@ -241,6 +241,7 @@ void checkSet(const std::string& test,
     auto result = compareScenes(*set, backend, stride, kind);
     reportComparison(test, backend, result);
     nano::check(result.scenes > 0, "the set has scenes the compute canvas draws");
+    nano::check(result.unsupported == 0, "the compute canvas draws every scene");
     nano::check(result.identical == result.scenes, "every scene is identical");
 }
 

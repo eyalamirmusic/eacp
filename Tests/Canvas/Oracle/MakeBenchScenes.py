@@ -10,7 +10,10 @@ colours on a background with translucent panels, in rgba; bench/clipcards is
 720 cards, each drawn as save, clip to its rounded or plain rect, fills and
 three glyphs, restore; bench/gradientcards is a page-high linear gradient
 under 720 cards, each clipped to its rounded or plain rect and filled with a
-linear or radial gradient. Replay them with gheldout2.bin as the records.
+linear or radial gradient; bench/thinlines is lines at most a pixel wide in
+rgba: a grid of 1 and 0.5 px lines, 12 chart-like polylines of 600 points,
+10 dashed lines, 80 thin curves and 20 thin ellipses. Replay them with
+gheldout2.bin as the records.
 """
 import math
 import random
@@ -166,6 +169,61 @@ def gradientCards(lines, name):
             lines.append("restore")
 
 
+def thinLines(lines, name):
+    r = random.Random(17)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+    lines.append("fillcolor 1.0 1.0 1.0 1.0")
+    lines.append(f"fillrect 0 0 {WIDTH} {HEIGHT}")
+
+    for step, width, ink in [(8, 0.5, "0.85 0.87 0.9 1.0"), (40, 1, "0.6 0.62 0.68 1.0")]:
+        lines.append(f"strokecolor {ink}")
+        lines.append(f"width {width}")
+        for x in range(0, WIDTH + 1, step):
+            lines.append(f"m {x + 0.5} 0")
+            lines.append(f"l {x + 0.5} {HEIGHT}")
+            lines.append("stroke")
+        for y in range(0, HEIGHT + 1, step):
+            lines.append(f"m 0 {y + 0.5}")
+            lines.append(f"l {WIDTH} {y + 0.5}")
+            lines.append("stroke")
+
+    for series in range(12):
+        red, green, blue = r.random() * 0.8, r.random() * 0.8, r.random() * 0.8
+        lines.append(f"strokecolor {red:.3f} {green:.3f} {blue:.3f} 0.9")
+        lines.append(f"width {r.choice([1, 1, 0.75, 0.5])}")
+        y = r.uniform(100, HEIGHT - 100)
+        lines.append(f"m 0 {y:.3f}")
+        for k in range(1, 601):
+            y = min(HEIGHT - 10, max(10, y + r.gauss(0, 12)))
+            lines.append(f"l {k * WIDTH / 600:.3f} {y:.3f}")
+        lines.append("stroke")
+
+    lines.append("dash 0 2 6 4")
+    lines.append("strokecolor 0.2 0.2 0.25 1.0")
+    lines.append("width 1")
+    for k in range(10):
+        y = r.uniform(0, HEIGHT)
+        lines.append(f"m 0 {y:.3f}")
+        lines.append(f"l {WIDTH} {y + r.uniform(-200, 200):.3f}")
+        lines.append("stroke")
+    lines.append("dash 0 0")
+
+    for k in range(80):
+        red, green, blue = r.random(), r.random(), r.random()
+        lines.append(f"strokecolor {red:.3f} {green:.3f} {blue:.3f} 1.0")
+        lines.append(f"width {r.uniform(0.3, 1.0):.3f}")
+        points = [(r.uniform(0, WIDTH), r.uniform(0, HEIGHT)) for _ in range(4)]
+        lines.append(f"m {points[0][0]:.2f} {points[0][1]:.2f}")
+        lines.append(
+            "c " + " ".join(f"{x:.2f} {y:.2f}" for x, y in points[1:])
+        )
+        lines.append("stroke")
+        if k % 4 == 0:
+            x, y = r.uniform(0, WIDTH - 300), r.uniform(0, HEIGHT - 300)
+            lines.append(f"ellipse {x:.2f} {y:.2f} {r.uniform(40, 300):.2f} {r.uniform(40, 300):.2f}")
+            lines.append("stroke")
+
+
 def shape(lines, rng, w, h, size):
     kind = rng.randint(0, 5)
     cx, cy = rng.uniform(0, w), rng.uniform(0, h)
@@ -229,6 +287,7 @@ def main():
     colorPage(lines, ids, "bench/colorpage/smooth", 1)
     clipCards(lines, ids, "bench/clipcards")
     gradientCards(lines, "bench/gradientcards")
+    thinLines(lines, "bench/thinlines")
     open(out, "w").write("\n".join(lines) + "\n")
 
 

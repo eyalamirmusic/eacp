@@ -137,12 +137,20 @@ fills, `fillRect`s and colours under `save` nested up to 12 deep, alpha and
 colour, with 1, 2, 3 and the default number of clip slots: every budget must
 match the CPU, the small ones must read saved clips back and the default must
 not. The `StrokeHeldOut` cases draw `s-heldout2`, alpha and colour;
-strokes in `scenes.txt` are among the reference cases. A scene with a stroke
-at most a pixel wide, which the compute canvases do not draw, is left out and
-counted on a `[skipped scenes]` line with the first such scene's name. The
-`GradientScenes` cases replay the `rgba` and `opaque` scenes of the g2-
-recordings on `ComputeColorCanvas`: none may be refused, and every one must
-match `ColorCanvas`.
+strokes in `scenes.txt` are among the reference cases. Every scene must be
+drawn: one the compute canvas refuses is counted on a `[skipped scenes]` line
+with the first such scene's name, and fails the case. The `ThinStrokes` cases
+draw random 64×48 scenes of strokes at most a pixel wide (lines, polylines,
+curves, ellipses, dashes, every cap and join, under clips), alpha
+and colour, at the default limits and on a subset at small ones whose
+hairline buffer forces bands of a few rows; the `ThinAdversarial` cases draw
+a tangle of 20,000 overlapping segments and one segment drawn 5,000 times,
+about 200,000 dashes on a 2000×40 canvas, and long lines, curves and an
+ellipse leaving a 2040-pixel-wide canvas, and check the bytes and that no
+submission spent more than `submissionFuel`. The `GradientScenes` cases
+replay the `rgba` and `opaque` scenes of the g2- recordings on
+`ComputeColorCanvas`: none may be refused, and every one must match
+`ColorCanvas`.
 
 The gradient cases (`ComputeGradientTests.cpp`) check `GradientKernels.h`.
 `quick/executorGradientArithmetic` and `quick/deviceGradientArithmetic` run
@@ -173,8 +181,11 @@ in colour 6 random scenes on the executor and 40 on the GPU (in place of 60
 and 200), every 2nd reference colour scene, every 12th of `c-fitted2` and
 every 8th of `c-heldout2` on the GPU, every 4th alpha and 2nd colour scene
 of `s-heldout2` on the GPU, 6 colour nested-clip scenes on the executor and
-40 on the GPU (in place of 40 alpha and 40 colour, and 200 and 200), and every
-16th g2- colour scene on the executor and every 4th on the GPU.
+40 on the GPU (in place of 40 alpha and 40 colour, and 200 and 200), every
+16th g2- colour scene on the executor and every 4th on the GPU, 6 and 40
+thin-stroke scenes on the executor and the GPU (in place of 40 and 200) and
+the adversarial thin scenes on the GPU with the long lines 120 rows high (in
+place of 1000).
 The quick set takes about a minute in a debug build on an M4 Max, the full set
 about eleven.
 
@@ -203,12 +214,15 @@ scenes.txt` writes its scenes: mixed shapes at 1080p and 4K, a page of 2,932
 black glyphs plain and smoothed, and a colour page of 2,956 glyphs in five
 colours over a background with translucent panels, and 720 cards each drawn
 as `save`, a rect or rounded-rect clip, a filled rect, a translucent ellipse,
-three glyphs and `restore`, and over a page-wide linear gradient 720 cards
-each clipped the same way and filled with a linear or a radial gradient;
+three glyphs and `restore`, over a page-wide linear gradient 720 cards each
+clipped the same way and filled with a linear or a radial gradient, and
+`bench/thinlines`, thin lines on 1080p: two grids of lines each its own
+stroke, chart polylines of 600 points, dashed lines, cubics and ellipses;
 replay them with `gheldout2.bin`. On an M4 Max (Metal) the colour page takes
 about 110 ms plain and 125 ms smoothed against 1.6 s on `ColorCanvas`, the
-cards about 140 ms against 4.5 s, and the gradient cards about 240 ms against
-1.3 s.
+cards about 140 ms against 4.5 s, the gradient cards about 240 ms against
+1.3 s, and the thin lines about 250 ms against 670 ms, most of it the curves'
+ribbons.
 
 ## Scene file
 
