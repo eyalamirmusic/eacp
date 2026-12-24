@@ -265,8 +265,11 @@ covers the clip, with no antialiasing of its own.
 Known differences: where `t * N` lies within about 0.003 above a whole number,
 along oblique linear and radial gradients, CoreGraphics takes the lower cell,
 which at t = 0 and t = 1 decides whether the pixel is drawn; ramps over about
-500 pixels pick a neighbouring cell on a fraction of a percent of pixels; and
-path clips carry their coverage differences into the gradient.
+500 pixels pick a neighbouring cell on a fraction of a percent of pixels; path
+clips carry their coverage differences into the gradient; at pixel centres at
+exactly t = 0 or t = 1 of an end not extended, CoreGraphics leaves t = 0 out
+and draws t = 1; and some unextended radial gradients drawn with copy are a
+level off on many pixels.
 
 ## Glyphs
 

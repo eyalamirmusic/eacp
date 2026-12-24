@@ -92,7 +92,8 @@ from a point under each kind of transform, nested circles across and off the
 bitmap), and random gradients from `Oracle/MakeGradientScenes.py`:
 `g2-heldout1` (seed 90210), recorded after the rules of 7eed140d, and
 `g2-heldout2` (seed 4242), recorded after the rules of 24141779, both studied
-while the rules were refitted afterwards. `linear x0 y0 x1
+while the rules were refitted afterwards, and `g2-heldout3` (seed 271828),
+recorded after the rules of 5141cbec and bounded at its first run. `linear x0 y0 x1
 y1 options count stops...` and `radial x0 y0 r0 x1 y1 r1 options count
 stops...` draw a gradient, each stop `location red green blue alpha`; options
 1 extends before the start, 2 after the end. A scene replays `ctm` for

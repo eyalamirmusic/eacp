@@ -549,4 +549,38 @@ EACP_CANVAS_GRADIENT_HELDOUT(tHeldClip, "clip", false, 12, 25, clipCoverage);
 EACP_CANVAS_GRADIENT_HELDOUT(tHeldPaint, "paint", false, 105, 9, nearTie);
 EACP_CANVAS_GRADIENT_HELDOUT(tHeldTransform, "transform", false, 72, 20, nearTie);
 EACP_CANVAS_GRADIENT_HELDOUT(tHeldOpaque, "opaque", false, 78, 59, nearTie);
+
+// g2-heldout3, recorded by MakeGradientScenes.py after the rules of 5141cbec.
+#define EACP_CANVAS_GRADIENT_THIRD_HELDOUT(registration, name, ...)                 \
+    auto registration = nano::test("Canvas/Gradient/HeldOut3/" name) = []           \
+    {                                                                               \
+        checkRecorded("Canvas/Gradient/HeldOut3/" name,                             \
+                      "g2-heldout3",                                                \
+                      Expectation {"hg/" name, __VA_ARGS__});                       \
+    }
+
+constexpr auto startTie = "pixel centres at exactly t = 0 or t = 1 of a gradient "
+                          "not extended there, which CoreGraphics leaves out at 0 "
+                          "and draws at 1, a row one level off, not explained, "
+                          "and near ties";
+constexpr auto copyRadial = "an unextended radial gradient drawn with copy, "
+                            "not explained, and near ties";
+
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdAxis, "linear/axis", false, 327, 255, startTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdOblique, "linear/oblique", false, 118, 44, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdStops, "stops", false, 96, 36, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdCentred, "radial/centred", false, 123, 96, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdInside, "radial/inside", false, 108, 81, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdApart, "radial/apart", false, 39, 15, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdClip, "clip", false, 10, 4, clipCoverage);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdPaint, "paint", false, 2880, 22, copyRadial);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
+    tThirdTransform, "transform", false, 91, 19, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdOpaque, "opaque", false, 45, 255, edgeTie);
 } // namespace GradientTests
