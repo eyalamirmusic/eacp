@@ -167,20 +167,22 @@ GPU::Float CoverageKernel::cellAt(const GPU::UInt& index)
     return toFloat(toInt(cells.load(index))) * (1.f / backdropFixedScale);
 }
 
-GPU::Float CoverageKernel::clampedIntegral(const GPU::Float& x)
-{
-    auto inside = clamp(x, 0.f, 1.f);
-    return inside * inside * 0.5f + max(x - 1.f, 0.f);
-}
-
 GPU::Float CoverageKernel::meanClampedX(const GPU::Float& from, const GPU::Float& to)
 {
-    auto run = to - from;
-    auto flat = abs(run) < 1e-6f;
+    auto low = var(min(from, to));
+    auto high = var(max(from, to));
+    auto insideLow = var(clamp(low.get(), 0.f, 1.f));
+    auto insideHigh = var(clamp(high.get(), 0.f, 1.f));
 
-    auto ramp =
-        (clampedIntegral(to) - clampedIntegral(from)) / select(flat, 1.f, run);
+    auto run = high.get() - low.get();
+    auto runInside = insideHigh.get() - insideLow.get();
+    auto runPastOne = max(high.get() - max(low.get(), 1.f), 0.f);
 
-    return select(flat, clamp(from, 0.f, 1.f), ramp);
+    auto meanInside = (insideLow.get() + insideHigh.get()) * 0.5f;
+    auto integral = runInside * meanInside + runPastOne;
+
+    auto flat = run < 1e-6f;
+
+    return select(flat, insideLow.get(), integral / select(flat, 1.f, run));
 }
 } // namespace eacp::GPUWidgets
