@@ -1,6 +1,8 @@
 add_library(eacp-ui STATIC)
 
-target_link_libraries(eacp-ui PUBLIC eacp-gpu eacp-gpuwidgets eacp-text)
+target_link_libraries(eacp-ui
+        PUBLIC eacp-gpu eacp-gpuwidgets eacp-text
+        PRIVATE eacp-canvas)
 
 target_sources(eacp-ui PRIVATE
         Common.cpp
@@ -12,6 +14,7 @@ target_sources(eacp-ui PRIVATE
         Graphics/Graphics.cpp
         Host/ComponentHost.cpp
         Host/ComponentHostShaders.cpp
+        Render/CanvasMask.cpp
         Render/CoverageAtlas.cpp
         Render/DrawList.cpp
         Render/DrawPlayer.cpp
@@ -23,6 +26,7 @@ target_sources(eacp-ui PRIVATE
         Render/ImageTexture.cpp
         Render/Layer.cpp
         Render/LayerRenderer.cpp
+        Render/MaskBatches.cpp
         Render/MaskCache.cpp
         Render/MeshBatch.cpp
         Render/PathShape.cpp

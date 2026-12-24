@@ -2,15 +2,28 @@
 
 #include "CoverageAtlas.h"
 
-#include <eacp/GPUWidgets/Path/CoverageBatch.h>
 #include <eacp/GPUWidgets/Path/PathRasterizer.h>
 #include <eacp/GPUWidgets/Path/PathStroker.h>
 #include <eacp/GPUWidgets/Path/PathTessellator.h>
 
+#include <optional>
+
 namespace eacp::UI
 {
+class CanvasMask;
 class Component;
 class MaskCache;
+struct MaskBatches;
+
+// What rasterizes a PathShape's mask. See the UI README, "Path renderers".
+enum class PathRenderer
+{
+    // GPUWidgets' compute kernel.
+    Compute,
+
+    // eacp-canvas on the CPU, with CoreGraphics' coverage and strokes.
+    Canvas
+};
 
 // A component member drawn with Graphics::fillPath. Set the path in resized()
 // or when its inputs change; setting it inside paint() costs a second paint().
@@ -36,6 +49,11 @@ public:
     // Takes effect at the next rasterization.
     void setBacking(Backing newBacking);
     Backing getBacking() const;
+
+    // Empty, the default, follows ComponentHost::setPathRenderer. A meshed shape
+    // is drawn the same way under either.
+    void setRenderer(std::optional<PathRenderer> newRenderer);
+    std::optional<PathRenderer> getRenderer() const;
 
     bool isMeshed() const;
     bool isSharingMask() const;
@@ -73,13 +91,37 @@ public:
 private:
     friend class ComponentHost;
 
+    struct Stroke
+    {
+        GPUWidgets::Path centreline;
+        GPUWidgets::StrokeStyle style;
+        std::uint64_t hash = 0;
+    };
+
+    struct PreparedMask
+    {
+        int width = 0;
+        int height = 0;
+        Rect bounds;
+    };
+
     void rasterize(CoverageAtlas& atlas,
                    MaskCache& cache,
                    float scale,
                    Point phase,
-                   GPUWidgets::CoverageBatch& batch);
+                   PathRenderer hostRenderer,
+                   MaskBatches& batches);
+
+    // Zero-sized when there is nothing to cover.
+    PreparedMask prepareMask(PathRenderer rendererToUse, float scale);
 
     bool isAtOtherPhase(Point wanted) const;
+
+    // Whether the mask was made by another renderer, or from another stroke of
+    // the same outline.
+    bool needsOtherMask(PathRenderer hostRenderer) const;
+    void requestOtherMask();
+    std::uint64_t maskHashFor(PathRenderer rendererToUse) const;
 
     bool buildMesh(float scale);
 
@@ -87,15 +129,21 @@ private:
 
     bool isDirty() const;
 
+    void setOutline(const GPUWidgets::Path& newPath, GPUWidgets::FillRule rule);
     void changed();
 
     Component& owner;
 
     GPUWidgets::Path path;
     GPUWidgets::FillRule fillRule = GPUWidgets::FillRule::NonZero;
+    std::optional<Stroke> stroke;
+
+    std::optional<PathRenderer> renderer;
     GPUWidgets::PathRasterizer rasterizer;
+    OwningPointer<CanvasMask> canvasMask;
 
     std::uint64_t geometryHash = 0;
+    std::uint64_t maskHash = 0;
 
     Backing backing = Backing::Automatic;
 

@@ -72,7 +72,8 @@ std::uint64_t MaskCache::keyFor(std::uint64_t geometryHash, Point phase)
 const MaskCache::Entry* MaskCache::take(std::uint64_t key,
                                         const GPUWidgets::Path& path,
                                         GPUWidgets::FillRule rule,
-                                        Point phase)
+                                        Point phase,
+                                        std::uint64_t variant)
 {
     auto found = entries.find(key);
 
@@ -81,7 +82,8 @@ const MaskCache::Entry* MaskCache::take(std::uint64_t key,
 
     auto& record = found->second;
 
-    if (!sameGeometry(record.path, record.rule, path, rule)
+    if (record.variant != variant
+        || !sameGeometry(record.path, record.rule, path, rule)
         || record.phase.x != phase.x || record.phase.y != phase.y)
         return nullptr;
 
@@ -95,7 +97,8 @@ void MaskCache::publish(std::uint64_t key,
                         const GPUWidgets::Path& path,
                         GPUWidgets::FillRule rule,
                         const Entry& entry,
-                        Point phase)
+                        Point phase,
+                        std::uint64_t variant)
 {
     if (entries.find(key) != entries.end())
         return;
@@ -104,6 +107,7 @@ void MaskCache::publish(std::uint64_t key,
     record.path = path;
     record.rule = rule;
     record.phase = phase;
+    record.variant = variant;
     record.entry = entry;
 
     entries.emplace(key, std::move(record));

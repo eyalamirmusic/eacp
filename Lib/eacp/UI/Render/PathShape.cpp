@@ -2,7 +2,9 @@
 
 #include "../Component/Component.h"
 #include "../Host/ComponentHost.h"
+#include "CanvasMask.h"
 #include "ContentHash.h"
+#include "MaskBatches.h"
 #include "MaskCache.h"
 
 #include <cmath>
@@ -11,12 +13,8 @@ namespace eacp::UI
 {
 namespace
 {
-std::uint64_t hashGeometry(const GPUWidgets::Path& path, GPUWidgets::FillRule rule)
+void mixPoints(ContentHash& hash, const GPUWidgets::Path& path)
 {
-    auto hash = ContentHash {};
-
-    hash.mix((int) rule);
-
     for (const auto& subPath: path.getSubPaths())
     {
         hash.mix((int) subPath.points.size());
@@ -28,6 +26,28 @@ std::uint64_t hashGeometry(const GPUWidgets::Path& path, GPUWidgets::FillRule ru
             hash.mix(point.y);
         }
     }
+}
+
+std::uint64_t hashGeometry(const GPUWidgets::Path& path, GPUWidgets::FillRule rule)
+{
+    auto hash = ContentHash {};
+
+    hash.mix((int) rule);
+    mixPoints(hash, path);
+
+    return hash.get();
+}
+
+std::uint64_t hashStroke(const GPUWidgets::Path& centreline,
+                         const GPUWidgets::StrokeStyle& style)
+{
+    auto hash = ContentHash {};
+
+    hash.mix(style.width);
+    hash.mix((int) style.cap);
+    hash.mix((int) style.join);
+    hash.mix(style.miterLimit);
+    mixPoints(hash, centreline);
 
     return hash.get();
 }
@@ -50,10 +70,20 @@ PathShape::~PathShape()
 
 void PathShape::setPath(const GPUWidgets::Path& newPath, GPUWidgets::FillRule rule)
 {
+    stroke.reset();
+    setOutline(newPath, rule);
+}
+
+void PathShape::setOutline(const GPUWidgets::Path& newPath,
+                           GPUWidgets::FillRule rule)
+{
     auto hash = hashGeometry(newPath, rule);
 
     if (!path.isEmpty() && hash == geometryHash)
+    {
+        requestOtherMask();
         return;
+    }
 
     path = newPath;
     fillRule = rule;
@@ -78,7 +108,60 @@ void PathShape::changed()
 void PathShape::setStroke(const GPUWidgets::Path& newPath,
                           const GPUWidgets::StrokeStyle& style)
 {
-    setPath(GPUWidgets::strokeToFill(newPath, style), GPUWidgets::FillRule::NonZero);
+    auto hash = hashStroke(newPath, style);
+
+    if (!stroke.has_value() || stroke->hash != hash)
+        stroke = Stroke {newPath, style, hash};
+
+    setOutline(GPUWidgets::strokeToFill(newPath, style),
+               GPUWidgets::FillRule::NonZero);
+}
+
+void PathShape::setRenderer(std::optional<PathRenderer> newRenderer)
+{
+    if (renderer == newRenderer)
+        return;
+
+    renderer = newRenderer;
+
+    requestOtherMask();
+}
+
+std::optional<PathRenderer> PathShape::getRenderer() const
+{
+    return renderer;
+}
+
+std::uint64_t PathShape::maskHashFor(PathRenderer rendererToUse) const
+{
+    if (rendererToUse == PathRenderer::Compute)
+        return geometryHash;
+
+    auto source = stroke.has_value() ? stroke->hash : geometryHash;
+    auto hash = ContentHash {};
+
+    hash.mix((int) rendererToUse);
+    hash.mix(stroke.has_value());
+    hash.mix((std::uint32_t) source);
+    hash.mix((std::uint32_t) (source >> 32));
+
+    return hash.get();
+}
+
+bool PathShape::needsOtherMask(PathRenderer hostRenderer) const
+{
+    if (path.isEmpty() || isMeshed())
+        return false;
+
+    return maskHash != maskHashFor(renderer.value_or(hostRenderer));
+}
+
+void PathShape::requestOtherMask()
+{
+    auto* host = owner.getHost();
+
+    if (host != nullptr && !dirty && needsOtherMask(host->getPathRenderer()))
+        changed();
 }
 
 void PathShape::setBacking(Backing newBacking)
@@ -94,6 +177,7 @@ void PathShape::setBacking(Backing newBacking)
 void PathShape::clear()
 {
     path.clear();
+    stroke.reset();
     geometryHash = 0;
     mesh.clear();
     ready = false;
@@ -158,12 +242,44 @@ bool PathShape::isAtOtherPhase(Point wanted) const
     return ready && mesh.empty() && (phase.x != wanted.x || phase.y != wanted.y);
 }
 
+PathShape::PreparedMask PathShape::prepareMask(PathRenderer rendererToUse,
+                                               float scale)
+{
+    if (rendererToUse == PathRenderer::Canvas)
+    {
+        auto& mask = canvasMask.getOrCreate();
+
+        if (stroke.has_value())
+            mask.setStroke(stroke->centreline, stroke->style, scale, phase);
+        else
+            mask.setFill(path, fillRule, scale, phase);
+
+        return {mask.getWidth(), mask.getHeight(), mask.getCoveredBounds()};
+    }
+
+    rasterizer.setScale(scale);
+    rasterizer.setPixelPhase(phase);
+    rasterizer.setPath(path, fillRule);
+
+    if (rasterizer.isEmpty())
+        return {};
+
+    return {rasterizer.getCoverageWidth(),
+            rasterizer.getCoverageHeight(),
+            rasterizer.getCoveredBounds()};
+}
+
 void PathShape::rasterize(CoverageAtlas& atlas,
                           MaskCache& cache,
                           float scale,
                           Point phaseToUse,
-                          GPUWidgets::CoverageBatch& batch)
+                          PathRenderer hostRenderer,
+                          MaskBatches& batches)
 {
+    auto rendererToUse = renderer.value_or(hostRenderer);
+    auto usesCanvas = rendererToUse == PathRenderer::Canvas;
+
+    maskHash = maskHashFor(rendererToUse);
     phase = phaseToUse;
     dirty = false;
     ready = false;
@@ -177,7 +293,10 @@ void PathShape::rasterize(CoverageAtlas& atlas,
     if (backing != Backing::Mask && buildMesh(scale))
         return;
 
-    auto key = MaskCache::keyFor(geometryHash, phase);
+    const auto& source =
+        usesCanvas && stroke.has_value() ? stroke->centreline : path;
+    auto key = MaskCache::keyFor(maskHash, phase);
+    auto variant = usesCanvas ? maskHash : 0;
 
     if (publishedKey != 0 && publishedKey != key)
     {
@@ -190,7 +309,8 @@ void PathShape::rasterize(CoverageAtlas& atlas,
         publishedKey = 0;
     }
 
-    if (const auto* alreadyRasterized = cache.take(key, path, fillRule, phase))
+    if (const auto* alreadyRasterized =
+            cache.take(key, source, fillRule, phase, variant))
     {
         slot = alreadyRasterized->slot;
         maskUV = alreadyRasterized->maskUV;
@@ -202,15 +322,10 @@ void PathShape::rasterize(CoverageAtlas& atlas,
         return;
     }
 
-    rasterizer.setScale(scale);
-    rasterizer.setPixelPhase(phase);
-    rasterizer.setPath(path, fillRule);
+    auto [width, height, coveredBounds] = prepareMask(rendererToUse, scale);
 
-    if (rasterizer.isEmpty())
+    if (width <= 0 || height <= 0)
         return;
-
-    auto width = rasterizer.getCoverageWidth();
-    auto height = rasterizer.getCoverageHeight();
 
     if (!placed || width > slot.width || height > slot.height)
     {
@@ -229,16 +344,23 @@ void PathShape::rasterize(CoverageAtlas& atlas,
         }
     }
 
-    rasterizer.setTarget(atlas.getTexture(), slot.x, slot.y);
-    batch.add(rasterizer);
+    if (usesCanvas)
+    {
+        batches.canvas.add(*canvasMask, slot.x, slot.y);
+    }
+    else
+    {
+        rasterizer.setTarget(atlas.getTexture(), slot.x, slot.y);
+        batches.compute.add(rasterizer);
+    }
 
     maskUV = atlas.uvFor(slot.x, slot.y, width, height);
-    bounds = rasterizer.getCoveredBounds();
+    bounds = coveredBounds;
     ready = true;
 
     if (!churning)
     {
-        cache.publish(key, path, fillRule, {slot, maskUV, bounds}, phase);
+        cache.publish(key, source, fillRule, {slot, maskUV, bounds}, phase, variant);
         publishedKey = key;
         publishedGeometry = geometryHash;
     }

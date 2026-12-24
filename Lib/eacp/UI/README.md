@@ -128,6 +128,46 @@ After a device loss the host makes its renderers, atlas, glyph and image
 textures and every layer's texture again, repaints the tree, and tells each
 `GPUComponent` through `onDeviceRestored`.
 
+### Path renderers
+
+Two rasterizers can make a `PathShape`'s mask. `PathRenderer::Compute`, the
+default, is `GPUWidgets`' compute kernel. `PathRenderer::Canvas` is
+`eacp-canvas` on the CPU, with CoreGraphics' coverage and stroke rules. The
+host holds the default, and a shape can pick its own:
+
+```cpp
+host.setPathRenderer(PathRenderer::Canvas);
+
+shape.setRenderer(PathRenderer::Compute); // this one only
+shape.setRenderer({});                    // follow the host again
+```
+
+Shapes of both kinds mix freely in one tree. A change of renderer makes the
+masks it affects again on the next frame, and a mask is only ever shared
+between shapes of one renderer.
+
+Canvas masks are rasterized once the walk has settled where each one goes, and
+copied into their rects of the atlas (`Frame::copy`) after the walk's compute
+dispatch and before the first pass that samples them. The work is on the
+thread that renders and grows with a mask's area, so a large path that changes
+every frame costs more there than under Compute.
+
+`Canvas` changes masks alone:
+
+- Text, rects, rounded rects, borders and shadows are drawn the same way under
+  either, and so is a shape drawn as a mesh; `PathShape::Backing::Mask` keeps a
+  large one a mask.
+- `setStroke` strokes the path through `eacp-canvas`. A path stroked with
+  `GPUWidgets::strokeToFill` first and handed to `setPath`, as a dashed one is,
+  is a fill of that outline.
+- `GPUWidgets::Path` holds curves as lines, at the flatness it was built with,
+  so curves are not flattened by CoreGraphics' rule.
+- A stroke at most one device pixel wide is stepped a pixel column at a time
+  instead of filled, so it is far cheaper than a wider one. In
+  `PathRendererBench`, a curve across 2000 pixels that changes every frame
+  takes under twice Compute's frame time one pixel wide, and 9 to 20 times it
+  four pixels wide.
+
 ## Painting
 
 `Graphics` (`Graphics/Graphics.h`) is the painter `Component::paint` gets. It

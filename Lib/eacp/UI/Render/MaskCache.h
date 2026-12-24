@@ -31,18 +31,21 @@ public:
     static std::uint64_t keyFor(std::uint64_t geometryHash, Point phase);
 
     // Null on a miss. A hit is shared for good: its publisher may no longer
-    // rasterize over the slot.
+    // rasterize over the slot. `variant` tells apart masks of one path made in
+    // different ways.
     const Entry* take(std::uint64_t key,
                       const GPUWidgets::Path& path,
                       GPUWidgets::FillRule rule,
-                      Point phase = {});
+                      Point phase = {},
+                      std::uint64_t variant = 0);
 
     // Ignored when the key is already published.
     void publish(std::uint64_t key,
                  const GPUWidgets::Path& path,
                  GPUWidgets::FillRule rule,
                  const Entry& entry,
-                 Point phase = {});
+                 Point phase = {},
+                 std::uint64_t variant = 0);
 
     // False when someone took the entry; the publisher must then allocate
     // another slot.
@@ -59,6 +62,7 @@ private:
         GPUWidgets::Path path;
         GPUWidgets::FillRule rule = GPUWidgets::FillRule::NonZero;
         Point phase;
+        std::uint64_t variant = 0;
 
         Entry entry;
 

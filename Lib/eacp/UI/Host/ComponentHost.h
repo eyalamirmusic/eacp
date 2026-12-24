@@ -5,12 +5,13 @@
 #include "../Gestures/Gestures.h"
 #include "../Render/DrawPlayer.h"
 #include "../Render/ImageCache.h"
+#include "../Render/MaskBatches.h"
 #include "../Render/MaskCache.h"
+#include "../Render/PathShape.h"
 #include "../Widgets/ThemeKeys.h"
 
 #include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/GPU/View/GPUView.h>
-#include <eacp/GPUWidgets/Path/CoverageBatch.h>
 #include <eacp/Graphics/Helpers/DisplayLink.h>
 #include <eacp/Text/TextRenderer.h>
 
@@ -103,6 +104,11 @@ public:
     float getAtlasFillFraction() const;
     int getAtlasSize() const;
 
+    // What makes the masks of shapes with no PathShape::setRenderer of their
+    // own. Compute by default.
+    void setPathRenderer(PathRenderer newRenderer);
+    PathRenderer getPathRenderer() const;
+
     // See CoverageAtlas::setQuietWalksToShrink.
     void setAtlasQuietWalksToShrink(int walks);
 
@@ -164,6 +170,9 @@ public:
 
 protected:
     void deviceRestored() override;
+
+    // Null until the host has been given a size.
+    const GPU::Texture* getAtlasTexture() const;
 
 private:
     friend class Component;
@@ -271,7 +280,7 @@ private:
 
     void rasterizePaths(GPU::Frame& frame);
     void rasterizeDirtyPaths(Component& component,
-                             GPUWidgets::CoverageBatch& batch,
+                             MaskBatches& batches,
                              PathWalk& walk,
                              Point parentOrigin = {});
     void markAllPathsDirty(Component& component);
@@ -315,8 +324,9 @@ private:
 
     mutable std::optional<GradientRamps> ramps;
 
-    std::optional<GPUWidgets::CoverageBatch> pathBatch {std::in_place};
-    std::optional<GPUWidgets::CoverageBatch> paintPathBatch {std::in_place};
+    PathRenderer pathRenderer = PathRenderer::Compute;
+    std::optional<MaskBatches> pathBatches {std::in_place};
+    std::optional<MaskBatches> paintPathBatches {std::in_place};
 
     std::optional<ShapeBatch> shapes;
     std::optional<MeshBatch> meshes;

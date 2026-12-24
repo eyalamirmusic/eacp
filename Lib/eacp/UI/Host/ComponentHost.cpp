@@ -340,6 +340,25 @@ int ComponentHost::getAtlasSize() const
     return paths.has_value() ? paths->getWidth() : 0;
 }
 
+const GPU::Texture* ComponentHost::getAtlasTexture() const
+{
+    return paths.has_value() ? &paths->getTexture() : nullptr;
+}
+
+void ComponentHost::setPathRenderer(PathRenderer newRenderer)
+{
+    if (pathRenderer == newRenderer)
+        return;
+
+    pathRenderer = newRenderer;
+    repaint();
+}
+
+PathRenderer ComponentHost::getPathRenderer() const
+{
+    return pathRenderer;
+}
+
 void ComponentHost::setAtlasQuietWalksToShrink(int walks)
 {
     atlasQuietWalks = walks;
@@ -630,7 +649,7 @@ void ComponentHost::markAllPathsDirty(Component& component)
 }
 
 void ComponentHost::rasterizeDirtyPaths(Component& component,
-                                        GPUWidgets::CoverageBatch& batch,
+                                        MaskBatches& batches,
                                         PathWalk& walk,
                                         Point parentOrigin)
 {
@@ -662,9 +681,11 @@ void ComponentHost::rasterizeDirtyPaths(Component& component,
 
     for (auto* shape: component.getPathShapes())
     {
-        if (shape->isDirty() || shape->isAtOtherPhase(phase))
+        if (shape->isDirty() || shape->isAtOtherPhase(phase)
+            || shape->needsOtherMask(pathRenderer))
         {
-            shape->rasterize(*paths, masks, backingScale(), phase, batch);
+            shape->rasterize(
+                *paths, masks, backingScale(), phase, pathRenderer, batches);
 
             if (paths->takeMovedFlag())
                 walk.atlasMoved = true;
@@ -694,7 +715,7 @@ void ComponentHost::rasterizeDirtyPaths(Component& component,
     }
 
     for (auto* child: component.getChildren())
-        rasterizeDirtyPaths(*child, batch, walk, position);
+        rasterizeDirtyPaths(*child, batches, walk, position);
 }
 
 void ComponentHost::renderLayers(GPU::Frame& frame)
@@ -1031,8 +1052,8 @@ void ComponentHost::deviceRestored()
     layers.reset();
     paths.reset();
     masks.clear();
-    pathBatch.emplace();
-    paintPathBatch.emplace();
+    pathBatches.emplace();
+    paintPathBatches.emplace();
     text.reset();
     ramps.reset();
     imageCache.clear();
@@ -1085,8 +1106,8 @@ void ComponentHost::rasterizePaths(GPU::Frame& frame)
 
         walk = PathWalk {};
 
-        pathBatch->begin(paths->getTexture());
-        rasterizeDirtyPaths(*root, *pathBatch, walk);
+        pathBatches->begin(paths->getTexture());
+        rasterizeDirtyPaths(*root, *pathBatches, walk);
 
         if (!walk.atlasMoved)
             break;
@@ -1096,11 +1117,7 @@ void ComponentHost::rasterizePaths(GPU::Frame& frame)
         masks.clear();
     }
 
-    if (!pathBatch->isEmpty())
-    {
-        auto compute = frame.beginCompute();
-        pathBatch->dispatch(compute);
-    }
+    pathBatches->rasterize(frame);
 
     if (paths->generation() != generationBefore)
         markTreeDirty(*root);
@@ -1123,14 +1140,9 @@ bool ComponentHost::rasterizePathsSetWhilePainting(GPU::Frame& frame)
     auto walk = PathWalk {};
     walk.deferDrops = true;
 
-    paintPathBatch->begin(paths->getTexture());
-    rasterizeDirtyPaths(*root, *paintPathBatch, walk);
-
-    if (!paintPathBatch->isEmpty())
-    {
-        auto compute = frame.beginCompute();
-        paintPathBatch->dispatch(compute);
-    }
+    paintPathBatches->begin(paths->getTexture());
+    rasterizeDirtyPaths(*root, *paintPathBatches, walk);
+    paintPathBatches->rasterize(frame);
 
     lastMeshedPaths = walk.meshed;
     lastSharedMasks = walk.shared;
