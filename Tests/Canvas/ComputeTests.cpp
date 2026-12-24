@@ -43,7 +43,7 @@ struct Comparison
     std::string firstDifference;
 
     // Scenes the CPU canvas draws and the compute canvas does not: strokes of
-    // lines at most a pixel wide.
+    // lines at most a pixel wide, and gradients.
     int unsupported = 0;
     std::string firstUnsupported;
 
@@ -737,5 +737,56 @@ auto tQuickDeviceColorStrokeHeldOut =
              noStrokeHeldOut,
              2,
              SceneKind::color);
+};
+
+const std::optional<SceneSet>& gradientHeldOutSet()
+{
+    static const auto set = loadSet("EACP_CANVAS_HELDOUT_DIR",
+                                    EACP_CANVAS_HELDOUT_DIR,
+                                    "g2-heldout4.txt",
+                                    "g2-heldout4.bin");
+    return set;
+}
+
+bool drawsGradient(const Scene& scene)
+{
+    for (const auto& command: scene.commands)
+        if (!command.empty() && (command[0] == "linear" || command[0] == "radial"))
+            return true;
+
+    return false;
+}
+
+// The compute canvases draw no gradients: every gradient scene is counted as one
+// they do not draw, and the rest are identical.
+auto tQuickExecutorGradients =
+    nano::test("Canvas/Compute/quick/executorGradientsUnsupported") = []
+{
+    constexpr auto test = "Canvas/Compute/quick/executorGradientsUnsupported";
+    const auto& set = gradientHeldOutSet();
+
+    if (!set)
+    {
+        reportSkipped(test,
+                      "no g2-heldout4.txt and g2-heldout4.bin; set "
+                      "EACP_CANVAS_HELDOUT_DIR");
+        return;
+    }
+
+    constexpr auto stride = 4;
+    auto gradientScenes = 0;
+    auto colorScenes = 0;
+
+    for (const auto& scene: set->scenes)
+        if (isColorFormat(scene.format) && colorScenes++ % stride == 0
+            && drawsGradient(scene) && scene.width <= ComputeCanvas::maxWidth)
+            ++gradientScenes;
+
+    auto result = compareScenes(*set, Backend::executor, stride, SceneKind::color);
+    reportComparison(test, Backend::executor, result);
+    nano::check(gradientScenes > 0, "the set has gradient scenes");
+    nano::check(result.unsupported == gradientScenes,
+                "every gradient scene is counted as not drawn");
+    nano::check(result.identical == result.scenes, "every other scene is identical");
 };
 } // namespace CanvasComputeTests

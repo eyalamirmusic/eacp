@@ -127,8 +127,10 @@ overlapping translucent and opaque fills in one batch, with normal, copy and
 clear, global alpha, box, rect and general clips under `save` and `restore`,
 and `fillRect`. The `StrokeHeldOut` cases draw `s-heldout2`, alpha and colour;
 strokes in `scenes.txt` are among the reference cases. A scene with a stroke
-at most a pixel wide, which the compute canvases do not draw, is left out and
-counted on a `[skipped scenes]` line with the first such scene's name.
+at most a pixel wide or a gradient, which the compute canvases do not draw, is
+left out and counted on a `[skipped scenes]` line with the first such scene's
+name; `quick/executorGradientsUnsupported` checks that every 4th scene of
+`g2-heldout4` is counted so.
 
 `CanvasComputeTests` has a quick set and a full set. The full set is every
 case named `Canvas/Compute/<backend>...`; all but `deviceRandomShapes` and

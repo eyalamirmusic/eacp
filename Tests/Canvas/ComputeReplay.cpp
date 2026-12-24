@@ -6,7 +6,7 @@
 // bytes, how many pixels differ from eacp-canvas's and the first that does (x
 // and row from the bottom), or "unsupported" / "tooWide", or
 // "unsupportedOnCompute" for a scene eacp-canvas draws and the compute canvas
-// does not (a stroke at most a pixel wide).
+// does not (a stroke at most a pixel wide, or a gradient).
 
 #include "Common.h"
 #include "ComputeCommon.h"
