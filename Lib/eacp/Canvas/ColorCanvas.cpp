@@ -7,26 +7,29 @@ namespace eacp::Canvas
 {
 namespace
 {
-PixelBox intersectBoxes(const PixelBox& a, const PixelBox& b)
+constexpr auto largestShapeBox = std::int64_t {1} << 26;
+
+std::int64_t pixelCountOf(const PixelBox& box)
 {
-    auto box = PixelBox {std::max(a.left, b.left),
-                         std::max(a.top, b.top),
-                         std::min(a.right, b.right),
-                         std::min(a.bottom, b.bottom)};
-
-    if (box.left >= box.right || box.top >= box.bottom)
-        return {};
-
-    return box;
+    return (std::int64_t) (box.right - box.left) * (box.bottom - box.top);
 }
 
-// The rect grown to whole pixels, its part in the bitmap.
-PixelBox wholePixelsOf(const Rect& rect, int width, int height)
+PixelBox boxAround(const PixelBox& a, const PixelBox& b)
 {
-    auto within = [](double position, int size)
-    { return position > 0.0 ? (int) std::min(position, (double) size) : 0; };
-    auto column = [&](double x) { return within(x, width); };
-    auto row = [&](double y) { return height - within(y, height); };
+    return {std::min(a.left, b.left),
+            std::min(a.top, b.top),
+            std::max(a.right, b.right),
+            std::max(a.bottom, b.bottom)};
+}
+
+// The rect grown to whole pixels, its part in `area` of a canvas `height` high.
+PixelBox wholePixelsOf(const Rect& rect, const PixelBox& area, int height)
+{
+    auto within = [](double position, int low, int high)
+    { return position > low ? (int) std::min(position, (double) high) : low; };
+    auto column = [&](double x) { return within(x, area.left, area.right); };
+    auto row = [&](double y)
+    { return height - within(y, height - area.bottom, height - area.top); };
 
     auto oppositeX = rect.x + rect.width;
     auto oppositeY = rect.y + rect.height;
@@ -37,14 +40,30 @@ PixelBox wholePixelsOf(const Rect& rect, int width, int height)
             row(std::floor(std::min(rect.y, oppositeY)))};
 }
 
+Path moved(const Path& path, const ShadowShift& shift)
+{
+    auto isStill = shift.right == 0 && shift.up == 0;
+    auto move =
+        Transform {1.0, 0.0, 0.0, 1.0, (double) shift.right, (double) shift.up};
+    return isStill ? path : transformed(path, move);
+}
+
+bool isVisible(const Shadow& shadow, double casterAlpha)
+{
+    return (float) (shadow.alpha * casterAlpha) * 255.0f >= 1.0f;
+}
+
 int alphaByteOf(double alpha)
 {
     return premultiply(1.0, 1.0, 1.0, alpha).a;
 }
 } // namespace
 
-ColorCanvas::Surface::Surface(const PixelBox& boxToUse, BitmapAlpha alphaToUse)
+ColorCanvas::Surface::Surface(const PixelBox& boxToUse,
+                              const PixelBox& frameToUse,
+                              BitmapAlpha alphaToUse)
     : box(boxToUse)
+    , frame(frameToUse)
     , bitmap(boxToUse.right - boxToUse.left, boxToUse.bottom - boxToUse.top)
     , alpha(alphaToUse)
 {
@@ -58,7 +77,9 @@ Rgba8& ColorCanvas::Surface::at(int x, int rowFromTop)
 ColorCanvas::ColorCanvas(int widthToUse, int heightToUse, BitmapAlpha alphaToUse)
     : width(widthToUse)
     , height(heightToUse)
-    , base({0, 0, widthToUse, heightToUse}, alphaToUse)
+    , base({0, 0, widthToUse, heightToUse},
+           {0, 0, widthToUse, heightToUse},
+           alphaToUse)
 {
 }
 
@@ -82,14 +103,43 @@ void ColorCanvas::setBlendMode(BlendMode mode)
     state.mode = mode;
 }
 
+void ColorCanvas::setShadow(
+    Point offset, double blur, double red, double green, double blue, double alpha)
+{
+    state.shadow = Shadow {offset, blur, red, green, blue, alpha};
+}
+
+void ColorCanvas::clearShadow()
+{
+    state.shadow.reset();
+}
+
 void ColorCanvas::fill(const Path& path, FillRule rule)
 {
-    paint(state.clip.fill(path, rule, getPlace()), state.fill);
+    auto within = [&](const BitmapPlace& place)
+    { return coverageOf(path, rule, place); };
+    auto clipped =
+        [&](const std::optional<PixelBox>& shadowedClip, const ShadowShift& shift)
+    { return state.clip.fill(moved(path, shift), rule, getPlace(), shadowedClip); };
+    draw({within, clipped, true}, state.fill);
 }
 
 void ColorCanvas::fillRect(const Rect& rect)
 {
-    paint(state.clip.fillRect(rect, width, height), state.fill);
+    auto within = [&](const BitmapPlace& place)
+    { return coverageOfFillRect(rect, place); };
+    auto clipped =
+        [&](const std::optional<PixelBox>& shadowedClip, const ShadowShift& shift)
+    {
+        if (!shadowedClip)
+            return state.clip.fillRect(rect, getPlace());
+
+        auto shifted = quantizedFillRect(rect);
+        shifted.x += shift.right;
+        shifted.y += shift.up;
+        return state.clip.fillRect(shifted, getPlace(), shadowedClip);
+    };
+    draw({within, clipped, true}, state.fill);
 }
 
 void ColorCanvas::stroke(const Path& path,
@@ -102,19 +152,39 @@ void ColorCanvas::stroke(const Path& path,
     if (!device || place.isEmpty())
         return;
 
-    if (!device->thin)
+    auto thinWithin = [&](const BitmapPlace& bitmap)
     {
-        paint(state.clip.fill(device->outline, FillRule::nonZero, place),
-              state.stroke);
-        return;
-    }
+        auto moved = deviceStroke(path, style, bitmap.toBitmap().after(transform));
 
-    if (!place.isWholeCanvas())
-        device = deviceStroke(path, style, place.toBitmap().after(transform));
+        if (!moved)
+            return ShapeCoverage {{bitmap.width(), bitmap.height()}};
 
-    paint(state.clip.apply(place.onCanvas(
-              strokeCoverage(*device, place.width(), place.height()))),
-          state.stroke);
+        return ShapeCoverage {
+            strokeCoverage(*moved, bitmap.width(), bitmap.height())};
+    };
+
+    auto within = [&](const BitmapPlace& bitmap)
+    {
+        return device->thin ? thinWithin(bitmap)
+                            : coverageOf(device->outline, FillRule::nonZero, bitmap);
+    };
+
+    auto clipped =
+        [&](const std::optional<PixelBox>& shadowedClip, const ShadowShift& shift)
+    {
+        if (!device->thin)
+            return state.clip.fill(moved(device->outline, shift),
+                                   FillRule::nonZero,
+                                   place,
+                                   shadowedClip);
+
+        auto coverage = place.isWholeCanvas()
+                            ? strokeCoverage(*device, width, height)
+                            : thinWithin(place).mask;
+        return state.clip.apply(place.inFrame(std::move(coverage)), place);
+    };
+
+    draw({within, clipped}, state.stroke);
 }
 
 void ColorCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point pen)
@@ -127,9 +197,89 @@ void ColorCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point 
     if (place.isEmpty())
         return;
 
-    auto coverage = rasterizeGlyph(
-        outline, inked, place.toBitmap().apply(pen), place.width(), place.height());
-    paint(state.clip.apply(place.onCanvas(std::move(coverage))), state.fill);
+    auto within = [&](const BitmapPlace& bitmap)
+    {
+        return ShapeCoverage {rasterizeGlyph(outline,
+                                             inked,
+                                             bitmap.toBitmap().apply(pen),
+                                             bitmap.width(),
+                                             bitmap.height())};
+    };
+    auto clipped = [&](const std::optional<PixelBox>&, const ShadowShift&)
+    { return state.clip.apply(place.inFrame(within(place).mask), place); };
+    draw({within, clipped}, state.fill);
+}
+
+void ColorCanvas::draw(const Shape& shape, const Ink& ink)
+{
+    if (state.shadow && state.shadow->alpha > 0.0)
+        drawWithShadow(shape, ink, *state.shadow);
+    else
+        paint(shape.clipped(std::nullopt, {}), ink);
+}
+
+void ColorCanvas::drawWithShadow(const Shape& shape,
+                                 const Ink& ink,
+                                 const Shadow& shadow)
+{
+    auto clipBox = getClipPixelBox();
+
+    if (!clipBox)
+        return;
+
+    auto weights = shadowWeights(shadowRadius(shadow.blur));
+    auto shapeBox = shadowedShapeBox(*clipBox, shadow);
+    auto isShared = pixelCountOf(shapeBox) <= largestShapeBox;
+    auto place = BitmapPlace {isShared ? shapeBox
+                                       : shadowCasterBox(*clipBox, shadow, weights),
+                              getTarget().frame,
+                              width,
+                              height};
+    auto coverage = shape.within(place);
+    auto shadowInk =
+        Ink {shadow.red, shadow.green, shadow.blue, shadow.alpha * ink.alpha};
+    auto isClearingFill = shape.isFill && state.mode == BlendMode::clear;
+    auto castingAlpha = isClearingFill ? 1.0 : ink.alpha * state.globalAlpha;
+
+    if (isVisible(shadow, castingAlpha))
+    {
+        auto shift = shadowShiftOf(shadow);
+        auto isSharpBox = coverage.isBox && weights.size() == 1;
+        auto throughClip = [&]
+        {
+            if (isSharpBox && state.clip.isPartialRect())
+                return shape.clipped(clipBox, shift);
+
+            auto cast = castShadow(
+                coverage.mask, place.box, shift, weights, *clipBox, place.frame);
+            return state.clip.apply(std::move(cast), place, isSharpBox);
+        };
+        paint(throughClip(), shadowInk);
+    }
+
+    if (isShared && !coverage.isBox)
+        paint(state.clip.apply(place.inFrame(std::move(coverage.mask)), place), ink);
+    else
+        paint(shape.clipped(clipBox, {}), ink);
+}
+
+void ColorCanvas::castImageShadow(const Mask& caster, const PixelBox& casterBox)
+{
+    auto clipBox = getClipPixelBox();
+
+    if (!clipBox || !isVisible(*state.shadow, state.globalAlpha))
+        return;
+
+    const auto& shadow = *state.shadow;
+    auto place = getPlace();
+    auto cast = castShadow(caster,
+                           casterBox,
+                           shadowShiftOf(shadow),
+                           shadowWeights(shadowRadius(shadow.blur)),
+                           *clipBox,
+                           place.frame);
+    paint(state.clip.apply(std::move(cast), place),
+          {shadow.red, shadow.green, shadow.blue, shadow.alpha});
 }
 
 void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
@@ -140,8 +290,7 @@ void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
 {
     using Place = GradientSample::Place;
 
-    auto coverage = getClipCoverage();
-    auto box = getClipPixelBox();
+    auto box = getShadingBox();
 
     if (!box)
         return;
@@ -170,7 +319,7 @@ void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
     };
 
     auto tileColumn = [&](int x, int) { return plan->tileColumn(x); };
-    paintShading(colourAt, tileColumn, plan->tileOrigin, coverage);
+    paintShading({colourAt, tileColumn, plan->tileOrigin}, *box);
 }
 
 void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
@@ -183,8 +332,7 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
 {
     using Place = GradientSample::Place;
 
-    auto coverage = getClipCoverage();
-    auto box = getClipPixelBox();
+    auto box = getShadingBox();
 
     if (!box)
         return;
@@ -236,12 +384,33 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     auto tileColumn = [&](int x, int row)
     { return plan->tileColumn(x, row, place.height()); };
 
-    paintShading(colourAt, tileColumn, plan->tileOrigin, coverage);
+    paintShading({colourAt, tileColumn, plan->tileOrigin}, *box);
 }
 
 Mask ColorCanvas::getClipCoverage() const
 {
-    return state.clip.apply(Mask {width, height, 255});
+    return getClipCoverageOf({width, height});
+}
+
+Mask ColorCanvas::getClipCoverageOf(const BitmapPlace& place) const
+{
+    auto framed = place.framePlace();
+    return state.clip.apply(Mask {framed.width(), framed.height(), 255}, place);
+}
+
+std::optional<PixelBox> ColorCanvas::getShadingBox() const
+{
+    auto box = getClipPixelBox();
+
+    if (!box || !castsShadow())
+        return box;
+
+    return shadowedShapeBox(*box, *state.shadow);
+}
+
+bool ColorCanvas::castsShadow() const
+{
+    return state.shadow && isVisible(*state.shadow, 1.0);
 }
 
 std::optional<PixelBox> ColorCanvas::getClipPixelBox() const
@@ -249,40 +418,67 @@ std::optional<PixelBox> ColorCanvas::getClipPixelBox() const
     return state.clip.getPixelBox(getPlace());
 }
 
-void ColorCanvas::paintShading(
-    const std::function<std::optional<Rgba16>(int x, int rowFromTop)>& colourAt,
-    const std::function<int(int x, int rowFromTop)>& tileColumn,
-    std::array<int, 2> tileOrigin,
-    const Mask& clipCoverage)
+std::optional<Rgba8>
+    ColorCanvas::Shading::at(int x, int rowFromTop, int leftOfBox) const
 {
-    auto alpha = alphaByteOf(state.globalAlpha);
-    auto& target = getTarget();
+    auto colour = colourAt(x, rowFromTop);
+
+    if (!colour)
+        return std::nullopt;
+
+    auto firstColumn = std::max(tileOrigin[0], leftOfBox);
+    auto column =
+        firstColumn - tileOrigin[0] + tileColumn(x - firstColumn, rowFromTop);
+    return dither(*colour, column, rowFromTop - tileOrigin[1]);
+}
+
+void ColorCanvas::paintShading(const Shading& shading, const PixelBox& shadingBox)
+{
     auto clipBox = getClipPixelBox();
 
     if (!clipBox)
         return;
 
-    auto box = getPlace().toBitmap(*clipBox);
+    auto place = getPlace();
+
+    if (castsShadow())
+    {
+        auto casterBox = intersectBoxes(shadingBox, place.box);
+        auto box = place.toBitmap(casterBox);
+        auto caster = Mask {box.right - box.left, box.bottom - box.top};
+
+        for (auto row = 0; row < caster.height; ++row)
+            for (auto x = 0; x < caster.width; ++x)
+                if (auto source = shading.at(box.left + x, box.top + row, box.left))
+                    caster.at(x, row) = source->a;
+
+        castImageShadow(caster, casterBox);
+    }
+
+    auto alpha = alphaByteOf(state.globalAlpha);
+    auto& target = getTarget();
+    auto clipCoverage = getClipCoverageOf(place);
+    auto box = place.toBitmap(*clipBox);
+    auto toFrameColumn = place.box.left - place.frame.left;
+    auto toFrameRow = place.box.top - place.frame.top;
 
     for (auto row = box.top; row < box.bottom; ++row)
         for (auto x = box.left; x < box.right; ++x)
         {
             auto covered =
-                (int) clipCoverage.at(target.box.left + x, target.box.top + row);
+                (int) clipCoverage.at(x + toFrameColumn, row + toFrameRow);
 
             if (covered == 0)
                 continue;
 
-            auto colour = colourAt(x, row);
+            auto source = shading.at(x, row, box.left);
 
-            if (!colour)
+            if (!source)
                 continue;
 
-            auto source = dither(
-                *colour, tileColumn(x - tileOrigin[0], row), row - tileOrigin[1]);
             auto& pixel = target.bitmap.at(x, row);
             pixel = blendShading(
-                pixel, source, alpha, covered, state.mode, target.alpha);
+                pixel, *source, alpha, covered, state.mode, target.alpha);
         }
 }
 
@@ -314,7 +510,9 @@ void ColorCanvas::paint(const Mask& coverage, const Ink& ink)
 
     for (auto row = target.box.top; row < target.box.bottom; ++row)
         for (auto x = target.box.left; x < target.box.right; ++x)
-            if (auto value = coverage.at(x, row); value != 0)
+            if (auto value =
+                    coverage.at(x - target.frame.left, row - target.frame.top);
+                value != 0)
             {
                 auto& pixel = target.at(x, row);
                 pixel = blend(pixel, source, value, state.mode, target.alpha);
@@ -328,28 +526,59 @@ ColorCanvas::Surface& ColorCanvas::getTarget()
 
 BitmapPlace ColorCanvas::getPlace() const
 {
-    return {layers.empty() ? base.box : layers.back().box, width, height};
+    const auto& target = layers.empty() ? base : layers.back();
+    return {target.box, target.frame, width, height};
 }
 
 void ColorCanvas::beginLayer()
 {
-    openLayer({0, 0, width, height});
+    openLayer(getLayerArea());
 }
 
 void ColorCanvas::beginLayer(const Rect& rect)
 {
-    openLayer(wholePixelsOf(rect, width, height));
+    auto area = getLayerArea();
+    auto isGrown = castsShadow() && area != getClipPixelBox();
+
+    if (!isGrown || area == PixelBox {})
+    {
+        openLayer(intersectBoxes(wholePixelsOf(rect, area, height), area));
+        return;
+    }
+
+    auto reach = shadowedShapeBox(area, *state.shadow);
+    auto whole = wholePixelsOf(rect, reach, height);
+    openLayer(intersectBoxes(shadowedShapeBox(whole, *state.shadow), area));
 }
 
-void ColorCanvas::openLayer(const PixelBox& area)
+PixelBox ColorCanvas::getLayerArea() const
 {
-    auto box = intersectBoxes(getClipPixelBox().value_or(PixelBox {}), area);
+    auto clipBox = getClipPixelBox();
+
+    if (!clipBox)
+        return {};
+
+    if (!castsShadow())
+        return *clipBox;
+
+    auto grown = shadowedShapeBox(*clipBox, *state.shadow);
+    auto frame = boxAround(getPlace().frame, grown);
+    return pixelCountOf(frame) <= largestShapeBox ? grown : *clipBox;
+}
+
+void ColorCanvas::openLayer(const PixelBox& box)
+{
+    auto frame = getTarget().frame;
+
+    if (box != PixelBox {})
+        frame = boxAround(frame, box);
 
     save();
     state.globalAlpha = 1.0;
     state.mode = BlendMode::normal;
     state.clip = {};
-    layers.add(Surface {box, BitmapAlpha::premultiplied});
+    state.shadow.reset();
+    layers.add(Surface {box, frame, BitmapAlpha::premultiplied});
 }
 
 void ColorCanvas::endLayer()
@@ -361,22 +590,38 @@ void ColorCanvas::endLayer()
 
     auto layer = std::move(layers.back());
     layers.erase(layers.end() - 1, layers.end());
+
+    if (castsShadow())
+        castLayerShadow(layer);
+
     paintLayer(layer);
+}
+
+void ColorCanvas::castLayerShadow(const Surface& layer)
+{
+    auto caster = Mask {layer.bitmap.width, layer.bitmap.height};
+
+    for (auto i = 0; i < caster.pixels.size(); ++i)
+        caster.pixels[i] = layer.bitmap.pixels[i].a;
+
+    castImageShadow(caster, layer.box);
 }
 
 void ColorCanvas::paintLayer(Surface& layer)
 {
     auto& target = getTarget();
     auto box = intersectBoxes(layer.box, target.box);
-    auto coverage = getClipCoverage();
-    auto edges = state.clip.getEdgesWithin(box);
+    auto coverage = getClipCoverageOf(getPlace());
+    auto clipBox = getClipPixelBox().value_or(PixelBox {});
+    auto edges = state.clip.getEdgesWithin(intersectBoxes(box, clipBox));
     auto isFaded = (float) state.globalAlpha < 1.0f;
     auto alpha = alphaByteOf(state.globalAlpha);
 
     for (auto row = box.top; row < box.bottom; ++row)
         for (auto x = box.left; x < box.right; ++x)
         {
-            auto covered = (int) coverage.at(x, row);
+            auto covered =
+                (int) coverage.at(x - target.frame.left, row - target.frame.top);
 
             if (covered == 0)
                 continue;

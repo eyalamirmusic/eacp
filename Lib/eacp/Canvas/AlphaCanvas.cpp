@@ -14,7 +14,7 @@ void AlphaCanvas::fill(const Path& path, FillRule rule)
 
 void AlphaCanvas::fillRect(const Rect& rect)
 {
-    paint(clipRegion.fillRect(rect, target.width, target.height));
+    paint(clipRegion.fillRect(rect, {target.width, target.height}));
 }
 
 void AlphaCanvas::stroke(const Path& path,
@@ -33,13 +33,15 @@ void AlphaCanvas::stroke(const Path& path,
         return;
     }
 
-    paint(clipRegion.apply(strokeCoverage(*device, target.width, target.height)));
+    paint(clipRegion.apply(strokeCoverage(*device, target.width, target.height),
+                           {target.width, target.height}));
 }
 
 void AlphaCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point pen)
 {
     paint(clipRegion.apply(
-        rasterizeGlyph(outline, style, pen, target.width, target.height)));
+        rasterizeGlyph(outline, style, pen, target.width, target.height),
+        {target.width, target.height}));
 }
 
 void AlphaCanvas::clip(const Path& path, FillRule rule)

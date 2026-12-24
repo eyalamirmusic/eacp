@@ -46,22 +46,25 @@ ColorBitmap pixelsOf(CanvasGPU::ComputeColorCanvas& canvas)
     return canvas.getBitmap();
 }
 
+// False when the canvas refuses the scene.
 template <typename CanvasType>
-void drawOnce(Run& run,
+bool drawOnce(Run& run,
               const Scene& scene,
               const Records& records,
               CanvasGPU::Backend backend)
 {
     auto pixels = std::optional<decltype(pixelsOf(std::declval<CanvasType&>()))> {};
+    auto isDrawn = false;
     run.seconds = secondsOf(
         [&]
         {
             auto canvas = CanvasType {scene.width, scene.height, backend};
-            replayOn(canvas, scene, records);
+            isDrawn = replayOn(canvas, scene, records);
             run.targetSeconds = secondsOf([&] { pixels = pixelsOf(canvas); });
             run.stats = canvas.statistics();
         });
     run.bytes = bytesOf(*pixels);
+    return isDrawn;
 }
 } // namespace
 
@@ -124,17 +127,19 @@ int main(int argc, char* argv[])
             }
 
             const auto* expected = &replayed->first;
+            std::sort(cpuTimes.begin(), cpuTimes.end());
 
             auto runs = Vector<Run> {};
+            auto isRefused = false;
 
             try
             {
-                for (auto r = 0; r < repeats; ++r)
+                for (auto r = 0; r < repeats && !isRefused; ++r)
                     if (isColorFormat(scene.format))
-                        drawOnce<CanvasGPU::ComputeColorCanvas>(
+                        isRefused = !drawOnce<CanvasGPU::ComputeColorCanvas>(
                             runs.create(), scene, records, backend);
                     else
-                        drawOnce<CanvasGPU::ComputeCanvas>(
+                        isRefused = !drawOnce<CanvasGPU::ComputeCanvas>(
                             runs.create(), scene, records, backend);
             }
             catch (const std::exception& error)
@@ -146,7 +151,16 @@ int main(int argc, char* argv[])
             if (useDevice)
                 CanvasComputeCommon::requireSameDevice(scene.name);
 
-            std::sort(cpuTimes.begin(), cpuTimes.end());
+            if (isRefused)
+            {
+                std::printf("%s %d %d %.2f unsupportedOnCompute\n",
+                            scene.name.c_str(),
+                            scene.width,
+                            scene.height,
+                            1000 * cpuTimes[repeats / 2]);
+                continue;
+            }
+
             std::sort(runs.begin(),
                       runs.end(),
                       [](const Run& a, const Run& b)

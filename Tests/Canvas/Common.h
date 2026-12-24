@@ -246,10 +246,10 @@ concept PaintsGradients = requires(CanvasType canvas) {
                               Transform {});
 };
 
-// Whether a canvas drew a gradient: one that may refuse a gradient returns
-// false for it, having drawn nothing.
+// Whether a canvas drew a gradient or a layer: one that may refuse returns false
+// for it, having drawn nothing.
 template <typename Draw>
-bool drewGradient(Draw&& draw)
+bool wasDrawn(Draw&& draw)
 {
     if constexpr (std::is_same_v<std::invoke_result_t<Draw>, bool>)
         return draw();
@@ -316,6 +316,18 @@ inline bool usesLayers(const Scene& scene)
     return std::any_of(scene.commands.begin(),
                        scene.commands.end(),
                        [](const auto& words) { return isLayerCommand(words[0]); });
+}
+
+template <typename CanvasType>
+concept CastsShadows = requires(CanvasType canvas) {
+    canvas.setShadow(Point {}, 0.0, 0.0, 0.0, 0.0, 1.0);
+};
+
+inline bool usesShadows(const Scene& scene)
+{
+    return std::any_of(scene.commands.begin(),
+                       scene.commands.end(),
+                       [](const auto& words) { return words[0] == "shadow"; });
 }
 
 // The graphics state a scene's stroke commands set, saved and restored with the
@@ -517,7 +529,9 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
             {
                 if (command == "endlayer")
                 {
-                    canvas.endLayer();
+                    if (!wasDrawn([&] { return canvas.endLayer(); }))
+                        return false;
+
                     restoreStrokeState();
                     continue;
                 }
@@ -531,6 +545,14 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 
                 savedStrokeStates.add(strokeState);
             }
+            else
+                return false;
+        }
+        else if (command == "shadow")
+        {
+            if constexpr (CastsShadows<CanvasType>)
+                canvas.setShadow(
+                    point(1), number(3), number(4), number(5), number(6), number(7));
             else
                 return false;
         }
@@ -584,7 +606,7 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 
             if constexpr (PaintsGradients<CanvasType>)
             {
-                auto drew = drewGradient(
+                auto drew = wasDrawn(
                     [&]
                     {
                         return canvas.drawLinearGradient(
@@ -610,7 +632,7 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
 
             if constexpr (PaintsGradients<CanvasType>)
             {
-                auto drew = drewGradient(
+                auto drew = wasDrawn(
                     [&]
                     {
                         return canvas.drawRadialGradient(

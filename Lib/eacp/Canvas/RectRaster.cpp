@@ -52,10 +52,10 @@ AxisCoverage boxAxisCoverage(std::int64_t lo, std::int64_t hi, int count)
 
 constexpr auto fillRectScale = 256;
 
-std::int64_t quantizeFillRect(double v, int count)
+std::int64_t quantizeFillRect(double v, int first, int count)
 {
-    auto limited = std::clamp(v, -1.0, count + 1.0);
-    return (std::int64_t) std::floor(limited * fillRectScale + 0.5);
+    auto limited = std::clamp(v, first - 1.0, (double) first + count + 1.0);
+    return (std::int64_t) std::trunc(limited * fillRectScale + 0.5);
 }
 
 // The 8-bit coverage of a span's lower and upper side within each pixel, full
@@ -96,8 +96,8 @@ Vector<SideCoverage> boxSides(std::int64_t lo, std::int64_t hi, int count)
 
 Vector<SideCoverage> fillRectSides(double lo, double hi, int count)
 {
-    auto qLo = quantizeFillRect(lo, count);
-    auto qHi = quantizeFillRect(hi, count);
+    auto qLo = quantizeFillRect(lo, 0, count);
+    auto qHi = quantizeFillRect(hi, 0, count);
     auto sides = Vector<SideCoverage> {};
     sides.resize(count);
 
@@ -213,18 +213,18 @@ Rect normalized(const Rect& rect)
     return {left, bottom, std::abs(rect.width), std::abs(rect.height)};
 }
 
-Vector<int> fillRectAxisCoverage(double lo, double hi, int count)
+Vector<int> fillRectAxisCoverage(double lo, double hi, int first, int count)
 {
     constexpr auto scale = fillRectScale;
-    auto qLo = quantizeFillRect(lo, count);
-    auto qHi = quantizeFillRect(hi, count);
+    auto qLo = quantizeFillRect(lo, first, count);
+    auto qHi = quantizeFillRect(hi, first, count);
     auto axis = Vector<int> {};
     axis.resize(count, 0);
 
     for (auto p = 0; p < count; ++p)
     {
-        auto covered = std::min(qHi, (std::int64_t) (p + 1) * scale)
-                       - std::max(qLo, (std::int64_t) p * scale);
+        auto start = ((std::int64_t) first + p) * scale;
+        auto covered = std::min(qHi, start + scale) - std::max(qLo, start);
         axis[p] = (int) std::max(covered - 1, std::int64_t {0});
     }
 
@@ -304,6 +304,39 @@ MaskWindow
             height - up.end};
 }
 
+bool isWhole(double v)
+{
+    return (std::int64_t) std::floor(v * fillRectScale + 0.5) % fillRectScale == 0;
+}
+
+// The pixels an axis of a shape, or of a clip, touches.
+AxisRange pixelsBetween(std::int64_t lo, std::int64_t hi, std::int64_t scale)
+{
+    return {(int) floorDiv(lo, scale), (int) floorDiv(hi - 1, scale) + 1};
+}
+
+// Whether a shape with a shadow gets the clip's last coverage in its last pixel.
+bool takesClipsLastSide(const AxisRange& shape, const AxisRange& clip)
+{
+    return shape.first < clip.first && shape.end > clip.first
+           && shape.end <= clip.end;
+}
+
+int lastSideOf(double clipLo, double clipHi, const AxisRange& clip, int count)
+{
+    return fillRectSides(clipLo, clipHi, count)[clip.end - 1].upper;
+}
+
+AxisRange columnsOf(const PixelBox& box)
+{
+    return {box.left, box.right};
+}
+
+AxisRange rowsFromBottom(const PixelBox& box, int height)
+{
+    return {height - box.bottom, height - box.top};
+}
+
 bool isVerticalSide(std::int64_t dx, std::int64_t dy)
 {
     return dy != 0 && abs(dx) * subpixelScale < abs(dy);
@@ -314,6 +347,12 @@ bool isHorizontalSide(std::int64_t dx, std::int64_t dy)
     return dy == 0 && dx != 0;
 }
 } // namespace
+
+bool hasWholeSides(const Rect& rect)
+{
+    return isWhole(rect.x) && isWhole(rect.y) && isWhole(rect.x + rect.width)
+           && isWhole(rect.y + rect.height);
+}
 
 std::optional<SubpixelBox> findAxisAlignedBox(const Vector<Polygon>& polygons)
 {
@@ -378,26 +417,109 @@ Mask rasterizeBox(const SubpixelBox& box, int width, int height)
 
 Mask rasterizeFillRect(const Rect& rect, int width, int height)
 {
-    auto r = normalized(rect);
-    return productMask(fillRectAxisCoverage(r.x, r.x + r.width, width),
-                       fillRectAxisCoverage(r.y, r.y + r.height, height));
+    return rasterizeFillRect(rect, PixelBox {0, 0, width, height}, height);
 }
 
-Mask rasterizeBox(const SubpixelBox& box, const Rect& clip, int width, int height)
+Mask rasterizeFillRect(const Rect& rect, const PixelBox& box, int height)
 {
-    auto c = normalized(clip);
-    return boxMask(clippedBoxAxis(box.left, box.right, c.x, c.x + c.width, width),
-                   clippedBoxAxis(box.bottom, box.top, c.y, c.y + c.height, height));
+    auto r = normalized(rect);
+    return productMask(
+        fillRectAxisCoverage(r.x, r.x + r.width, box.left, box.right - box.left),
+        fillRectAxisCoverage(
+            r.y, r.y + r.height, height - box.bottom, box.bottom - box.top));
 }
 
-Mask rasterizeFillRect(const Rect& rect, const Rect& clip, int width, int height)
+Rect quantizedFillRect(const Rect& rect)
+{
+    auto r = normalized(rect);
+    auto quantized = [](double v)
+    { return std::trunc(v * fillRectScale + 0.5) / fillRectScale; };
+    auto left = quantized(r.x);
+    auto bottom = quantized(r.y);
+    return {left,
+            bottom,
+            quantized(r.x + r.width) - left,
+            quantized(r.y + r.height) - bottom};
+}
+
+Mask rasterizeBox(const SubpixelBox& box,
+                  const Rect& clip,
+                  int width,
+                  int height,
+                  const std::optional<PixelBox>& shadowedClip)
+{
+    auto c = normalized(clip);
+    auto columns = clippedBoxAxis(box.left, box.right, c.x, c.x + c.width, width);
+    auto rows = clippedBoxAxis(box.bottom, box.top, c.y, c.y + c.height, height);
+
+    if (shadowedClip && !hasWholeSides(c))
+    {
+        auto adjust = [](AxisCoverage& axis,
+                         const AxisRange& shape,
+                         const AxisRange& pixels,
+                         double clipLo,
+                         double clipHi)
+        {
+            if (!takesClipsLastSide(shape, pixels))
+                return;
+
+            auto side = lastSideOf(clipLo, clipHi, pixels, axis.plain.size());
+            axis.plain[shape.end - 1] = side;
+            axis.widened[shape.end - 1] = side;
+        };
+
+        adjust(columns,
+               pixelsBetween(box.left, box.right, subpixelScale),
+               columnsOf(*shadowedClip),
+               c.x,
+               c.x + c.width);
+        adjust(rows,
+               pixelsBetween(box.bottom, box.top, subpixelScale),
+               rowsFromBottom(*shadowedClip, height),
+               c.y,
+               c.y + c.height);
+    }
+
+    return boxMask(columns, rows);
+}
+
+Mask rasterizeFillRect(const Rect& rect,
+                       const Rect& clip,
+                       int width,
+                       int height,
+                       const std::optional<PixelBox>& shadowedClip)
 {
     auto r = normalized(rect);
     auto c = normalized(clip);
-    return productMask(clippedAxis(fillRectSides(r.x, r.x + r.width, width),
-                                   fillRectSides(c.x, c.x + c.width, width)),
-                       clippedAxis(fillRectSides(r.y, r.y + r.height, height),
-                                   fillRectSides(c.y, c.y + c.height, height)));
+
+    auto axisOf = [&](double lo,
+                      double hi,
+                      double clipLo,
+                      double clipHi,
+                      int count,
+                      const AxisRange& pixels)
+    {
+        auto axis = clippedAxis(fillRectSides(lo, hi, count),
+                                fillRectSides(clipLo, clipHi, count));
+        auto shape = pixelsBetween(quantizeFillRect(lo, 0, count),
+                                   quantizeFillRect(hi, 0, count),
+                                   fillRectScale);
+
+        if (shadowedClip && !hasWholeSides(c) && takesClipsLastSide(shape, pixels))
+            axis[shape.end - 1] = lastSideOf(clipLo, clipHi, pixels, count);
+
+        return axis;
+    };
+
+    auto pixels = shadowedClip.value_or(PixelBox {});
+    return productMask(
+        axisOf(r.x, r.x + r.width, c.x, c.x + c.width, width, columnsOf(pixels)),
+        axisOf(r.y,
+               r.y + r.height,
+               c.y,
+               c.y + c.height,
+               height,
+               rowsFromBottom(pixels, height)));
 }
 
 MaskWindow rasterizeBoxWindow(const SubpixelBox& box, int width, int height)
@@ -411,8 +533,8 @@ MaskWindow rasterizeBoxWindow(const SubpixelBox& box, int width, int height)
 MaskWindow rasterizeFillRectWindow(const Rect& rect, int width, int height)
 {
     auto r = normalized(rect);
-    return windowOf(fillRectAxisCoverage(r.x, r.x + r.width, width),
-                    fillRectAxisCoverage(r.y, r.y + r.height, height),
+    return windowOf(fillRectAxisCoverage(r.x, r.x + r.width, 0, width),
+                    fillRectAxisCoverage(r.y, r.y + r.height, 0, height),
                     height,
                     productMask);
 }

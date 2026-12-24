@@ -29,11 +29,32 @@ Mask rasterizeBox(const SubpixelBox& box, int width, int height);
 // coverage, then multiplied across.
 Mask rasterizeFillRect(const Rect& rect, int width, int height);
 
+// The same for the pixels of `box`, which may lie outside the bitmap, `height`
+// high. Left of and below the origin the rect's sides quantize towards it.
+Mask rasterizeFillRect(const Rect& rect, const PixelBox& box, int height);
+
+// The rect with its sides where rasterizeFillRect quantizes them.
+Rect quantizedFillRect(const Rect& rect);
+
+// Whether every side lies between pixels, to 1/256 pixel.
+bool hasWholeSides(const Rect& rect);
+
 // A box or a fillRect rect inside a clip made of rects alone: per axis and
 // pixel, the lower sides' 8-bit coverages multiplied, the upper sides' too, the
-// two added less 255, then multiplied across.
-Mask rasterizeBox(const SubpixelBox& box, const Rect& clip, int width, int height);
-Mask rasterizeFillRect(const Rect& rect, const Rect& clip, int width, int height);
+// two added less 255, then multiplied across. With `shadowedClip`, the pixels the
+// clip touches, the shape has a shadow: if a side of the clip is not whole, an axis
+// on which the shape starts in an earlier pixel than the clip gives the shape's last
+// pixel the clip's own last coverage.
+Mask rasterizeBox(const SubpixelBox& box,
+                  const Rect& clip,
+                  int width,
+                  int height,
+                  const std::optional<PixelBox>& shadowedClip = {});
+Mask rasterizeFillRect(const Rect& rect,
+                       const Rect& clip,
+                       int width,
+                       int height,
+                       const std::optional<PixelBox>& shadowedClip = {});
 
 // The part of a width x height coverage mask that holds every pixel other
 // than zero: `mask`, its top-left pixel at column `left` and row `top` from

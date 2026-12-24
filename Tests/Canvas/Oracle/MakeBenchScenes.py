@@ -12,8 +12,9 @@ three glyphs, restore; bench/gradientcards is a page-high linear gradient
 under 720 cards, each clipped to its rounded or plain rect and filled with a
 linear or radial gradient; bench/thinlines is lines at most a pixel wide in
 rgba: a grid of 1 and 0.5 px lines, 12 chart-like polylines of 600 points,
-10 dashed lines, 80 thin curves and 20 thin ellipses. Replay them with
-gheldout2.bin as the records.
+10 dashed lines, 80 thin curves and 20 thin ellipses; bench/shadow/<blur> is
+one 400x300 rounded rect without a shadow and with one of blur 4, 20 and 60,
+which only eacp-canvas draws. Replay them with gheldout2.bin as the records.
 """
 import math
 import random
@@ -265,6 +266,18 @@ def shape(lines, rng, w, h, size):
     lines.append(rng.choice(["fill", "fill", "eofill"]))
 
 
+def shadows(lines, name):
+    for blur in (None, 4, 20, 60):
+        lines.append(f"scene {name}/{'none' if blur is None else blur} 560 460 rgba")
+        lines.append("fillcolor 0.96 0.94 0.89 1.0")
+        lines.append("fillrect 0 0 560 460")
+        if blur is not None:
+            lines.append(f"shadow 0 -6 {blur} 0 0 0 0.4")
+        lines.append("fillcolor 1.0 1.0 1.0 1.0")
+        lines.append("rrect 80 80 400 300 16 16")
+        lines.append("fill")
+
+
 def main():
     glyphSource, out = sys.argv[1:3]
     ids = glyphsOf(glyphSource)
@@ -288,6 +301,7 @@ def main():
     clipCards(lines, ids, "bench/clipcards")
     gradientCards(lines, "bench/gradientcards")
     thinLines(lines, "bench/thinlines")
+    shadows(lines, "bench/shadow")
     open(out, "w").write("\n".join(lines) + "\n")
 
 

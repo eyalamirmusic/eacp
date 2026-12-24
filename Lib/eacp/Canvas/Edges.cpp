@@ -37,6 +37,17 @@ bool isBelowSlopeResolution(std::int64_t minor, std::int64_t major)
     return abs(minor) * unit < abs(major);
 }
 
+// A bitmap coordinate snapped as the canvas's own, `first` pixels further on.
+std::int64_t snapFrom(double v, int first)
+{
+    if (v + first >= 0.0)
+        return snapToSubpixel(v);
+
+    constexpr auto limit = 1073741824.0;
+    auto onCanvas = std::max(v + first, -limit);
+    return (std::int64_t) std::trunc(onCanvas * unit + 0.5) - first * unit;
+}
+
 int rowOf(std::int64_t y0, std::int64_t y1)
 {
     return (int) floorDiv(std::min(y0, y1), unit);
@@ -72,6 +83,7 @@ struct EdgeStepper::Impl
 
     int width = 0;
     int height = 0;
+    EdgeOrigin origin;
     Vector<EdgePiece> piecesByEdge;
 
     Vector<ClippedEdge> parts;
@@ -90,7 +102,7 @@ void EdgeStepper::Impl::addEdge(Point from, Point to)
         || std::min(from.y, to.y) >= top)
         return;
 
-    if (std::floor(from.y * unit + 0.5) == std::floor(to.y * unit + 0.5))
+    if (snapFrom(from.y, origin.bottom) == snapFrom(to.y, origin.bottom))
         return;
 
     auto xAtY = [&](double y)
@@ -141,8 +153,8 @@ void EdgeStepper::Impl::addEdge(Point from, Point to)
 
         auto topWasClipped =
             (e.y1 == top && to.y > top) || (e.y0 == top && from.y > top);
-        walk({snapToSubpixel(e.x0), snapToSubpixel(e.y0)},
-             {snapToSubpixel(e.x1), snapToSubpixel(e.y1)},
+        walk({snapFrom(e.x0, origin.left), snapFrom(e.y0, origin.bottom)},
+             {snapFrom(e.x1, origin.left), snapFrom(e.y1, origin.bottom)},
              topWasClipped);
     }
 }
@@ -379,10 +391,16 @@ std::int64_t snapToSubpixel(double v)
                                      + 0.5);
 }
 
-EdgePieces buildEdgePieces(const Vector<Polygon>& polygons, int width, int height)
+EdgePieces buildEdgePieces(const Vector<Polygon>& polygons,
+                           int width,
+                           int height,
+                           const EdgeOrigin& origin)
 {
     auto result = EdgePieces {};
-    EdgeStepper {}.build(polygons, width, height, result);
+    auto stepper = EdgeStepper {};
+    stepper.step(
+        polygons, {.end = {.polygon = polygons.size()}}, width, height, origin);
+    stepper.impl->piecesByRow(result);
 
     return result;
 }
@@ -397,10 +415,12 @@ void EdgeStepper::clear()
 void EdgeStepper::step(const Vector<Polygon>& polygons,
                        const EdgeRange& edges,
                        int width,
-                       int height)
+                       int height,
+                       const EdgeOrigin& origin)
 {
     impl->width = width;
     impl->height = height;
+    impl->origin = origin;
 
     const auto& [first, end] = edges;
 

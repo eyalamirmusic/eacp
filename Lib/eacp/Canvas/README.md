@@ -37,7 +37,8 @@ const auto& mask = canvas.getMask();
 | `Clip.h` | `ClipRegion`: the clips so far, and fills' coverage through them. |
 | `ClipBounds.h` | `ClipExtent`, `pixelsOfRect`, `pixelsOfOutline`: the box of the pixels a clip touches, where a gradient's dither tile starts. |
 | `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `BitmapAlpha`, `ColorBitmap`. |
-| `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `drawLinearGradient`, `drawRadialGradient`, `clip`, `save`/`restore` on an RGBA bitmap. |
+| `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `drawLinearGradient`, `drawRadialGradient`, `setShadow`, `clip`, `save`/`restore` on an RGBA bitmap. |
+| `Shadow.h` | `Shadow`, `shadowWeights`, `castShadow`: a shape's coverage blurred and moved. |
 | `Gradient.h` | `GradientStop`, `GradientExtent`; `GradientRamp` (a gradient's colours per cell), `dither`, `LinearField`, `RadialField`, `LinearGradientCells` and `RadialGradientCells`: the pieces of CoreGraphics' gradient shading. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
 | `Stroke.h` | `StrokeStyle` (width, `LineCap`, `LineJoin`, miter limit, dashes); `strokeOutline` and `dashPath`, as `CGPathCreateCopyByStrokingPath` and `CGPathCreateCopyByDashingPath` build them; `deviceStroke` and `strokeCoverage`, a stroke as `CGContextStrokePath` draws it. |
@@ -427,6 +428,78 @@ Known differences from CoreGraphics:
   another clip's side, the layer's box can hold a row or column that
   CoreGraphics' does not (118 of 20,000 clips made to nearly touch, landed
   with the clips off).
+
+## Shadows
+
+`ColorCanvas::setShadow(offset, blur, r, g, b, a)` gives every fill, stroke,
+glyph, gradient and layer a shadow until `clearShadow()`, as
+`CGContextSetShadowWithColor` does. It is saved state, and `beginLayer` starts
+without one.
+
+- The shadow is painted first, as a solid fill in the current mode through its
+  blurred coverage and the clip; the shape is painted over it. Its alpha is
+  the shadow's times the fill's (or stroke's) times the global one, and below
+  1/255 it is left out.
+- In `clear` mode a fill's shadow is cast by the shadow's alpha alone. Strokes
+  and glyphs keep the rule above.
+- The offset moves by whole pixels, halves away from zero, y up. The CTM does
+  not apply to it.
+- The blur's radius is `ceil(blur)`, or 0 below 0.5. Its weights are
+  `floor(16384 k / sum)` with `k = exp(-2 (i / r)^2)`, applied to rows and then
+  to columns, each rounded to 8 bits as `(sum + 8192) >> 14`.
+- The shape is rasterized in the clip's pixel box grown on each side by the
+  rounded offset, the rounded blur and one pixel, so parts outside the bitmap
+  cast. Above 2^26 pixels the shadow uses only the pixels that can reach the
+  clip, and the shape its ordinary route.
+- Left of and below the origin, coordinates snap towards it: a path's to
+  1/4096 pixel, a `fillRect`'s to 1/256.
+- Under a rect clip with a side between pixels, a box that starts in an earlier
+  pixel than the clip and ends no later than it takes the clip's own coverage
+  in its last column or row.
+
+A layer casts as one image, when it ends:
+
+- The shadow comes from the layer's alpha bytes and the shadow, global alpha,
+  mode and clip `endLayer` finds, in every mode, `clear` too. The layer is then
+  painted over it as it would be without one.
+- The layer's box is the clip's pixel box grown as a shape's is, by the shadow in
+  force at `beginLayer`. The rect of `beginLayer(rect)` grows the same way, so
+  what lies between it and the grown rect shows as well as casts. The box may
+  reach past the bitmap and an outer layer.
+- A shadow whose own alpha is below 1/255 neither casts nor grows a layer.
+- When the grown box would need masks above 2^26 pixels the layer keeps to the
+  clip, and only what lies there casts.
+
+A gradient casts by the alpha byte of its dithered colours, before the clip and
+the global alpha:
+
+- They are taken over the clip's pixel box, grown as above, within the bitmap or
+  open layer. Under a path clip the shadow fills the whole clip.
+- The dither tile starts at the grown box's corner, also when that is outside the
+  bitmap, for the gradient's own pixels too. Where the tile's columns are halved
+  or quartered (radial gradients from a point about their centre, and constant
+  rows) the halving counts from the first column drawn: the grown box's within
+  the bitmap for the shadow, the clip's for the gradient itself.
+
+Known differences from CoreGraphics in layers and gradients, over 1,120 held-out
+scenes each:
+
+- Layers: 15 of 4,324,470 pixels, by 1, where the coverage of what is in them
+  matches. The cause is not known.
+- Gradients: 223 of 4,587,286 pixels. 193 are the shadow of one pixel the
+  gradient colours differently. The others are nearly all pixels that differ
+  without the shadow too.
+- After an unbalanced `restore` in a layer, a path clip set outside it covers
+  nothing beyond the bitmap or layer it was set in.
+
+Known differences in shapes, over 1,680 held-out scenes and only where the
+shapes' coverage matches (203 of 6,519,857 pixels):
+
+- A `fillRect` in `clear` mode sometimes casts nothing in CoreGraphics (57
+  pixels, one scene). The condition is not known.
+- Boxes and polygons under a rect clip with a side between pixels can differ
+  along the clip's sides (105 pixels in four scenes, by up to 170).
+- The other 41 pixels differ by at most 4 but for one by 61, mostly by 1.
 
 ## Glyphs
 

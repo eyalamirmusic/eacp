@@ -4,6 +4,7 @@
 #include "Color.h"
 #include "Glyph.h"
 #include "Gradient.h"
+#include "Shadow.h"
 #include "Stroke.h"
 
 #include <functional>
@@ -28,6 +29,18 @@ public:
     void setAlpha(double alpha);
 
     void setBlendMode(BlendMode mode);
+
+    // CGContextSetShadowWithColor: everything drawn casts a shadow until clearShadow
+    // or restore, a layer as one image. The offset, y up, and the blur are in
+    // pixels, whatever the transform.
+    void setShadow(Point offset,
+                   double blur,
+                   double red,
+                   double green,
+                   double blue,
+                   double alpha = 1.0);
+    void clearShadow();
+    bool hasShadow() const { return state.shadow.has_value(); }
 
     void fill(const Path& path, FillRule rule = FillRule::nonZero);
     void fillRect(const Rect& rect);
@@ -62,18 +75,20 @@ public:
     // Intersects the clip with the path's coverage until the matching restore.
     void clip(const Path& path, FillRule rule = FillRule::nonZero);
 
-    // Saves and restores the clip, colours, alpha and blend mode.
+    // Saves and restores the clip, colours, alpha, blend mode and shadow.
     void save();
     void restore();
 
     // CGContextBeginTransparencyLayer: saves the state, then draws into a clear
-    // layer with an alpha of 1 and normal blending until endLayer. The layer
-    // covers the clip's pixels, within `rect` grown to whole pixels when given.
+    // layer with an alpha of 1, normal blending and no shadow until endLayer. The
+    // layer covers the clip's pixels, within `rect` grown to whole pixels when
+    // given, each as much larger as the shadow in force reaches.
     void beginLayer();
     void beginLayer(const Rect& rect);
 
-    // CGContextEndTransparencyLayer: restores the state, then draws the layer
-    // through its clip, alpha and blend mode. With no layer open it only restores.
+    // CGContextEndTransparencyLayer: restores the state, then draws the layer's
+    // shadow and the layer through its clip, alpha and blend mode. With no layer
+    // open it only restores.
     void endLayer();
 
     // The bitmap without the layers still open.
@@ -105,16 +120,37 @@ private:
         Ink stroke;
         double globalAlpha = 1.0;
         BlendMode mode = BlendMode::normal;
+        std::optional<Shadow> shadow;
+    };
+
+    struct Shape
+    {
+        // Its coverage of any bitmap, before the clip.
+        std::function<ShapeCoverage(const BitmapPlace&)> within;
+
+        // Its coverage of the canvas through the clip, whose pixel box is given
+        // when the shape has a shadow, moved by whole pixels.
+        std::function<Mask(const std::optional<PixelBox>& shadowedClip,
+                           const ShadowShift& shift)>
+            clipped;
+
+        // In clear mode a fill's own alpha cannot make its shadow too faint to cast.
+        bool isFill = false;
     };
 
     // A bitmap holding the pixels of `box` in the canvas.
     struct Surface
     {
-        Surface(const PixelBox& boxToUse, BitmapAlpha alphaToUse);
+        Surface(const PixelBox& boxToUse,
+                const PixelBox& frameToUse,
+                BitmapAlpha alphaToUse);
 
         Rgba8& at(int x, int rowFromTop);
 
         PixelBox box;
+
+        // The pixels the masks painted on it cover, the canvas's among them.
+        PixelBox frame;
         ColorBitmap bitmap;
         BitmapAlpha alpha;
     };
@@ -123,20 +159,43 @@ private:
     Surface& getTarget();
     BitmapPlace getPlace() const;
 
-    void openLayer(const PixelBox& area);
+    // Whether a shadow is set, with an alpha of at least 1/255.
+    bool castsShadow() const;
+
+    // The clip's pixels, and those that cast a shadow on them.
+    PixelBox getLayerArea() const;
+    void openLayer(const PixelBox& box);
+    void castLayerShadow(const Surface& layer);
     void paintLayer(Surface& layer);
 
+    Mask getClipCoverageOf(const BitmapPlace& place) const;
+
+    // Paints the shadow of an image whose alpha in the pixels of `casterBox` is
+    // `caster`.
+    void castImageShadow(const Mask& caster, const PixelBox& casterBox);
+
+    void draw(const Shape& shape, const Ink& ink);
+    void drawWithShadow(const Shape& shape, const Ink& ink, const Shadow& shadow);
     void paint(const Mask& coverage, const Ink& ink);
 
-    // Paints the clip's coverage with the dithered colour `colourAt` gives each
-    // pixel, nullopt where the gradient draws nothing; the dither tile starts at
-    // `tileOrigin` (column, row from the top), and `tileColumn` maps a column
-    // from there, in a row, to the tile's.
-    void paintShading(
-        const std::function<std::optional<Rgba16>(int x, int rowFromTop)>& colourAt,
-        const std::function<int(int x, int rowFromTop)>& tileColumn,
-        std::array<int, 2> tileOrigin,
-        const Mask& clipCoverage);
+    // A gradient's colours in the target's own pixels, nullopt where it draws
+    // nothing. The dither tile starts at `tileOrigin` (column, row from the top),
+    // which may be outside the target, and `tileColumn` maps a column counted from
+    // the first one drawn, in a row, to the tile's.
+    struct Shading
+    {
+        // For a pixel of a box whose first column is `leftOfBox`.
+        std::optional<Rgba8> at(int x, int rowFromTop, int leftOfBox) const;
+
+        std::function<std::optional<Rgba16>(int x, int rowFromTop)> colourAt;
+        std::function<int(int x, int rowFromTop)> tileColumn;
+        std::array<int, 2> tileOrigin;
+    };
+
+    // The pixels a gradient is laid out over: the clip's, and those that would cast
+    // a shadow on them.
+    std::optional<PixelBox> getShadingBox() const;
+    void paintShading(const Shading& shading, const PixelBox& shadingBox);
 
     int width = 0;
     int height = 0;

@@ -31,6 +31,9 @@ struct PixelBox
     bool operator==(const PixelBox&) const = default;
 };
 
+// The pixels in both boxes, an all-zero box when there are none.
+PixelBox intersectBoxes(const PixelBox& a, const PixelBox& b);
+
 // a * b / 255, rounded to nearest.
 std::uint8_t multiply255(int a, int b);
 

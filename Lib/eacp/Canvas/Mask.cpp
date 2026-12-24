@@ -1,5 +1,7 @@
 #include "Mask.h"
 
+#include <algorithm>
+
 namespace eacp::Canvas
 {
 Mask::Mask(int widthToUse, int heightToUse, std::uint8_t value)
@@ -17,6 +19,19 @@ std::uint8_t Mask::at(int x, int rowFromTop) const
 std::uint8_t& Mask::at(int x, int rowFromTop)
 {
     return pixels[rowFromTop * width + x];
+}
+
+PixelBox intersectBoxes(const PixelBox& a, const PixelBox& b)
+{
+    auto box = PixelBox {std::max(a.left, b.left),
+                         std::max(a.top, b.top),
+                         std::min(a.right, b.right),
+                         std::min(a.bottom, b.bottom)};
+
+    if (box.left >= box.right || box.top >= box.bottom)
+        return {};
+
+    return box;
 }
 
 std::uint8_t multiply255(int a, int b)

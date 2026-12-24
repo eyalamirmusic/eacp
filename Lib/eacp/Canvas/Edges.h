@@ -43,9 +43,20 @@ struct EdgePieces
     Vector<int> rowStarts;
 };
 
+// Where a bitmap's lower left pixel is on a canvas. Coordinates left of or below the
+// canvas's own origin snap towards it.
+struct EdgeOrigin
+{
+    int left = 0;
+    int bottom = 0;
+};
+
 // Clips each edge to the bitmap (parts left or right of it are moved onto its
 // side), snaps it, and steps it through the rows.
-EdgePieces buildEdgePieces(const Vector<Polygon>& polygons, int width, int height);
+EdgePieces buildEdgePieces(const Vector<Polygon>& polygons,
+                           int width,
+                           int height,
+                           const EdgeOrigin& origin = {});
 
 // Edge i of a polygon runs from its point i to the next.
 struct EdgePosition
@@ -73,7 +84,8 @@ public:
     void step(const Vector<Polygon>& polygons,
               const EdgeRange& edges,
               int width,
-              int height);
+              int height,
+              const EdgeOrigin& origin = {});
 
     // In the order the edges made them.
     const Vector<EdgePiece>& getPieces() const;
@@ -85,6 +97,11 @@ public:
                EdgePieces& result);
 
 private:
+    friend EdgePieces buildEdgePieces(const Vector<Polygon>& polygons,
+                                      int width,
+                                      int height,
+                                      const EdgeOrigin& origin);
+
     struct Impl;
     Pimpl<Impl> impl;
 };

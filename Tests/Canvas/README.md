@@ -66,8 +66,29 @@ random scenes recorded afterwards. Both come from `Oracle/MakeColorScenes.py`
 where `ColorCanvas`'s coverage matches every one of them, which isolates the
 colour arithmetic. A scene replays `fillcolor`, `alpha`, `blend` 0 to 27, and
 `linear` and `radial` gradients, and layers (`layer`, `layerrect x y w h`,
-`endlayer`); shadows and `text` are unsupported, as is a `layerrect` under a
-CTM. `ComputeColorCanvas` cases skip scenes with layers.
+`endlayer`), and `shadow dx dy blur r g b a`; `text` is unsupported, as is a
+`layerrect` under a CTM.
+`ComputeColorCanvas` cases skip scenes with layers or shadows.
+
+The shadow cases (`Canvas/Shadow/...`) replay `s1-probe1` (seed 24062) and
+`s1-heldout1` (seed 770311, recorded after the last code change) from
+`EACP_CANVAS_HELDOUT_DIR`, both from `Oracle/MakeShadowScenes.py`: 60 scenes a
+mode, compared where the coverage of the shape and the clip matches, and 300
+scenes of whole-pixel rects under changing state. The left out pixels are
+counted and bounded too. The state scenes leave out `clear`, where CoreGraphics
+casts or not depending on something not yet understood; the 60 `clear` scenes
+stay in. What the state scenes' own differences (630 of 1,228,800 pixels held
+out, by up to 6) come from is not isolated; one remains with its shadow removed.
+
+`imageProbe` and `imageHeldOut` replay `s2-probe1` (seed 31177) and
+`s2-heldout1` (seed 902417, recorded after the last code change), written by the
+same script with `images` after the seed: 40 layers and 40 gradients with
+shadows a mode, compared as above, and 300 scenes each of nested layers with
+shadows, clips and unbalanced saves, without and with gradients. The nested
+scenes are compared whole. Of the 70 held-out ones that differ, 63 first differ
+at a fill's own shadow or at a gradient, the other 7 where a layer lands, those
+by 1. `bytesOfALinearGradient`, `bytesOfARadialGradient` and
+`bytesOfALayerOnAnOpaqueBitmap` hold recorded bytes and need no recordings.
 
 The layer cases (`Canvas/Layer/...`) also replay `l1-probe1` (every mode,
 seed 40961, exact) and `l1-heldout2` (random nested layers, and gradients in
