@@ -22,24 +22,6 @@ PixelBox boxAround(const PixelBox& a, const PixelBox& b)
             std::max(a.bottom, b.bottom)};
 }
 
-// The rect grown to whole pixels, its part in `area` of a canvas `height` high.
-PixelBox wholePixelsOf(const Rect& rect, const PixelBox& area, int height)
-{
-    auto within = [](double position, int low, int high)
-    { return position > low ? (int) std::min(position, (double) high) : low; };
-    auto column = [&](double x) { return within(x, area.left, area.right); };
-    auto row = [&](double y)
-    { return height - within(y, height - area.bottom, height - area.top); };
-
-    auto oppositeX = rect.x + rect.width;
-    auto oppositeY = rect.y + rect.height;
-
-    return {column(std::floor(std::min(rect.x, oppositeX))),
-            row(std::ceil(std::max(rect.y, oppositeY))),
-            column(std::ceil(std::max(rect.x, oppositeX))),
-            row(std::floor(std::min(rect.y, oppositeY)))};
-}
-
 Path moved(const Path& path, const ShadowShift& shift)
 {
     auto isStill = shift.right == 0 && shift.up == 0;

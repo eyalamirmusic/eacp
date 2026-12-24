@@ -14,7 +14,10 @@ linear or radial gradient; bench/thinlines is lines at most a pixel wide in
 rgba: a grid of 1 and 0.5 px lines, 12 chart-like polylines of 600 points,
 10 dashed lines, 80 thin curves and 20 thin ellipses; bench/shadow/<blur> is
 one 400x300 rounded rect without a shadow and with one of blur 4, 20 and 60,
-which only eacp-canvas draws. Replay them with gheldout2.bin as the records.
+which only eacp-canvas draws; bench/layercards is 720 cards in a page-wide
+transparency layer, each a layer of its own at an alpha below 1, every fourth in
+multiply, with a rounded rect, a translucent ellipse and three glyphs. Replay
+them with gheldout2.bin as the records.
 """
 import math
 import random
@@ -278,6 +281,43 @@ def shadows(lines, name):
         lines.append("fill")
 
 
+def layerCards(lines, ids, name):
+    r = random.Random(19)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+    lines.append("fillcolor 0.93 0.94 0.96 1.0")
+    lines.append(f"fillrect 0 0 {WIDTH} {HEIGHT}")
+    lines.append(f"font {FONT} 26")
+    lines.append("smooth 0")
+    lines.append("subpixel 1")
+    columns, rows = 24, 30
+    cardWidth, cardHeight = WIDTH / columns, HEIGHT / rows
+
+    lines.append("layer")
+    for row in range(rows):
+        for column in range(columns):
+            x = column * cardWidth + 3
+            y = row * cardHeight + 3
+            w, h = cardWidth - 6, cardHeight - 6
+            lines.append("save")
+            lines.append(f"alpha {r.uniform(0.5, 0.95):.3f}")
+            lines.append(f"blend {1 if (row + column) % 4 == 0 else 0}")
+            lines.append(f"layerrect {x:.2f} {y:.2f} {w:.2f} {h:.2f}")
+            lines.append(f"fillcolor {r.random():.3f} {r.random():.3f} {r.random():.3f} 1.0")
+            lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 8 8")
+            lines.append("fill")
+            lines.append(f"fillcolor {r.random():.3f} {r.random():.3f} {r.random():.3f} 0.5")
+            lines.append(
+                f"ellipse {x + w * 0.4:.2f} {y - h * 0.3:.2f} {w:.2f} {h:.2f}"
+            )
+            lines.append("fill")
+            lines.append("fillcolor 0.05 0.05 0.08 1.0")
+            for k in range(3):
+                lines.append(f"glyph {r.choice(ids)} {x + 4 + 12 * k:.2f} {y + 12:.2f}")
+            lines.append("endlayer")
+            lines.append("restore")
+    lines.append("endlayer")
+
+
 def main():
     glyphSource, out = sys.argv[1:3]
     ids = glyphsOf(glyphSource)
@@ -302,6 +342,7 @@ def main():
     gradientCards(lines, "bench/gradientcards")
     thinLines(lines, "bench/thinlines")
     shadows(lines, "bench/shadow")
+    layerCards(lines, ids, "bench/layercards")
     open(out, "w").write("\n".join(lines) + "\n")
 
 

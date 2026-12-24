@@ -1737,7 +1737,7 @@ void HairlineKernel::define()
 }
 
 void PaintKernelBase::definePixel(
-    const std::function<void(const UInt& pixel, Var<UInt>& source)>& paint)
+    const std::function<void(const PixelPlace& pixel, Var<UInt>& source)>& paint)
 {
     auto thread = var(threadId() + firstPixel);
     auto index = var(select(thread.get() < pixelCount, thread.get(), firstPixel));
@@ -1749,7 +1749,7 @@ void PaintKernelBase::definePixel(
             auto x = var(rectLeft + index.get() % rectWidth);
             auto y = var(rectTop + index.get() / rectWidth);
             auto pixel = var(y.get() * canvasWidth + x.get());
-            auto i = pixel.get();
+            auto targetPixel = var(targetBase + y.get() * targetWidth + x.get());
             auto wx = var(x.get() - windowLeft);
             auto wy = var(y.get() - windowTop);
             auto inside =
@@ -1789,7 +1789,7 @@ void PaintKernelBase::definePixel(
             ifThen(mode == ribbonMode && source.get() != 0u,
                    [&] { atomicAdd(sums, sumsAt.get() + 3u, source.get()); });
 
-            paint(i, source);
+            paint({pixel.get(), targetPixel.get()}, source);
         });
 }
 
@@ -1810,8 +1810,10 @@ PaintKernel::PaintKernel()
 void PaintKernel::define()
 {
     definePixel(
-        [&](const UInt& i, Var<UInt>& source)
+        [&](const PixelPlace& pixel, Var<UInt>& source)
         {
+            const auto& i = pixel.onCanvas;
+            const auto& at = pixel.inTarget;
             auto slotPixel = var(clipBase + i);
 
             ifThen(mode == setClipMode,
@@ -1832,9 +1834,9 @@ void PaintKernel::define()
             ifThen(mode == paintMode,
                    [&]
                    {
-                       auto destination = target[i];
+                       auto destination = target[at];
                        write(target,
-                             i,
+                             at,
                              source.get()
                                  + destination * (255u - source.get()) / 255u);
                    });
@@ -1843,8 +1845,8 @@ void PaintKernel::define()
                    [&]
                    {
                        write(target,
-                             i,
-                             basicBlend({target[i], color, source.get(), blend}));
+                             at,
+                             basicBlend({target[at], color, source.get(), blend}));
                    });
         });
 }
@@ -1856,15 +1858,16 @@ AdvancedPaintKernel::AdvancedPaintKernel()
 
 void AdvancedPaintKernel::define()
 {
-    auto paint = [&](const UInt& i, Var<UInt>& source)
+    auto paint = [&](const PixelPlace& pixel, Var<UInt>& source)
     {
-        applyClip(i, source);
+        const auto& at = pixel.inTarget;
+        applyClip(pixel.onCanvas, source);
         ifThen(source.get() != 0u,
                [&]
                {
                    write(target,
-                         i,
-                         advancedBlend({target[i], color, source.get(), blend}));
+                         at,
+                         advancedBlend({target[at], color, source.get(), blend}));
                });
     };
 

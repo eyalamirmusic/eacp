@@ -84,6 +84,7 @@ struct CoverageStatistics
     int clipSpills = 0;
 
     int gradients = 0;
+    int layers = 0;
 };
 
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
@@ -146,6 +147,7 @@ public:
     struct Batch;
     struct Fill;
     struct PaintCall;
+    struct TargetPixels;
 
     // How a fill's coverage lands: PaintKernel's mode, clip rule, colour and
     // blend, the clip slots it reads and writes (in words), and for a thin
@@ -173,6 +175,30 @@ public:
 private:
     friend class ComputeColorCanvas;
 
+    // A path clipped to, drawn into `box`, after the clips before it.
+    struct ClipStep
+    {
+        Canvas::Path path;
+        Canvas::FillRule rule;
+        Canvas::PixelBox box;
+        std::shared_ptr<const ClipStep> previous;
+    };
+
+    // An open transparency layer: its box of the canvas, and the surface that holds
+    // the box's pixels from word 0 on, row by row (0 when the box is empty).
+    struct Layer
+    {
+        Canvas::PixelBox box;
+        int surface = 0;
+    };
+
+    // Surface 0 is the canvas; the others are reused from layer to layer.
+    struct Surface
+    {
+        std::int64_t words = 0;
+        bool isFree = true;
+    };
+
     // A saved clip: none, a slot of the clip buffer, or (spilled when the slots
     // ran out) its words on the CPU.
     struct SavedClip
@@ -182,8 +208,24 @@ private:
         std::optional<Vector<std::uint32_t>> words;
         std::optional<Canvas::Rect> rect;
         Canvas::ClipExtent extent;
+        std::shared_ptr<const ClipStep> steps;
     };
 
+    Canvas::PixelBox canvasBox() const;
+    Canvas::PixelBox targetBox() const;
+    Canvas::BitmapPlace getPlace() const;
+    TargetPixels targetPixels() const;
+    static TargetPixels pixelsOf(const Layer& layer);
+    int takeSurface(std::int64_t words);
+
+    // Saves the clip and draws unclipped on a clear layer over `box`.
+    void openLayer(const Canvas::PixelBox& box);
+
+    // Closes the last layer and blends it onto the target below through the clip.
+    void landLayer(double globalAlpha, Canvas::BlendMode mode);
+    Canvas::ClipEdges clipEdgesWithin(const Canvas::PixelBox& box) const;
+
+    Canvas::EdgePieces edgesInTarget(Vector<Canvas::Polygon> polygons) const;
     void drawPath(const Canvas::Path& path, Canvas::FillRule rule, Paint how);
     void drawStroke(const Canvas::Path& path,
                     const Canvas::StrokeStyle& style,
@@ -207,18 +249,24 @@ private:
                    Canvas::Point pen,
                    Paint how);
     unsigned clipRuleFor(bool coverageIsBox) const;
-    // Rows from the bottom in [fromRow, toRow) alone.
+    // Coverage counted from the corner of `box`, its rows from the bottom in
+    // [fromRow, toRow) alone.
     void coverEdges(const Canvas::EdgePieces& edges,
                     Canvas::FillRule rule,
                     const Paint& how,
+                    const Canvas::PixelBox& box,
                     int fromRow = 0,
                     int toRow = std::numeric_limits<int>::max());
     void coverMask(const Canvas::MaskWindow& window,
                    const Paint& how,
+                   const Canvas::PixelBox& box,
                    int fromRow = 0,
                    int toRow = std::numeric_limits<int>::max());
     void enqueue(Fill& fill);
     void runAlone(Fill& fill, const PaintCall& paint);
+    void paintInParts(const PaintCall& paint);
+    void enqueuePixels(const PaintCall& paint);
+    PaintCall fillPaintOf(const Fill& fill) const;
     PaintCall clipPaintOf(const Fill& fill);
     void flush() const;
     GradientPaint gradientPaint(double globalAlpha, Canvas::BlendMode mode) const;
@@ -249,19 +297,13 @@ private:
     Vector<int> slotUses;
     int maxSlots = 1;
 
-    // Per slot, the pixels (rows from the top, ends excluded) outside which it
-    // holds zero: a clip paints only its window and what the slot held before.
-    struct SlotSupport
-    {
-        int left = 0;
-        int top = 0;
-        int right = 0;
-        int bottom = 0;
+    // Per slot, the pixels outside which it holds zero: a clip paints only its
+    // window and what the slot held before.
+    Vector<Canvas::PixelBox> slotSupport;
 
-        bool isEmpty() const { return right <= left || bottom <= top; }
-    };
-
-    Vector<SlotSupport> slotSupport;
+    std::shared_ptr<const ClipStep> clipSteps;
+    Vector<Layer> layers;
+    Vector<Surface> surfaces;
 
     // Thin strokes' window words: those the engine holds, all zero between
     // strokes, and those handed out since the last submission, kept while a
@@ -328,6 +370,12 @@ public:
     void save();
     void restore();
 
+    // Transparency layers as ColorCanvas draws them. The bitmap leaves out layers
+    // still open.
+    void beginLayer();
+    void beginLayer(const Canvas::Rect& rect);
+    void endLayer();
+
     // Reads the canvas back.
     Canvas::ColorBitmap getBitmap() const;
 
@@ -351,6 +399,8 @@ private:
     };
 
     ComputeCanvas::Paint paint(const Ink& ink) const;
+    Canvas::PixelBox layerArea() const;
+    void openLayer(const Canvas::PixelBox& box);
 
     ComputeCanvas canvas;
     State state;

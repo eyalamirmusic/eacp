@@ -66,6 +66,21 @@ Primaries perPrimary(Function&& function)
 }
 } // namespace
 
+bool landsByLayerRule(BlendMode mode, bool isFaded, Canvas::ClipEdges edges)
+{
+    if (isFaded)
+        return false;
+
+    if (mode >= BlendMode::multiply && mode <= BlendMode::exclusion)
+        return true;
+
+    if (mode == BlendMode::destinationAtop)
+        return edges == Canvas::ClipEdges::hard;
+
+    return mode == BlendMode::sourceIn || mode == BlendMode::sourceOut
+           || mode == BlendMode::sourceAtop || mode == BlendMode::destinationOver;
+}
+
 // Each a byte: the source's channels faded by the coverage.
 struct BlendKernelBase::Channels
 {
@@ -562,6 +577,174 @@ UInt BlendKernelBase::hslBlend(const Pixels& pixels, const Channels& channels)
     return result.get();
 }
 
+UInt BlendKernelBase::advancedLayerBlend(const Pixels& pixels)
+{
+    auto mode = var(pixels.mode);
+    auto result = var(pixels.destination);
+    auto held =
+        Pixels {pixels.destination, pixels.source, pixels.coverage, mode.get()};
+    auto channels = channelsOf(held);
+    auto separable =
+        isModeWithin(mode.get(), BlendMode::multiply, BlendMode::exclusion);
+
+    auto drawsSeparable = [&] { result = separableLayerBlend(held, channels); };
+    auto drawsPorterDuff = [&] { result = porterDuffLayerBlend(held, channels); };
+    ifThen(separable, drawsSeparable, drawsPorterDuff);
+
+    return result.get();
+}
+
+UInt BlendKernelBase::porterDuffLayerBlend(const Pixels& pixels,
+                                           const Channels& channels)
+{
+    const auto& mode = pixels.mode;
+    const auto& destinationAlpha = channels.destinationAlpha();
+    const auto& fadedAlpha = channels.fadedAlpha();
+
+    auto isIn = var(isMode(mode, BlendMode::sourceIn));
+    auto isAtop = var(isMode(mode, BlendMode::sourceAtop));
+    auto roundsOnce = var(isIn.get() || isMode(mode, BlendMode::sourceOut));
+    auto sourceShare = var(select(
+        isIn.get() || isAtop.get(), destinationAlpha, 255 - destinationAlpha));
+    auto destinationShare =
+        var(select(roundsOnce.get(),
+                   255 - toInt(pixels.coverage),
+                   select(isAtop.get(),
+                          255 - fadedAlpha,
+                          select(isMode(mode, BlendMode::destinationAtop),
+                                 fadedAlpha,
+                                 integer(255)))));
+    auto result = var(unsignedInteger(0u));
+
+    for (auto c = 0; c < channelCount; ++c)
+    {
+        auto fromSource = var(channels.faded[c] * sourceShare.get());
+        auto fromDestination = var(channels.destination[c] * destinationShare.get());
+        auto together = (fromSource.get() + fromDestination.get() + 127) / 255;
+        auto apart =
+            (fromSource.get() + 127) / 255 + (fromDestination.get() + 127) / 255;
+        auto channel = var(select(roundsOnce.get(), together, apart));
+        result =
+            result.get() | ((toUInt(channel.get()) & 255u) << (unsigned) (8 * c));
+    }
+
+    return result.get();
+}
+
+// Every term stays below 2^26.
+UInt BlendKernelBase::separableLayerBlend(const Pixels& pixels,
+                                          const Channels& channels)
+{
+    const auto& mode = pixels.mode;
+    const auto& sourceAlpha = channels.fadedAlpha();
+    const auto& destinationAlpha = channels.destinationAlpha();
+    auto result = var(pixels.destination);
+
+    auto divideHalfToEven = [&](const Int& numerator, const Int& denominator)
+    {
+        auto quotient = var(numerator / denominator);
+        auto twiceRest = var((numerator - quotient.get() * denominator) * 2);
+        auto isOdd = (toUInt(quotient.get()) & 1u) != 0u;
+        auto roundsUp = twiceRest.get() > denominator
+                        || (twiceRest.get() == denominator && isOdd);
+        auto rounded =
+            var(quotient.get() + select(roundsUp, integer(1), integer(0)));
+        return rounded.get();
+    };
+
+    auto apartOf = [&](int c)
+    {
+        return channels.faded[c] * (255 - destinationAlpha)
+               + channels.destination[c] * (255 - sourceAlpha);
+    };
+
+    auto draw = [&]
+    {
+        auto isMultiply = var(isMode(mode, BlendMode::multiply));
+        auto isBurn = var(isMode(mode, BlendMode::colorBurn));
+        auto both = var(sourceAlpha * destinationAlpha);
+        auto alpha = var(sourceAlpha + destinationAlpha
+                         - multiplyRounding(sourceAlpha, destinationAlpha));
+        auto limit = var(
+            select(isMode(mode, BlendMode::colorDodge), alpha.get(), integer(255)));
+
+        auto alphaApart = var(apartOf(alphaChannel));
+        auto multipliedAlpha =
+            (alphaApart.get() + 127) / 255 + (both.get() + 127) / 255;
+        auto hardLitAlpha =
+            min((alphaApart.get() + both.get()
+                 + select(sourceAlpha <= 1, both.get(), integer(0)) + 127)
+                    / 255,
+                255);
+        auto drawnAlpha = var(select(
+            isMultiply.get(),
+            multipliedAlpha,
+            select(isMode(mode, BlendMode::hardLight), hardLitAlpha, alpha.get())));
+        auto packed = var((toUInt(drawnAlpha.get()) & 255u) << 24u);
+
+        for (auto c = 0; c < alphaChannel; ++c)
+        {
+            const auto& s = channels.faded[c];
+            const auto& d = channels.destination[c];
+            auto apart = var(apartOf(c));
+            auto sum = var(apart.get() + overlapOf(channels, c, mode));
+
+            auto dodge = [&]
+            {
+                auto numerator = var(d * sourceAlpha * sourceAlpha);
+                auto denominator = var(max(sourceAlpha - s, 1));
+                sum = apart.get()
+                      + divideHalfToEven(numerator.get(), denominator.get());
+            };
+            ifThen(isMode(mode, BlendMode::colorDodge) && d != 0 && s < sourceAlpha,
+                   dodge);
+
+            auto burn = [&]
+            {
+                auto divisor = var(max(s, 1));
+                auto shade = var((destinationAlpha - d) * sourceAlpha * sourceAlpha);
+                auto halfDown =
+                    (shade.get() * 2 + divisor.get() - 1) / (divisor.get() * 2);
+                auto burned = var(apart.get() + both.get() - halfDown);
+                auto rest =
+                    shade.get() - shade.get() / divisor.get() * divisor.get();
+                auto shadeIsHalf = var(rest * 2 == divisor.get());
+                auto roundsDown =
+                    var(burned.get() == 128 || burned.get() == 64 * 255 + 128
+                        || burned.get() == 128 * 255 + 128);
+                sum = burned.get()
+                      - select(shadeIsHalf.get() && roundsDown.get(),
+                               integer(1),
+                               integer(0));
+            };
+            ifThen(isBurn.get() && destinationAlpha > d && s != 0, burn);
+
+            auto soften = [&]
+            {
+                auto squared = var(d * d);
+                auto divisor = var(max(destinationAlpha, 1));
+                auto change =
+                    var(d - divideHalfToEven(squared.get(), divisor.get()));
+                sum = apart.get() + d * sourceAlpha
+                      + (s * 2 - sourceAlpha) * change.get();
+            };
+            ifThen(isMode(mode, BlendMode::softLight) && destinationAlpha != 0,
+                   soften);
+
+            auto rounded = min((max(sum.get(), 0) + 127) / 255, limit.get());
+            auto multiplied = (apart.get() + 127) / 255 + multiplyRounding(s, d);
+            auto channel = var(select(isMultiply.get(), multiplied, rounded));
+            packed = packed.get()
+                     | ((toUInt(channel.get()) & 255u) << (unsigned) (8 * c));
+        }
+
+        result = packed.get();
+    };
+
+    ifThen(sourceAlpha != 0, draw);
+    return result.get();
+}
+
 BlendArithmeticKernel::BlendArithmeticKernel()
 {
     compile();
@@ -609,6 +792,37 @@ void ShadingArithmeticKernel::define()
     auto drawAdvanced = [&]
     { write(results, i.get(), advancedShadingBlend(pixels, alpha)); };
     ifThen(isBasic(pixels.mode), drawBasic, drawAdvanced);
+}
+
+LayerArithmeticKernel::LayerArithmeticKernel()
+{
+    compile();
+}
+
+void LayerArithmeticKernel::define()
+{
+    auto i = var(threadId());
+    ifThen(i.get() >= count, [&] { returnEarly(); });
+
+    auto operand = [&](unsigned word)
+    {
+        auto value = var(operands[i.get() * (unsigned) operandWords + word]);
+        return value.get();
+    };
+    auto destination = operand(0u);
+    auto source = operand(1u);
+    auto alpha = operand(2u);
+    auto pixels = Pixels {destination, source, operand(3u), operand(4u)};
+    auto byLayerRule = operand(5u);
+
+    auto landBasic = [&]
+    { write(results, i.get(), basicShadingBlend(pixels, alpha)); };
+    auto landAsLayer = [&] { write(results, i.get(), advancedLayerBlend(pixels)); };
+    auto landAsShading = [&]
+    { write(results, i.get(), advancedShadingBlend(pixels, alpha)); };
+    auto landAdvanced = [&]
+    { ifThen(byLayerRule != 0u, landAsLayer, landAsShading); };
+    ifThen(isBasic(pixels.mode), landBasic, landAdvanced);
 }
 
 namespace
@@ -671,5 +885,11 @@ Vector<std::uint32_t> runShadingArithmetic(Backend backend,
                                            const Vector<std::uint32_t>& operands)
 {
     return runArithmetic<ShadingArithmeticKernel>(backend, operands);
+}
+
+Vector<std::uint32_t> runLayerArithmetic(Backend backend,
+                                         const Vector<std::uint32_t>& operands)
+{
+    return runArithmetic<LayerArithmeticKernel>(backend, operands);
 }
 } // namespace eacp::CanvasGPU

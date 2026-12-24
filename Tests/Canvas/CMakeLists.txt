@@ -43,10 +43,10 @@ if (TARGET eacp-canvas-gpu)
     nano_add_executable(CanvasComputeTests
             NO_MAIN
             SOURCES ComputeTests.cpp ComputeBlendTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
-                ComputeThinTests.cpp ComputeTieTests.cpp ComputeTestsMain.cpp
+                ComputeLayerTests.cpp ComputeThinTests.cpp ComputeTieTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
-            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial)$)"
+            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|LayerArithmetic|LayerScenes|RandomLayers|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial)$)"
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
 
     target_compile_definitions(CanvasComputeTests PRIVATE

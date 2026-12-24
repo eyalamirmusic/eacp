@@ -19,9 +19,10 @@ auto bitmap = colour.getBitmap();
 
 `ComputeColorCanvas` has `ColorCanvas`'s calls: solid fills of paths, rects
 and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
-all 28 blend modes, `setAlpha`, clips, `save` and `restore`. The bitmap always
-keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear the
-bytes are also those of the `opaque` format.
+all 28 blend modes, `setAlpha`, clips, `save` and `restore`, and transparency
+layers (`beginLayer`, `endLayer`; Layers, below). It has no shadows. The bitmap
+always keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear,
+without layers, the bytes are also those of the `opaque` format.
 
 Both canvases stroke as the CPU canvases do when the stroke is a fill: the
 device-space outline of `Canvas::deviceStroke` filled with the non-zero rule.
@@ -89,6 +90,36 @@ one is read back to the CPU and freed (`CoverageStatistics::clipSpills`), and
 its `restore` writes it into a slot again. Each slot keeps the box outside
 which it is zero, and a clip paints only that box and its own window, so a
 small clip costs its own pixels, not the canvas.
+
+## Layers
+
+`beginLayer`, `beginLayer(rect)` and `endLayer` follow `ColorCanvas`
+(`Lib/eacp/Canvas/README.md`, "Transparency layers"). They only add paints to the
+batch: neither submits it nor reads anything back.
+
+- The canvas is **surface** 0. A layer takes the smallest free surface that holds
+  its box, or a new one of a power of two words, and gives it back when it ends,
+  so layers after each other share buffers, also within one batch. The box's
+  pixels are packed from word 0.
+- A kernel finds canvas pixel (x, y) in its target at word `base + y * width + x`,
+  wrapping at 2^32, so a box may lie anywhere on or off the canvas.
+- `ClearKernel` zeroes the box when the layer begins. `LandingKernel` (normal, copy
+  and clear) and `AdvancedLandingKernel` (every other mode) blend it onto the
+  target below when it ends, over the part of the box where the clip's slot can
+  be other than zero. Each of the three pipelines is built at first use.
+- Fills paint the part of their window inside the box. General paths, glyphs and
+  thin strokes are flattened and stepped from the box's corner, and gradients run
+  in its coordinates.
+- Clip slots keep covering the whole canvas inside a layer, so a clip restored
+  across a layer's start or end is still valid. A gradient reads its slot from the
+  box's corner on.
+- A landing blends by `advancedLayerBlend` where `landsByLayerRule` says so, and
+  as a shading otherwise. The rule depends on the clip's partial pixels only for
+  `destinationAtop` at alpha 1: the canvas then draws the clips again on the CPU
+  (`Canvas::ClipRegion`), which costs a mask of the canvas for each.
+
+`CoverageStatistics::layers` counts them. `runLayerArithmetic` lands one pixel a
+thread for the tests.
 
 ## Windows and batches
 

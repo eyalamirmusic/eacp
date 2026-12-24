@@ -173,6 +173,7 @@ void setRange(Kernel& kernel,
     kernel.rectWidth = (unsigned) std::max(draw.rect.right - draw.rect.left, 1);
     kernel.record = 0u;
     kernel.clipBase = 0u;
+    kernel.targetWidth = (unsigned) width;
 }
 
 Vector<std::uint32_t> rampsOf(const GradientDraw& draw)
@@ -827,7 +828,8 @@ void GradientPixelKernel::definePixel(
 
     auto alpha = var(field(GradientRecord::alpha));
     auto mode = var(field(GradientRecord::blend));
-    auto destination = var(target[pixel.get()]);
+    auto targetPixel = var(row.get() * targetWidth + x.get());
+    auto destination = var(target[targetPixel.get()]);
     auto source = var(word(0u));
 
     for (auto shift: {0u, 8u, 16u, 24u})
@@ -840,7 +842,7 @@ void GradientPixelKernel::definePixel(
 
     auto pixels =
         Pixels {destination.get(), source.get(), coverage.get(), mode.get()};
-    write(target, pixel.get(), blend(pixels, alpha.get()));
+    write(target, targetPixel.get(), blend(pixels, alpha.get()));
 }
 
 GradientKernel::GradientKernel()

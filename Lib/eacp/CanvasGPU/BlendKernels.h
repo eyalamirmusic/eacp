@@ -19,8 +19,12 @@ constexpr bool isBasicBlend(Canvas::BlendMode mode)
            || mode == Canvas::BlendMode::clear;
 }
 
-// Canvas::blend and Canvas::blendShading in 32-bit integers on packed
-// premultiplied pixels, red in the low byte, `mode` a blendNumber.
+// Whether a transparency layer lands by advancedLayerBlend; otherwise it lands as a
+// shading does, at the global alpha's byte. `isFaded`: a global alpha below 1.
+bool landsByLayerRule(Canvas::BlendMode mode, bool isFaded, Canvas::ClipEdges edges);
+
+// Canvas::blend, Canvas::blendShading and Canvas::blendLayer in 32-bit integers on
+// packed premultiplied pixels, red in the low byte, `mode` a blendNumber.
 class BlendKernelBase : public GPU::ComputeProgram
 {
 protected:
@@ -42,6 +46,9 @@ protected:
     // Every mode that is not basic.
     GPU::UInt advancedShadingBlend(const Pixels& pixels, const GPU::UInt& alpha);
 
+    // Canvas::blendLayer in the modes of landsByLayerRule.
+    GPU::UInt advancedLayerBlend(const Pixels& pixels);
+
 private:
     struct Channels;
 
@@ -51,6 +58,8 @@ private:
     GPU::UInt porterDuffBlend(const Pixels& pixels, const Channels& channels);
     GPU::UInt separableBlend(const Pixels& pixels, const Channels& channels);
     GPU::UInt hslBlend(const Pixels& pixels, const Channels& channels);
+    GPU::UInt porterDuffLayerBlend(const Pixels& pixels, const Channels& channels);
+    GPU::UInt separableLayerBlend(const Pixels& pixels, const Channels& channels);
     GPU::Int overlapOf(const Channels& channels, int channel, const GPU::UInt& mode);
 };
 
@@ -97,4 +106,26 @@ struct ShadingArithmeticKernel final : BlendKernelBase
 // word a case.
 Vector<std::uint32_t> runShadingArithmetic(Backend backend,
                                            const Vector<std::uint32_t>& operands);
+
+// One layer pixel's landing per thread, for tests: (destination, source, alpha,
+// coverage, mode, landsByLayerRule) in, a pixel out.
+struct LayerArithmeticKernel final : BlendKernelBase
+{
+    static constexpr int operandWords = 6;
+
+    LayerArithmeticKernel();
+
+    void define() override;
+
+    GPU::Uniform<GPU::UIntInputBuffer> operands;
+    GPU::Uniform<GPU::UIntOutputBuffer> results;
+    GPU::Uniform<GPU::UInt> count;
+
+    EACP_SHADER(operands, results, count)
+};
+
+// Runs LayerArithmeticKernel over `operands` (6 words a case), returning one
+// word a case.
+Vector<std::uint32_t> runLayerArithmetic(Backend backend,
+                                         const Vector<std::uint32_t>& operands);
 } // namespace eacp::CanvasGPU

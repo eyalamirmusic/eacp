@@ -6,7 +6,8 @@ target_sources(eacp-canvas-gpu PRIVATE
         BlendKernels.cpp
         ComputeCanvas.cpp
         CoverageKernels.cpp
-        GradientKernels.cpp)
+        GradientKernels.cpp
+        LayerKernels.cpp)
 
 target_link_libraries(eacp-canvas-gpu PUBLIC eacp-canvas eacp-gpu eacp-cpu-compute)
 

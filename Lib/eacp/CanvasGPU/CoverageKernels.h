@@ -194,7 +194,8 @@ struct HairlineKernel final : GPU::ComputeProgram
 // paintMode lands it source-over on
 // an alpha target, and colorMode blends `color` (premultiplied RGBA, red in
 // the low byte) by `blend`, a blendNumber, into an RGBA target where the
-// coverage is not zero.
+// coverage is not zero. Pixel (x, y) of the canvas is the target's word
+// targetBase + y * targetWidth + x, wrapping at 2^32.
 // A thin stroke's pixel words (hairlineSumWords each) are those of the window
 // at sumsLeft, sumsTop, sumsWidth wide, from sumsBase on: ribbonMode adds the
 // coverage to the ribbon sum; with `resolveSums` the coverage is instead the
@@ -244,6 +245,8 @@ struct PaintKernelBase : BlendKernelBase
     GPU::Uniform<GPU::UInt> sumsTop;
     GPU::Uniform<GPU::UInt> sumsWidth;
     GPU::Uniform<GPU::UInt> tableBase;
+    GPU::Uniform<GPU::UInt> targetBase;
+    GPU::Uniform<GPU::UInt> targetWidth;
 
     EACP_SHADER(coverage,
                 clip,
@@ -272,11 +275,19 @@ struct PaintKernelBase : BlendKernelBase
                 sumsLeft,
                 sumsTop,
                 sumsWidth,
-                tableBase)
+                tableBase,
+                targetBase,
+                targetWidth)
 
 protected:
+    struct PixelPlace
+    {
+        GPU::UInt onCanvas;
+        GPU::UInt inTarget;
+    };
+
     // The pixel's coverage, before the clip.
-    void definePixel(const std::function<void(const GPU::UInt& pixel,
+    void definePixel(const std::function<void(const PixelPlace& pixel,
                                               GPU::Var<GPU::UInt>& source)>& paint);
     void applyClip(const GPU::UInt& pixel, GPU::Var<GPU::UInt>& source);
 };

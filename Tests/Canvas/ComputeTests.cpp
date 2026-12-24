@@ -101,10 +101,11 @@ bool blendsBeyondBasic(const Scene& scene)
 }
 
 // ColorCanvas's bitmap. The compute canvas keeps the alpha of an opaque scene,
-// which changes what the modes beyond normal, copy and clear draw.
+// which changes what the modes beyond normal, copy and clear draw, and what layers
+// leave in the fourth byte.
 std::optional<ColorBitmap> expectedColors(const Scene& scene, const Records& records)
 {
-    if (blendsBeyondBasic(scene))
+    if (blendsBeyondBasic(scene) || usesLayers(scene))
         return replayColor(scene, records, BitmapAlpha::premultiplied);
 
     return replayColor(scene, records);
@@ -125,8 +126,7 @@ Comparison compareColorScenes(const SceneSet& set,
         if (!isColorFormat(scene.format) || colorScenes++ % stride != 0)
             continue;
 
-        if (scene.width > ComputeCanvas::maxWidth || usesLayers(scene)
-            || usesShadows(scene))
+        if (scene.width > ComputeCanvas::maxWidth || usesShadows(scene))
             continue;
 
         auto expected = expectedColors(scene, set.records);
@@ -724,20 +724,16 @@ auto tQuickDeviceRandomBlends =
         "Canvas/Compute/quick/deviceRandomBlends", Backend::device, 40);
 };
 
-// The scenes of the blend recordings in every mode beyond the basic three.
-void checkBlendScenes(const std::string& test, Backend backend, int stride = 1)
+void checkColorRecordings(const std::string& test,
+                          Backend backend,
+                          const Vector<std::string>& names,
+                          int stride)
 {
     if (!canRun(test, backend))
         return;
 
-    for (const auto* name: {"b1-probe2",
-                            "b1-heldout1",
-                            "b2-probe1",
-                            "b2-heldout1",
-                            "b3-probe1",
-                            "b3-heldout1"})
+    for (const auto& file: names)
     {
-        auto file = std::string {name};
         auto set = loadSet("EACP_CANVAS_HELDOUT_DIR",
                            EACP_CANVAS_HELDOUT_DIR,
                            file + ".txt",
@@ -751,6 +747,42 @@ void checkBlendScenes(const std::string& test, Backend backend, int stride = 1)
                  SceneKind::color);
     }
 }
+
+// The scenes of the blend recordings in every mode beyond the basic three.
+void checkBlendScenes(const std::string& test, Backend backend, int stride = 1)
+{
+    checkColorRecordings(test,
+                         backend,
+                         {"b1-probe2",
+                          "b1-heldout1",
+                          "b2-probe1",
+                          "b2-heldout1",
+                          "b3-probe1",
+                          "b3-heldout1"},
+                         stride);
+}
+
+void checkLayerScenes(const std::string& test, Backend backend, int stride = 1)
+{
+    checkColorRecordings(test, backend, {"l1-probe1", "l1-heldout2"}, stride);
+}
+
+auto tExecutorLayerScenes = nano::test("Canvas/Compute/executorLayerScenes") = []
+{ checkLayerScenes("Canvas/Compute/executorLayerScenes", Backend::executor); };
+
+auto tDeviceLayerScenes = nano::test("Canvas/Compute/deviceLayerScenes") = []
+{ checkLayerScenes("Canvas/Compute/deviceLayerScenes", Backend::device); };
+
+auto tQuickExecutorLayerScenes =
+    nano::test("Canvas/Compute/quick/executorLayerScenes") = []
+{
+    checkLayerScenes(
+        "Canvas/Compute/quick/executorLayerScenes", Backend::executor, 64);
+};
+
+auto tQuickDeviceLayerScenes =
+    nano::test("Canvas/Compute/quick/deviceLayerScenes") = []
+{ checkLayerScenes("Canvas/Compute/quick/deviceLayerScenes", Backend::device, 8); };
 
 auto tExecutorBlendScenes = nano::test("Canvas/Compute/executorBlendScenes") = []
 { checkBlendScenes("Canvas/Compute/executorBlendScenes", Backend::executor); };

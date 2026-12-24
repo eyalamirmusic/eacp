@@ -203,9 +203,9 @@ protected:
 };
 
 // ColorCanvas's gradient pixels in 32-bit integers: one thread per pixel of a
-// rectangle of the canvas (rows from the top), the draw's record at word
-// `record` of `records`. Per pixel: the clip's coverage, the ramp cell, the
-// colour, the dither, the global alpha, and the blend onto `target`
+// rectangle of the target, a canvas or a layer (rows from the top), the draw's
+// record at word `record` of `records`. Per pixel: the clip's coverage, the ramp
+// cell, the colour, the dither, the global alpha, and the blend onto `target`
 // (premultiplied RGBA, red in the low byte). Fixed work per pixel.
 struct GradientPixelKernel : GradientKernelBase
 {
@@ -222,8 +222,10 @@ struct GradientPixelKernel : GradientKernelBase
     GPU::Uniform<GPU::UInt> rectWidth;
     GPU::Uniform<GPU::UInt> record;
 
-    // The word of `clip` where the canvas's clip coverage starts.
+    // The word of `clip` where the bitmap's clip coverage starts, rows of
+    // canvasWidth words apart.
     GPU::Uniform<GPU::UInt> clipBase;
+    GPU::Uniform<GPU::UInt> targetWidth;
 
     EACP_SHADER(records,
                 ramps,
@@ -236,7 +238,8 @@ struct GradientPixelKernel : GradientKernelBase
                 rectTop,
                 rectWidth,
                 record,
-                clipBase)
+                clipBase,
+                targetWidth)
 
 protected:
     // `blend`: the target's pixel after the dithered source lands on it through

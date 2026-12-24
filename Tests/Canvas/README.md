@@ -68,7 +68,7 @@ colour arithmetic. A scene replays `fillcolor`, `alpha`, `blend` 0 to 27, and
 `linear` and `radial` gradients, and layers (`layer`, `layerrect x y w h`,
 `endlayer`), and `shadow dx dy blur r g b a`; `text` is unsupported, as is a
 `layerrect` under a CTM.
-`ComputeColorCanvas` cases skip scenes with layers or shadows.
+`ComputeColorCanvas` cases skip scenes with shadows.
 
 The shadow cases (`Canvas/Shadow/...`) replay `s1-probe1` (seed 24062) and
 `s1-heldout1` (seed 770311, recorded after the last code change) from
@@ -224,8 +224,21 @@ coverage. The `BlendScenes` cases draw the scenes of
 gradients. The `BlendGradients` cases draw every scene with a gradient of the
 `b1-gradprobe-`, `b1-`, `b2-`, `b3-` and `g3-clips1` recordings, none left out
 (every 16th in the quick executor case, every 4th in the quick device one). An
-`opaque` scene in a mode beyond normal, copy and clear is compared with a
-`ColorCanvas` that keeps its alpha.
+`opaque` scene with layers or in a mode beyond normal, copy and clear is compared
+with a `ColorCanvas` that keeps its alpha.
+
+The layer cases cover `ComputeColorCanvas`'s transparency layers. The
+`LayerArithmetic` cases run `runLayerArithmetic` against `Canvas::blendLayer`, and
+against `Canvas::blendShading` below alpha 1, in every mode on the pixels of
+`BlendArithmetic`; the full ones add every pair of channel values under five pairs
+of alphas, and `destinationAtop` runs with hard and with soft clip edges. The
+`LayerScenes` cases draw every scene of `l1-probe1` and `l1-heldout2`. The
+`RandomLayers` cases (`ComputeLayerTests.cpp`) make the same seeded random calls on
+both canvases, up to 80 pixels a side: layers up to 5 deep with and without rects,
+some empty or off the canvas, saves and restores in any order, clips, fills,
+strokes, glyphs and gradients inside them, some layers left open. A fortieth as
+many run again at limits of 4096 units a submission and few clip slots.
+`quick/layersShareABatch` checks that 40 layers take one submission.
 
 The `NestedClips` cases draw random 48×40 scenes of clips,
 fills, `fillRect`s and colours under `save` nested up to 12 deep, alpha and
@@ -314,12 +327,13 @@ as `save`, a rect or rounded-rect clip, a filled rect, a translucent ellipse,
 three glyphs and `restore`, over a page-wide linear gradient 720 cards each
 clipped the same way and filled with a linear or a radial gradient, and
 `bench/thinlines`, thin lines on 1080p: two grids of lines each its own
-stroke, chart polylines of 600 points, dashed lines, cubics and ellipses;
+stroke, chart polylines of 600 points, dashed lines, cubics and ellipses, and
+`bench/layercards`, 720 cards each a transparency layer inside a page-wide one;
 replay them with `gheldout2.bin`. On an M4 Max (Metal) the colour page takes
 about 110 ms plain and 125 ms smoothed against 1.6 s on `ColorCanvas`, the
 cards about 140 ms against 4.5 s, the gradient cards about 35 ms against
-1.3 s, and the thin lines about 250 ms against 670 ms, most of it the curves'
-ribbons.
+1.3 s, the thin lines about 250 ms against 670 ms, most of it the curves'
+ribbons, and in a release build the layer cards about 100 ms against 120 ms.
 
 ## Scene file
 

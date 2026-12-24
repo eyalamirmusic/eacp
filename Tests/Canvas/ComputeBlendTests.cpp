@@ -19,11 +19,13 @@ std::uint32_t packed(Rgba8 pixel)
            | ((std::uint32_t) pixel.b << 16) | ((std::uint32_t) pixel.a << 24);
 }
 
-// Canvas::blend, or Canvas::blendShading with a global alpha.
+// Canvas::blend, Canvas::blendShading with a global alpha, or a layer's landing:
+// Canvas::blendLayer, and faded Canvas::blendShading.
 enum class Rule
 {
     solid,
-    shading
+    shading,
+    layer
 };
 
 struct BlendCase
@@ -32,6 +34,9 @@ struct BlendCase
     Rgba8 source;
     int coverage = 255;
     int alpha = 255;
+    ClipEdges edges = ClipEdges::hard;
+
+    bool isFaded() const { return alpha < 255; }
 };
 
 struct BlendCases
@@ -47,12 +52,21 @@ struct BlendCases
             operands.add(packed(one.destination));
             operands.add(packed(one.source));
 
-            if (rule == Rule::shading)
+            if (rule != Rule::solid)
                 operands.add((std::uint32_t) one.alpha);
 
             operands.add((std::uint32_t) one.coverage);
             operands.add(CanvasGPU::blendNumber(mode));
+
+            if (rule == Rule::layer)
+                operands.add(
+                    CanvasGPU::landsByLayerRule(mode, one.isFaded(), one.edges)
+                        ? 1u
+                        : 0u);
         }
+
+        if (rule == Rule::layer)
+            return CanvasGPU::runLayerArithmetic(backend, operands);
 
         return rule == Rule::shading
                    ? CanvasGPU::runShadingArithmetic(backend, operands)
@@ -61,7 +75,11 @@ struct BlendCases
 
     std::uint32_t expected(const BlendCase& one) const
     {
-        if (rule == Rule::shading)
+        if (rule == Rule::layer && !one.isFaded())
+            return packed(blendLayer(
+                one.destination, one.source, one.coverage, one.edges, mode));
+
+        if (rule != Rule::solid)
             return packed(blendShading(
                 one.destination, one.source, one.alpha, one.coverage, mode));
 
@@ -105,6 +123,47 @@ void addOpaquePairs(BlendCases& cases)
         }
 }
 
+// Every pair of premultiplied channel values under a few pairs of alphas.
+void addTranslucentPairs(BlendCases& cases)
+{
+    struct Alphas
+    {
+        int source = 255;
+        int destination = 255;
+    };
+
+    for (auto alphas: {Alphas {255, 210},
+                       Alphas {255, 25},
+                       Alphas {128, 255},
+                       Alphas {200, 90},
+                       Alphas {37, 201}})
+        for (auto s = 0; s <= alphas.source; ++s)
+            for (auto d = 0; d <= alphas.destination; ++d)
+            {
+                auto source = (std::uint8_t) s;
+                auto destination = (std::uint8_t) d;
+                cases.add({{destination,
+                            (std::uint8_t) (alphas.destination - d),
+                            0,
+                            (std::uint8_t) alphas.destination},
+                           {source,
+                            source,
+                            (std::uint8_t) (alphas.source - s),
+                            (std::uint8_t) alphas.source}});
+            }
+}
+
+void addSoftEdges(BlendCases& cases)
+{
+    auto hard = cases.cases;
+
+    for (auto one: hard)
+    {
+        one.edges = ClipEdges::soft;
+        cases.add(one);
+    }
+}
+
 void addAlphasByCoverage(BlendCases& cases)
 {
     for (auto alpha = 0; alpha < 256; ++alpha)
@@ -132,6 +191,13 @@ void addRandom(BlendCases& cases, int perAlphaPair, int count)
                    pixel(random.get(0, 255)),
                    random.get(1, 255),
                    cases.rule == Rule::shading ? random.get(0, 255) : 255});
+
+    if (cases.rule == Rule::layer)
+        for (auto i = 0; i < count / 4; ++i)
+            cases.add({pixel(random.get(0, 255)),
+                       pixel(random.get(0, 255)),
+                       random.get(1, 255),
+                       random.get(0, 254)});
 }
 
 enum class Density
@@ -145,7 +211,7 @@ BlendCases casesOf(Rule rule, BlendMode mode, Density density)
     auto cases = BlendCases {rule, mode, {}};
     auto isFull = density == Density::full;
 
-    if (rule == Rule::solid)
+    if (rule != Rule::shading)
         addEdges(cases, {1, 2, 101, 128, 254, 255}, {255});
     else if (isFull)
         addEdges(cases, {1, 2, 101, 128, 254, 255}, {0, 1, 127, 254, 255});
@@ -159,6 +225,12 @@ BlendCases casesOf(Rule rule, BlendMode mode, Density density)
 
     if (isFull && rule == Rule::shading)
         addAlphasByCoverage(cases);
+
+    if (isFull && rule == Rule::layer)
+        addTranslucentPairs(cases);
+
+    if (rule == Rule::layer && mode == BlendMode::destinationAtop)
+        addSoftEdges(cases);
 
     return cases;
 }
@@ -284,6 +356,40 @@ auto tDeviceShading = nano::test("Canvas/Compute/deviceShadingArithmetic") = []
     checkArithmetic("Canvas/Compute/deviceShadingArithmetic",
                     Backend::device,
                     Rule::shading,
+                    Density::full);
+};
+
+auto tQuickExecutorLayer =
+    nano::test("Canvas/Compute/quick/executorLayerArithmetic") = []
+{
+    checkArithmetic("Canvas/Compute/quick/executorLayerArithmetic",
+                    Backend::executor,
+                    Rule::layer,
+                    Density::quick);
+};
+
+auto tQuickDeviceLayer =
+    nano::test("Canvas/Compute/quick/deviceLayerArithmetic") = []
+{
+    checkArithmetic("Canvas/Compute/quick/deviceLayerArithmetic",
+                    Backend::device,
+                    Rule::layer,
+                    Density::quick);
+};
+
+auto tExecutorLayer = nano::test("Canvas/Compute/executorLayerArithmetic") = []
+{
+    checkArithmetic("Canvas/Compute/executorLayerArithmetic",
+                    Backend::executor,
+                    Rule::layer,
+                    Density::full);
+};
+
+auto tDeviceLayer = nano::test("Canvas/Compute/deviceLayerArithmetic") = []
+{
+    checkArithmetic("Canvas/Compute/deviceLayerArithmetic",
+                    Backend::device,
+                    Rule::layer,
                     Density::full);
 };
 } // namespace ComputeBlendTests

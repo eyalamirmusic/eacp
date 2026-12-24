@@ -11,6 +11,9 @@ namespace eacp::Canvas
 // `width` by `height`.
 std::optional<PixelBox> pixelsOfRect(const Rect& rect, int width, int height);
 
+// The rect grown to whole pixels, its part in `area` of a canvas `height` high.
+PixelBox wholePixelsOf(const Rect& rect, const PixelBox& area, int height);
+
 // The box of the pixels of `area` a path clip touches, some perhaps with no
 // coverage, in a bitmap `height` high.
 std::optional<PixelBox> pixelsOfOutline(const Vector<Polygon>& outline,
