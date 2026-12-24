@@ -267,17 +267,23 @@ covers the clip, with no antialiasing of its own.
   `hypot`), and `eacp-canvas` builds without floating-point contraction in
   every configuration.
 
-Known differences: single pixels where `t * N - t / 256` lies very close to a
-whole number take the neighbouring cell, which at t = 0 and t = 1 decides
-whether the pixel is drawn; ramps of 510 cells or more built from several
-stops pick a neighbouring cell on up to a few percent of pixels near whole
-numbers (by about `0.0014` cells at 510, growing with t at 1022); path clips
-carry their coverage differences into the gradient; at pixel centres at
-exactly t = 0 or t = 1 of an end not extended, CoreGraphics draws or leaves
-out the pixel depending on the direction of the axis (drawn at t = 0 and left
-out at t = 1 for an axis pointing along +x, the reverse along -x); and some
-unextended linear gradients starting just short of a whole pixel are a level
-off along whole columns.
+Known differences:
+
+- Exact ends: at pixel centres at exactly t = 0 or t = 1 of an end not
+  extended, CoreGraphics draws or leaves out the pixel depending on the
+  direction of the axis: drawn at t = 0 and left out at t = 1 for an axis
+  pointing along +x, the reverse along -x, and both left out for some starts
+  at a fraction of a pixel. `eacp-canvas` draws t = 0 and leaves out t = 1.
+- Long ramps of several stops: at 510 cells or more, CoreGraphics picks a
+  neighbouring cell on up to a few percent of pixels near whole numbers, as if
+  `t * N` were off by up to about 0.0014 cells at 510 (largest mid-ramp) and
+  by about 0.007 t at 1022.
+- Whole starts: some unextended linear gradients starting just short of a
+  whole pixel are a level off along whole columns.
+- Single pixels where `t * N - t / 256` lies very close to a whole number take
+  the neighbouring cell, which at t = 0 and t = 1 decides whether the pixel is
+  drawn.
+- Path clips carry their coverage differences into the gradient.
 
 ## Glyphs
 

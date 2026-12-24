@@ -91,12 +91,12 @@ drawing, degenerate gradients, bounds and lengths under transforms, gradients
 from a point under each kind of transform, nested circles across and off the
 bitmap, near ties and exact ends, copy, and tile origins just short of a whole
 pixel), and random gradients from `Oracle/MakeGradientScenes.py`:
-`g2-heldout1` (seed 90210), recorded after the rules of 9c2ae72a,
-`g2-heldout2` (seed 4242), recorded after the rules of 8255d4fa, and
-`g2-heldout3` (seed 271828), recorded after the rules of 22641835. The rules
+`g2-heldout1` (seed 90210), recorded after the rules of 2e51f0ed,
+`g2-heldout2` (seed 4242), recorded after the rules of 7480e0cd, and
+`g2-heldout3` (seed 271828), recorded after the rules of e87c9092. The rules
 changed after each of the three had been studied, so none is held out for the
 current rules; they are bounded at their current results like the probes.
-`g2-heldout4` (seed 161803), recorded after the rules of d85f1060 and
+`g2-heldout4` (seed 161803), recorded after the rules of 3d636b5b and
 bounded at its first run, is the held-out set for the current rules.
 `linear x0 y0 x1 y1 options count stops...` and `radial x0 y0 r0 x1 y1 r1
 options count stops...` draw a gradient, each stop `location red green blue
