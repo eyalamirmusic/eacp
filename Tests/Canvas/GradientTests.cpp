@@ -405,56 +405,58 @@ void checkProbes(const std::string& test,
     auto registration = nano::test("Canvas/Gradient/Probe/" name) = []              \
     { checkProbes("Canvas/Gradient/Probe/" name, number, group, __VA_ARGS__); }
 
-constexpr auto longRamp = "cells of ramps over about 500 pixels long, one cell off "
-                          "where t times the cell count is near a whole number";
-constexpr auto nearTie = "the cell where t times the cell count lies within about "
-                         "0.003 above a whole number";
+constexpr auto longRamp = "ramps of 510 cells or more made of several stops, one "
+                          "cell off where t times the cell count is near a whole "
+                          "number, not explained";
+constexpr auto nearTie = "the cell where t times the cell count, less t / 256, "
+                         "lies close to a whole number";
 constexpr auto edgeTie = "the same near ties at t = 0 and t = 1, which decide "
                          "whether a pixel is drawn";
 constexpr auto clipCoverage = "path clip coverage, as in the colour groups, and "
                               "near ties";
+constexpr auto exactEnd = "pixel centres at exactly t = 0 or t = 1 of a gradient "
+                          "not extended there, drawn or left out depending on the "
+                          "direction of the axis, not explained";
+constexpr auto wholeStart = "unextended linear gradients starting just short of a "
+                            "whole pixel, whole columns one level off, not "
+                            "explained";
 
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeBlackWhite, "blackWhite", 1, "", 174, 1, longRamp);
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeLong, "long", 2, "", 5720, 1, longRamp);
+    tProbeBlackWhite, "blackWhite", 1, "", 166, 1, longRamp);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeLong, "long", 2, "", 5684, 1, longRamp);
 EACP_CANVAS_GRADIENT_EXACT(tProbeLevels, "levels", 3, "");
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeRows, "rowPhase", 4, "", 256, 1, longRamp);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeRows, "rowPhase", 4, "", 240, 1, longRamp);
 EACP_CANVAS_GRADIENT_BOUNDED(tProbeOptions, "options", 5, "", 8, 255, edgeTie);
 EACP_CANVAS_GRADIENT_EXACT(tProbeAngles, "angles", 6, "");
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeClipped, "clippedPhase", 7, "", 329, 1, longRamp);
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeLengths, "lengths", 8, "", 304, 1, longRamp);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeClipped, "clippedPhase", 7, "", 264, 1, longRamp);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeLengths, "lengths", 8, "", 185, 1, longRamp);
 EACP_CANVAS_GRADIENT_BOUNDED(tProbeDiagonal, "diagonal", 9, "diag", 3, 255, edgeTie);
 EACP_CANVAS_GRADIENT_EXACT(tProbeEnd, "end", 9, "end");
 EACP_CANVAS_GRADIENT_EXACT(tProbeReverse, "reverse", 9, "rev");
 EACP_CANVAS_GRADIENT_EXACT(tProbeStops, "stops", 9, "stops");
 EACP_CANVAS_GRADIENT_EXACT(tProbeAlpha, "alpha", 9, "alpha");
 EACP_CANVAS_GRADIENT_EXACT(tProbeOver, "over", 9, "over");
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeTransform, "transform", 9, "ctm", 3, 6, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeClip, "clip", 9, "clip", 5, 4, clipCoverage);
+EACP_CANVAS_GRADIENT_EXACT(tProbeTransform, "transform", 9, "ctm");
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeClip, "clip", 9, "clip", 2, 1, clipCoverage);
 EACP_CANVAS_GRADIENT_EXACT(tProbeGlobalAlpha, "globalAlpha", 10, "");
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeDirections, "directions", 11, "", 316, 6, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeRadial, "radialCases", 12, "", 350, 9, nearTie);
+EACP_CANVAS_GRADIENT_EXACT(tProbeDirections, "directions", 11, "");
+EACP_CANVAS_GRADIENT_EXACT(tProbeRadial, "radialCases", 12, "");
 EACP_CANVAS_GRADIENT_EXACT(tProbeConcentric, "radialConcentric", 13, "conc");
 EACP_CANVAS_GRADIENT_EXACT(tProbeRing, "radialRing", 13, "ring");
 EACP_CANVAS_GRADIENT_EXACT(tProbeFocal, "radialFocal", 13, "focal");
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeVertical, "mixedVertical", 14, "vert", 5, 6, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeMixedConcentric, "mixedConcentric", 14, "conc", 18, 9, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeMixedRadial, "mixedRadial", 14, "rad", 5, 9, nearTie);
+EACP_CANVAS_GRADIENT_EXACT(tProbeVertical, "mixedVertical", 14, "vert");
+EACP_CANVAS_GRADIENT_EXACT(tProbeMixedConcentric, "mixedConcentric", 14, "conc");
+EACP_CANVAS_GRADIENT_EXACT(tProbeMixedRadial, "mixedRadial", 14, "rad");
 EACP_CANVAS_GRADIENT_EXACT(tProbeMixedLinear, "mixedLinear", 14, "lin");
 EACP_CANVAS_GRADIENT_EXACT(tProbeMixedStops, "mixedStops", 14, "stops");
 EACP_CANVAS_GRADIENT_EXACT(tProbeMixedAlpha, "mixedAlpha", 14, "alpha");
 EACP_CANVAS_GRADIENT_EXACT(tProbeMixedCopy, "mixedCopy", 14, "copy");
 EACP_CANVAS_GRADIENT_EXACT(tProbeMixedClear, "mixedClear", 14, "clear");
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeOpaque, "mixedOpaque", 14, "opaque", 12, 204, edgeTie);
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeSize, "mixedSize", 14, "size", 16, 4, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeSizeRadial, "mixedSizeRadial", 14, "sizerad", 7, 8, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeSplit, "mixedSplit", 14, "split", 10, 3, nearTie);
+    tProbeOpaque, "mixedOpaque", 14, "opaque", 5, 204, edgeTie);
+EACP_CANVAS_GRADIENT_EXACT(tProbeSize, "mixedSize", 14, "size");
+EACP_CANVAS_GRADIENT_EXACT(tProbeSizeRadial, "mixedSizeRadial", 14, "sizerad");
+EACP_CANVAS_GRADIENT_EXACT(tProbeSplit, "mixedSplit", 14, "split");
 EACP_CANVAS_GRADIENT_EXACT(tProbeZeroLinear, "zeroLinear", 15, "linzero");
 EACP_CANVAS_GRADIENT_EXACT(tProbeSameCircles, "sameCircles", 15, "radsame");
 EACP_CANVAS_GRADIENT_EXACT(tProbeZeroRadii, "zeroRadii", 15, "radzero");
@@ -466,27 +468,51 @@ EACP_CANVAS_GRADIENT_EXACT(tProbeOutsideStops, "outsideStops", 15, "stops");
 EACP_CANVAS_GRADIENT_EXACT(tProbeCopyAlpha, "copyAlpha", 15, "copy");
 EACP_CANVAS_GRADIENT_EXACT(tProbeClearAlpha, "clearAlpha", 15, "clear");
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeLinearBounds, "linearBounds", 16, "lanchor", 103, 255, edgeTie);
+    tProbeLinearBounds, "linearBounds", 16, "lanchor", 85, 255, edgeTie);
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeLinearLength, "linearLength", 16, "llen", 12, 255, edgeTie);
+    tProbeLinearLength, "linearLength", 16, "llen", 2, 255, edgeTie);
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeRadialLength, "radialLength", 16, "rlen", 47, 9, nearTie);
+    tProbeRadialLength, "radialLength", 16, "rlen", 2, 9, nearTie);
 EACP_CANVAS_GRADIENT_EXACT(tProbeOneLocation, "oneLocation", 16, "same");
 EACP_CANVAS_GRADIENT_EXACT(tProbeOneLocationRadial,
                            "oneLocationRadial",
                            16,
                            "samerad");
 EACP_CANVAS_GRADIENT_EXACT(tProbeOneLocationThree, "oneLocationThree", 16, "same3");
-EACP_CANVAS_GRADIENT_BOUNDED(tProbeCopyBand, "copyBand", 16, "copy", 6, 6, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeCopyBand, "copyBand", 16, "copy", 3, 5, nearTie);
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeOffCentre, "offCentre", 16, "offcentre", 132, 5, nearTie);
+    tProbeOffCentre, "offCentre", 16, "offcentre", 2, 3, nearTie);
+EACP_CANVAS_GRADIENT_EXACT(tProbePointTransforms, "pointTransforms", 17, "point");
+EACP_CANVAS_GRADIENT_EXACT(tProbeRingTransforms, "ringTransforms", 17, "ring");
 EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbePointTransforms, "pointTransforms", 17, "point", 72, 9, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeRingTransforms, "ringTransforms", 17, "ring", 16, 9, nearTie);
-EACP_CANVAS_GRADIENT_BOUNDED(
-    tProbeNestedOrigin, "nestedOrigin", 17, "nested", 73, 9, nearTie);
+    tProbeNestedOrigin, "nestedOrigin", 17, "nested", 3, 6, nearTie);
 EACP_CANVAS_GRADIENT_EXACT(tProbeSinglePoint, "singlePoint", 18, "single");
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeShortTies, "shortTies", 19, "tie", 7857, 3, longRamp);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeVerticalTies, "verticalTies", 19, "tiev", 13, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeRadialTies, "radialTies", 19, "tier", 49, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeExactEnds, "exactEnds", 19, "end", 762, 255, exactEnd);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeRadialEnds, "radialEnds", 19, "rend", 62, 255, exactEnd);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeCopyGrid, "copyGrid", 20, "copy", 149, 2, nearTie);
+EACP_CANVAS_GRADIENT_EXACT(tProbeCopyBackground, "copyBackground", 20, "bg");
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeBandHeights, "bandHeights", 21, "h", 2, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeBandEnds, "bandEnds", 21, "end", 4, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeBandShift, "bandShift", 22, "dx", 5, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeBandRadius, "bandRadius", 22, "dr", 6, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeBandVertical, "bandVertical", 22, "vx", 7, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeOriginRadial, "originRadial", 23, "e", 10, 1, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeOriginLinear, "originLinear", 23, "lin", 6085, 2, wholeStart);
+EACP_CANVAS_GRADIENT_EXACT(tProbeOriginTop, "originTop", 23, "top");
 
 void checkRecorded(const std::string& test,
                    const std::string& stem,
@@ -513,20 +539,23 @@ void checkRecorded(const std::string& test,
     {                                                                               \
         checkRecorded("Canvas/Gradient/HeldOut1/" name,                             \
                       "g2-heldout1",                                                \
-                      Expectation {"hg/" name, false, __VA_ARGS__});                \
+                      Expectation {"hg/" name, __VA_ARGS__});                       \
     }
 
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstAxis, "linear/axis", 183, 8, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOblique, "linear/oblique", 98, 27, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstStops, "stops", 53, 13, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstAxis, "linear/axis");
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
-    tFirstCentred, "radial/centred", 145, 31, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstInside, "radial/inside", 101, 31, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstApart, "radial/apart", 2, 9, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstClip, "clip", 291, 5, clipCoverage);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstPaint, "paint", 38, 5, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstTransform, "transform", 111, 18, nearTie);
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOpaque, "opaque", 58, 26, nearTie);
+    tFirstOblique, "linear/oblique", false, 12, 23, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstStops, "stops");
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
+    tFirstCentred, "radial/centred", false, 1, 1, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
+    tFirstInside, "radial/inside", false, 4, 4, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstApart, "radial/apart");
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstClip, "clip", false, 283, 1, clipCoverage);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstPaint, "paint", false, 13, 3, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
+    tFirstTransform, "transform", false, 5, 12, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOpaque, "opaque", false, 3, 1, nearTie);
 
 // g2-heldout2, recorded by MakeGradientScenes.py after the rules of 24141779;
 // the rules were refitted afterwards, so it is a fitting set now.
@@ -539,18 +568,18 @@ EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOpaque, "opaque", 58, 26, nearTie);
     }
 
 EACP_CANVAS_GRADIENT_HELDOUT(tHeldAxis, "linear/axis");
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldOblique, "linear/oblique", false, 94, 36, nearTie);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldStops, "stops", false, 35, 50, nearTie);
-EACP_CANVAS_GRADIENT_HELDOUT(
-    tHeldCentred, "radial/centred", false, 153, 255, edgeTie);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldInside, "radial/inside", false, 79, 57, nearTie);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldApart, "radial/apart", false, 10, 8, nearTie);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldClip, "clip", false, 12, 25, clipCoverage);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldPaint, "paint", false, 105, 9, nearTie);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldTransform, "transform", false, 72, 20, nearTie);
-EACP_CANVAS_GRADIENT_HELDOUT(tHeldOpaque, "opaque", false, 78, 59, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldOblique, "linear/oblique", false, 5, 12, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldStops, "stops", false, 1, 1, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldCentred, "radial/centred", false, 4, 255, edgeTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldInside, "radial/inside", false, 1, 3, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldApart, "radial/apart");
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldClip, "clip", false, 2, 1, clipCoverage);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldPaint, "paint", false, 5, 1, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldTransform, "transform", false, 3, 2, nearTie);
+EACP_CANVAS_GRADIENT_HELDOUT(tHeldOpaque, "opaque", false, 1, 1, nearTie);
 
-// g2-heldout3, recorded by MakeGradientScenes.py after the rules of 5141cbec.
+// g2-heldout3, recorded by MakeGradientScenes.py after the rules of 5141cbec;
+// the rules were refitted afterwards, so it is a fitting set now.
 #define EACP_CANVAS_GRADIENT_THIRD_HELDOUT(registration, name, ...)                 \
     auto registration = nano::test("Canvas/Gradient/HeldOut3/" name) = []           \
     {                                                                               \
@@ -560,27 +589,24 @@ EACP_CANVAS_GRADIENT_HELDOUT(tHeldOpaque, "opaque", false, 78, 59, nearTie);
     }
 
 constexpr auto startTie = "pixel centres at exactly t = 0 or t = 1 of a gradient "
-                          "not extended there, which CoreGraphics leaves out at 0 "
-                          "and draws at 1, a row one level off, not explained, "
-                          "and near ties";
-constexpr auto copyRadial = "an unextended radial gradient drawn with copy, "
-                            "not explained, and near ties";
+                          "not extended there, drawn or left out depending on the "
+                          "direction of the axis, a row one level off, not "
+                          "explained, and near ties";
 
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdAxis, "linear/axis", false, 327, 255, startTie);
+    tThirdAxis, "linear/axis", false, 219, 255, startTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdOblique, "linear/oblique", false, 118, 44, nearTie);
-EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdStops, "stops", false, 96, 36, nearTie);
+    tThirdOblique, "linear/oblique", false, 6, 5, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdStops, "stops", false, 1, 26, nearTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdCentred, "radial/centred", false, 123, 96, nearTie);
+    tThirdCentred, "radial/centred", false, 1, 2, nearTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdInside, "radial/inside", false, 108, 81, nearTie);
+    tThirdInside, "radial/inside", false, 5, 9, nearTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdApart, "radial/apart", false, 39, 15, nearTie);
-EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdClip, "clip", false, 10, 4, clipCoverage);
+    tThirdApart, "radial/apart", false, 2, 1, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdClip, "clip", false, 4, 1, clipCoverage);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdPaint, "paint", false, 10, 22, nearTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdPaint, "paint", false, 2880, 22, copyRadial);
-EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
-    tThirdTransform, "transform", false, 91, 19, nearTie);
-EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdOpaque, "opaque", false, 45, 255, edgeTie);
+    tThirdTransform, "transform", false, 3, 2, nearTie);
+EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdOpaque, "opaque", false, 4, 255, edgeTie);
 } // namespace GradientTests

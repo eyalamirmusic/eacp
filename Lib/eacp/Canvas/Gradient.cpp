@@ -291,7 +291,8 @@ GradientSample sampleOf(double t, int cellCount)
     if (position >= cellCount - cellTolerance)
         return {Place::afterEnd, cellCount};
 
-    auto cell = (int) std::ceil(position - cellTolerance) - 1;
+    auto shrunk = position - t / 256.0;
+    auto cell = (int) std::ceil(shrunk - cellTolerance) - 1;
     return {Place::inside, std::max(cell, -1)};
 }
 
@@ -458,7 +459,8 @@ GradientSample LinearGradientCells::at(int x, int rowFromTop) const
     if (position >= cells * cellOne - tieTolerance)
         return {Place::afterEnd, cells};
 
-    auto cell = (int) ((position - tieTolerance) >> cellBits);
+    auto shrunk = position - position / (256 * cells);
+    auto cell = (int) ((shrunk - tieTolerance) >> cellBits);
     return {Place::inside, std::max(cell, -1)};
 }
 
@@ -742,7 +744,8 @@ std::optional<GradientSample>
         if (position >= end - valueTolerance)
             return GradientSample {Place::afterEnd, cells};
 
-        auto cell = (int) ((position - valueTolerance - 1) >> valueBits);
+        auto shrunk = position - position / (256 * cells);
+        auto cell = (int) ((shrunk - valueTolerance - 1) >> valueBits);
         return GradientSample {Place::inside, std::max(cell, -1)};
     }
 

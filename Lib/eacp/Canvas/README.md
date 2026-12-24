@@ -211,15 +211,17 @@ covers the clip, with no antialiasing of its own.
   alpha `(int) (a * 65280 + 0.5f)`: 8-bit levels with 8 bits of fraction.
 - The colour at t = 0 is the last stop at location 0 or below, else the
   first stop; the colour at t = 1 is the last stop.
-- A pixel centre takes cell `ceil(t * N) - 1`; t = 0 exactly takes the colour
-  at t = 0. Below 0 or from 1 up, it takes the end colours where `extent`
-  allows, else nothing is drawn there.
+- A pixel centre with t from 0 up to below 1 takes cell
+  `ceil(t * N - t / 256) - 1`: `t * N` less `1 / 256` of t, and t = 0 exactly
+  takes the colour at t = 0. Below 0 or from 1 up (t itself, not the lessened
+  value), it takes the end colours where `extent` allows, else nothing is
+  drawn there.
 - Linear: `t` is the position along start to end in user space, and `L` the
   length of start to end in the bitmap, `|M (end - start)|` for the CTM's
   linear part `M`. A start equal to the end runs one unit along user x.
   `t * N` is stepped across the bitmap in 64-bit fixed point with 32
   fractional bits, a tie within 2^-20 of a cell boundary going to the lower
-  cell.
+  cell; the cell is taken from `p - p / (256 N)`, the quotient truncated.
 - Radial: `t` is the largest root whose circle passes through the pixel centre
   with a radius of at least 0 and which `extent` allows. `L = (|c1 - c0| +
   |r1 - r0|) |M u|`, `u` the unit vector from `c0` to `c1`, or `(1, 0)` when
@@ -237,7 +239,9 @@ covers the clip, with no antialiasing of its own.
   `w = u`, `s = r0` scaled by `N / (|c1 - c0| + |r1 - r0|)` and `b` by twice
   that squared over `N`, a 96-bit by 48-bit quotient. Bitmaps of 2^15 pixels
   or more on a side, slopes of 64 cells a pixel or more, or values of 2^22
-  cells or more anywhere in the bitmap fall back to the root in doubles.
+  cells or more anywhere in the bitmap fall back to the root in doubles. The
+  cell of a root `p` (24 fractional bits) is taken from `p - p / (256 N)` as
+  for linear gradients.
 - Dither: a channel `v` becomes `(v + 255 - r) >> 8`, `r` from a fixed 16 x 16
   table (a permutation of 0 to 255) at the pixel's column and row, counted from
   the top, from a tile origin. The column is `x` itself, except where t is
@@ -245,8 +249,9 @@ covers the clip, with no antialiasing of its own.
   for a radial gradient from a point at the centre of its end circle under a
   CTM with `b = 0`, `(x + 1) >> 1`, and the linear one in rows whose centre
   passes above or below the end circle and when both circles are one point.
-- The tile origin is the floor of the top-left corner of the box around the
-  covered clip pixels. With neither extent set it is cut down first to a box
+- The tile origin is the top-left corner of the box around the covered clip
+  pixels, `floor(left + 1/256)` and `ceil(top - 1/256)` in the bitmap's
+  y-up space. With neither extent set the box is cut down first to a box
   around a rectangle in user space: for a linear gradient, from start to end
   along the axis and across it as far as the covered box's corners reach. For
   a radial one, along the line of centres (along x when they meet), around the
@@ -262,14 +267,17 @@ covers the clip, with no antialiasing of its own.
   `hypot`), and `eacp-canvas` builds without floating-point contraction in
   every configuration.
 
-Known differences: where `t * N` lies within about 0.003 above a whole number,
-along oblique linear and radial gradients, CoreGraphics takes the lower cell,
-which at t = 0 and t = 1 decides whether the pixel is drawn; ramps over about
-500 pixels pick a neighbouring cell on a fraction of a percent of pixels; path
-clips carry their coverage differences into the gradient; at pixel centres at
-exactly t = 0 or t = 1 of an end not extended, CoreGraphics leaves t = 0 out
-and draws t = 1; and some unextended radial gradients drawn with copy are a
-level off on many pixels.
+Known differences: single pixels where `t * N - t / 256` lies very close to a
+whole number take the neighbouring cell, which at t = 0 and t = 1 decides
+whether the pixel is drawn; ramps of 510 cells or more built from several
+stops pick a neighbouring cell on up to a few percent of pixels near whole
+numbers (by about `0.0014` cells at 510, growing with t at 1022); path clips
+carry their coverage differences into the gradient; at pixel centres at
+exactly t = 0 or t = 1 of an end not extended, CoreGraphics draws or leaves
+out the pixel depending on the direction of the axis (drawn at t = 0 and left
+out at t = 1 for an axis pointing along +x, the reverse along -x); and some
+unextended linear gradients starting just short of a whole pixel are a level
+off along whole columns.
 
 ## Glyphs
 

@@ -102,7 +102,7 @@ std::optional<std::array<int, 2>>
         highest = std::max(highest, p.y);
     }
 
-    constexpr auto snap = 1.0 / (1 << 20);
+    constexpr auto snap = 1.0 / 256.0;
     return std::array {(int) std::floor(left + snap),
                        height - (int) std::ceil(highest - snap)};
 }
