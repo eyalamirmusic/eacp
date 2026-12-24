@@ -38,7 +38,7 @@ const auto& mask = canvas.getMask();
 | `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `clip`, `save`/`restore` on an RGBA bitmap. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
 | `Stroke.h` | `StrokeStyle` (width, `LineCap`, `LineJoin`, miter limit, dashes); `strokeOutline` and `dashPath`, as `CGPathCreateCopyByStrokingPath` and `CGPathCreateCopyByDashingPath` build them; `deviceStroke` and `strokeCoverage`, a stroke as `CGContextStrokePath` draws it. |
-| `Hairline.h` | `hairlineCoverage(lines, width, capExtension, w, h)`: polylines at most one pixel wide, stepped a pixel column at a time as `CGContextStrokePath` draws them. |
+| `Hairline.h` | `hairlineStroke(lines, width, capExtension, w, h)` and `hairlineCoverage(stroke, w, h)`: polylines at most one pixel wide, stepped a pixel column at a time as `CGContextStrokePath` draws them, set up in floating point and drawn with 32-bit integers. |
 | `AlphaCanvas.h` | `fill`, `fillRect`, `fillGlyph`, `stroke`, `clip`, `save`/`restore` on one mask. |
 
 ## The rules
@@ -123,25 +123,37 @@ CoreGraphics strokes wider lines. The outline is the one
   cut by de Casteljau.
 
 A line at most one pixel wide under a rotation, reflection or uniform scale
-is drawn by `hairlineCoverage` (`Hairline.h`), after dashing, in device
-space, without joins:
+is drawn by `hairlineStroke` and `hairlineCoverage` (`Hairline.h`), after
+dashing, in device space, without joins:
 
 - A stroke that is one horizontal or vertical segment covers the exact area
   `a` of its rectangle of the device width, lengthened by half the width at
   each end for square and round caps, as `ceil(256 a) - 1`.
 - Any other segment steps along its major axis, y when `|dy| = |dx|`, a pixel
   column (row) at a time. Column `c` holds `P(row) = floor(256 * area)` of a
-  band of thickness `hypot(1, slope)`, centred on the line at the column's
+  band of thickness `sqrt(1 + slope^2)`, centred on the line at the column's
   centre; a level segment inside a longer path puts `floor(256 a) + 1` in the
-  row holding its upper edge and the rest of 256 in the row below. The
-  columns the segment ends in take `floor(P * share)` of the share of the
-  column the segment covers; each value is then `floor(value * width)`.
+  row holding its upper edge and the rest of 256 in the row below. A whole
+  column's value is `floor(P * width)`; the columns the segment ends in take
+  `floor(P * share * width)` of the share of the column the segment covers.
 - Where whole columns of several segments meet, the largest counts in full
   and each other a quarter; the end columns of segments add. The total is
   clamped to 255. Separate strokes are composited one over the other.
 - Curve segments are one-pixel butt-ended outlines filled one at a time,
   their coverage added, clamped and multiplied by the width, and added to
   the lines'.
+
+`hairlineStroke` does all the floating point, once per stroke, with basic
+operations and `sqrt` only, so it gives the same result on every compiler.
+It describes each segment by integers: stepping axis, columns, the centre in
+the first column and its step per column in fixed point with 24 fractional
+bits, slope and half thickness, and the values of its two end columns. A
+stroke adds a table of `floor(v * width)` for `v` from 0 to 256, used for
+whole columns and for curves, and a rectangle the values of its corner, edge
+and inner pixels. `hairlineCoverage` then works per pixel with 32-bit integer
+operations alone, so the same values can be computed on a GPU: the column's
+centre from 12-bit halves of the step, the band's area from the slope by long
+division a few bits at a time, and the combination of columns with shifts.
 
 The column profile is a level or two off CoreGraphics' near the peak and in
 the tails; joins between an x-stepped and a y-stepped segment, the start of a

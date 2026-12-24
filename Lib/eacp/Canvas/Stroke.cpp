@@ -901,8 +901,9 @@ Mask strokeCoverage(const DeviceStroke& stroke, int width, int height)
     if (!stroke.thin)
         return rasterize(stroke.outline, FillRule::nonZero, width, height);
 
-    auto result = hairlineCoverage(
+    auto hairlines = hairlineStroke(
         stroke.hairlines, stroke.hairlineWidth, stroke.capExtension, width, height);
+    auto result = hairlineCoverage(hairlines, width, height);
 
     if (stroke.curveRibbons.isEmpty())
         return result;
@@ -952,8 +953,8 @@ Mask strokeCoverage(const DeviceStroke& stroke, int width, int height)
 
     for (auto i = std::size_t {0}; i < sum.size(); ++i)
     {
-        auto ribbon = std::floor(std::min(sum[i], 255) * stroke.hairlineWidth);
-        result.pixels[i] = (std::uint8_t) std::min(255.0, result.pixels[i] + ribbon);
+        auto ribbon = hairlines.widthTable[(std::size_t) std::min(sum[i], 255)];
+        result.pixels[i] = (std::uint8_t) std::min(255, result.pixels[i] + ribbon);
     }
 
     return result;

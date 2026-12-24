@@ -47,8 +47,9 @@ Path strokeOutline(const Path& path, const StrokeStyle& style);
 
 // A stroke as CGContextStrokePath draws it: the device-space outline to fill
 // with the non-zero rule, or for a thin line its straight runs for
-// hairlineCoverage and a one-pixel butt-ended contour for each curve segment,
-// each filled on its own, their coverage added and scaled by the width.
+// hairlineStroke and a one-pixel butt-ended contour for each curve segment,
+// each filled on its own, their coverage added, clamped and scaled by the
+// stroke's width table.
 struct DeviceStroke
 {
     Path outline;
