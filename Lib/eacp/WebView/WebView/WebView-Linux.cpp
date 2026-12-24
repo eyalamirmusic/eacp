@@ -272,6 +272,7 @@ struct WebView::Native
     void on(WebEngine::WebProcessTerminated& terminated)
     {
         owner.onNavigationFailed(terminated.reason);
+        owner.onContentProcessTerminated();
     }
 
     void on(WebEngine::ContentFocusChanged& changed)

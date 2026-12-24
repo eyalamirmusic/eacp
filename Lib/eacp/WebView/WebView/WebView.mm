@@ -409,8 +409,17 @@ void webViewDelegateDidFailNavigation(
 
 void webViewDelegateWebContentProcessDidTerminate(id self, SEL, WKWebView*)
 {
-    if (auto native = getWebViewDelegateState(self)->nativeWeak.lock())
+    auto weak = getWebViewDelegateState(self)->nativeWeak;
+
+    if (auto native = weak.lock())
         native->reloadAfterContentProcessExit();
+
+    eacp::Threads::callAsync(
+        [weak]
+        {
+            if (auto native = weak.lock())
+                native->owner.onContentProcessTerminated();
+        });
 }
 
 void webViewDelegateObserveValue(id self,
