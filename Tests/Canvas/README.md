@@ -96,6 +96,8 @@ pixel), and random gradients from `Oracle/MakeGradientScenes.py`:
 `g2-heldout3` (seed 271828), recorded after the rules of 5141cbec. The rules
 changed after each of the three had been studied, so none is held out for the
 current rules; they are bounded at their current results like the probes.
+`g2-heldout4` (seed 161803), recorded after the rules of 66faa079 and
+bounded at its first run, is the held-out set for the current rules.
 `linear x0 y0 x1 y1 options count stops...` and `radial x0 y0 r0 x1 y1 r1
 options count stops...` draw a gradient, each stop `location red green blue
 alpha`; options 1 extends before the start, 2 after the end. A scene replays

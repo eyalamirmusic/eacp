@@ -609,4 +609,30 @@ EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdPaint, "paint", false, 10, 22, nearTie)
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
     tThirdTransform, "transform", false, 3, 2, nearTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdOpaque, "opaque", false, 4, 255, edgeTie);
+
+// g2-heldout4, recorded by MakeGradientScenes.py after the rules of 66faa079 and
+// bounded at its first run.
+#define EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(registration, name, ...)                \
+    auto registration = nano::test("Canvas/Gradient/HeldOut4/" name) = []           \
+    {                                                                               \
+        checkRecorded("Canvas/Gradient/HeldOut4/" name,                             \
+                      "g2-heldout4",                                                \
+                      Expectation {"hg/" name, __VA_ARGS__});                       \
+    }
+
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthAxis, "linear/axis");
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(
+    tFourthOblique, "linear/oblique", false, 8, 16, nearTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthStops, "stops", false, 4, 4, nearTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(
+    tFourthCentred, "radial/centred", false, 5, 22, nearTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(
+    tFourthInside, "radial/inside", false, 1, 91, edgeTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(
+    tFourthApart, "radial/apart", false, 1, 1, nearTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthClip, "clip", false, 7, 2, clipCoverage);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthPaint, "paint", false, 11, 158, edgeTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(
+    tFourthTransform, "transform", false, 8, 5, nearTie);
+EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthOpaque, "opaque", false, 2, 14, nearTie);
 } // namespace GradientTests
