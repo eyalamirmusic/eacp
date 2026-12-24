@@ -26,7 +26,8 @@ std::optional<SubpixelBox> findAxisAlignedBox(const Vector<Polygon>& polygons);
 Mask rasterizeBox(const SubpixelBox& box, int width, int height);
 
 // CGContextFillRect: the rect in 1/256 pixel, one unit off each side's
-// coverage, then multiplied across.
+// coverage, then multiplied across. An infinite side reaches past the bitmap;
+// a rect with a NaN, or whose side is NaN, covers nothing.
 Mask rasterizeFillRect(const Rect& rect, int width, int height);
 
 // A box or a fillRect rect inside a clip made of rects alone: per axis and

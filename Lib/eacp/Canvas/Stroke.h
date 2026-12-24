@@ -31,18 +31,24 @@ struct StrokeStyle
     double miterLimit = 10.0;
 
     // Alternating on and off lengths; empty, or none of them positive, for a
-    // solid line.
+    // solid line. A negative or NaN length, or a phase that is not finite, is
+    // a solid line too; an infinite length is one dash or gap to the end.
     Vector<double> dashes;
     double dashPhase = 0.0;
 };
 
+// Past this many dashes and gaps along the whole path, the path is left solid.
+constexpr auto largestDashCount = 1 << 16;
+
 // Each subpath cut into its dashes, one open subpath a dash, as
-// CGPathCreateCopyByDashingPath cuts it.
+// CGPathCreateCopyByDashingPath cuts it. Nothing for a path with a NaN or
+// infinite coordinate.
 Path dashPath(const Path& path, const Vector<double>& dashes, double phase);
 
 // The outline whose non-zero fill is the stroke, as
 // CGPathCreateCopyByStrokingPath builds it, after dashing when the style has
-// dashes. In the path's own space.
+// dashes. In the path's own space. Nothing for a path with a NaN or infinite
+// coordinate.
 Path strokeOutline(const Path& path, const StrokeStyle& style);
 
 // A stroke as CGContextStrokePath draws it: the device-space outline to fill
@@ -60,9 +66,11 @@ struct DeviceStroke
     double capExtension = 0.0;
 };
 
-// Nothing for a width of 0. A line at most one pixel wide under a similarity
+// Nothing for a width of 0, below, infinite or NaN, or for a path or transform
+// with a NaN or infinite part. A line at most one pixel wide under a similarity
 // transform is thin, dashed first, without joins, and without caps except on
-// a single horizontal or vertical segment.
+// a single horizontal or vertical segment. A wider line whose dash lengths add
+// up to less than a pixel along it is solid.
 std::optional<DeviceStroke> deviceStroke(const Path& path,
                                          const StrokeStyle& style,
                                          const Transform& transform);

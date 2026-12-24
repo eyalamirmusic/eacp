@@ -18,11 +18,12 @@ class ColorCanvas
 public:
     ColorCanvas(int width, int height);
 
-    // sRGB, straight alpha; each part clamped to 0 to 1.
+    // sRGB, straight alpha; each part clamped to 0 to 1, NaN taken as 0.
     void setFillColor(double red, double green, double blue, double alpha = 1.0);
     void setStrokeColor(double red, double green, double blue, double alpha = 1.0);
 
-    // CGContextSetAlpha: multiplies the fill and stroke colours' alpha.
+    // CGContextSetAlpha: multiplies the fill and stroke colours' alpha. Clamped
+    // to 0 to 1, NaN taken as 0.
     void setAlpha(double alpha);
 
     void setBlendMode(BlendMode mode);

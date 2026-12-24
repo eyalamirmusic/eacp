@@ -31,6 +31,14 @@ std::int64_t firstMultipleBelow(std::int64_t v)
     return -(floorDiv(-v, unit) + 1) * unit;
 }
 
+// a + (b - a) * (v - va) / (vb - va) where that overflows, with v between va
+// and vb: halved so no difference overflows, then by a fraction of 0 to 1.
+double between(double a, double b, double v, double va, double vb)
+{
+    auto t = (v / 2.0 - va / 2.0) / (vb / 2.0 - va / 2.0);
+    return a * (1.0 - t) + b * t;
+}
+
 bool isBelowSlopeResolution(std::int64_t minor, std::int64_t major)
 {
     return abs(minor) * unit < abs(major);
@@ -87,7 +95,10 @@ void EdgeStepper::addEdge(Point from, Point to)
         return;
 
     auto xAtY = [&](double y)
-    { return from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y); };
+    {
+        auto x = from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y);
+        return std::isfinite(x) ? x : between(from.x, to.x, y, from.y, to.y);
+    };
 
     auto clipY = [&](Point p)
     {
@@ -113,6 +124,10 @@ void EdgeStepper::addEdge(Point from, Point to)
             if ((e.x0 < bound) != (e.x1 < bound) && e.x0 != bound && e.x1 != bound)
             {
                 auto y = e.y0 + (e.y1 - e.y0) * (bound - e.x0) / (e.x1 - e.x0);
+
+                if (!std::isfinite(y))
+                    y = between(e.y0, e.y1, bound, e.x0, e.x1);
+
                 split.add({e.x0, e.y0, bound, y});
                 split.add({bound, y, e.x1, e.y1});
             }
@@ -336,6 +351,10 @@ void EdgeStepper::addPiece(SubpixelPoint from, SubpixelPoint to)
 std::int64_t snapToSubpixel(double v)
 {
     constexpr auto limit = 1073741824.0;
+
+    if (std::isnan(v))
+        return 0;
+
     return (std::int64_t) std::floor(std::clamp(v, -limit, limit) * subpixelScale
                                      + 0.5);
 }

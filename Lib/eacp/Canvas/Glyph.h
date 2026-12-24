@@ -90,7 +90,9 @@ Vector<Polygon>
 Vector<Polygon> smoothGlyph(const Vector<Polygon>& contours, double outset);
 
 // The contours a glyph fills: flattened, smoothed when the style asks, and
-// fitted at fitted sizes.
+// fitted at fitted sizes. None for a size or em that is 0, below, infinite or
+// NaN, for an origin or outline with a NaN or infinite coordinate, or when a
+// contour's point overflows to one.
 Vector<Polygon>
     glyphContours(const Path& outline, const GlyphStyle& style, Point origin);
 

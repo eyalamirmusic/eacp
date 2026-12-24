@@ -116,6 +116,16 @@ copies of one contour, edges 1/4096 pixel apart and a pencil of long lines
 (too wide for the compute canvas). Each drew other bytes under one of libc++,
 libstdc++ and the MSVC library while ties went to `std::sort`.
 
+The bad-input cases (`Canvas/BadInput/...`, and
+`Canvas/Compute/executorBadInput` and `deviceBadInput`) need no recordings
+either. Each scene of `BadInputScenes.h` draws NaN, infinite, far or absurd
+input, then a small square, and must draw the same bytes as its equivalent of
+good input, often nothing but the square (`Lib/eacp/Canvas/README.md`, "Bad
+input"); the compute canvas must draw what eacp-canvas draws for the
+equivalent. `Canvas/BadInput/dashesEnd` dashes and strokes with patterns that
+once ran without end or exhausted memory on a thread of its own, and fails
+when one takes more than 20 s rather than hanging the suite.
+
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists
 them), so two machines or builds compare by their output alone. `--outlines`

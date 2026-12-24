@@ -313,15 +313,17 @@ linear or 65,536 radial pixels each. `GradientRenderer` runs a draw on the
 executor or the device over a canvas held on the CPU, one command buffer per
 submission.
 
+Ramps of more than `largestGradientCells` (2^22 - 1) cells, checked before
+the ramp is built (a ramp takes `8 (N + 2)` bytes, at most 32 MiB), and
+linear positions of 2^61 or more over the rectangle draw nothing, as on
+`ColorCanvas` (`Canvas/README.md`, "Bad input").
+
 The kernel refuses, as `unsupported`, what it cannot draw exactly:
 
-- ramps of more than `largestGradientCells` (2^22 - 1) cells, checked before
-  the ramp is built: a ramp takes `8 (N + 2)` bytes, at most 32 MiB;
 - radial gradients whose `RadialGradientCells` are empty, which `ColorCanvas`
   draws with `RadialField::at` in doubles: a bitmap 2^15 or more on a side,
   slopes of 64 cells a pixel or more, values of 2^22 cells or more, an origin
   of 2^21 cells or more;
-- linear positions of 2^61 or more over the rectangle;
 - halved dither columns in rows that are not contiguous;
 - bitmaps wider than `ComputeCanvas::largestWidth` or above `largestPixels`.
 

@@ -21,6 +21,16 @@ constexpr auto reversalTolerance = 1e-9;
 constexpr auto degenerateLength = 1e-4;
 constexpr auto cuspTolerance = 1e-9;
 
+// CGContextSetMiterLimit: NaN miters every join, as an infinite limit does; a
+// negative limit bevels every join, as 0 does.
+double miterLimitOf(const StrokeStyle& style)
+{
+    if (std::isnan(style.miterLimit))
+        return HUGE_VAL;
+
+    return std::max(style.miterLimit, 0.0);
+}
+
 Point operator+(Point a, Point b)
 {
     return {a.x + b.x, a.y + b.y};
@@ -383,7 +393,9 @@ private:
     {
         if (style.join == LineJoin::miter)
         {
-            if (style.miterLimit * style.miterLimit * (1.0 + cosTurn) >= 2.0)
+            auto limit = miterLimitOf(style);
+
+            if (limit * limit * (1.0 + cosTurn) >= 2.0)
                 out.lineTo(centre + (n0 + n1) * (1.0 / (1.0 + cosTurn)));
 
             out.lineTo(end);
@@ -612,7 +624,7 @@ bool isValidDash(const Vector<double>& dashes)
 
     for (auto length: dashes)
     {
-        if (length < 0.0 || !std::isfinite(length))
+        if (!(length >= 0.0))
             return false;
 
         total += length;
@@ -728,18 +740,25 @@ public:
             for (auto i = 0; i < dashes.size(); ++i)
                 pattern.add(dashes[i]);
 
-        auto total = 0.0;
-
         for (auto length: pattern)
             total += length;
 
-        startPhase = std::fmod(phase, total);
+        // An infinite pattern starts a negative phase at its start.
+        startPhase =
+            std::isinf(total) ? std::max(phase, 0.0) : std::fmod(phase, total);
 
         if (startPhase < 0.0)
             startPhase += total;
     }
 
-    void dash(const Subpath& subpath)
+    // About how many dashes a length takes, NaN for an infinite length along
+    // an infinite pattern.
+    double dashesAlong(double length) const
+    {
+        return length / total * (double) pattern.size();
+    }
+
+    void dash(const Vector<SegmentMeasure>& measures)
     {
         index = 0;
         auto phase = startPhase;
@@ -753,8 +772,8 @@ public:
         remaining = pattern[index] - phase;
         inDash = false;
 
-        for (const auto& segment: subpath.segments)
-            dashSegment(SegmentMeasure {segment});
+        for (const auto& measure: measures)
+            dashSegment(measure);
     }
 
 private:
@@ -810,6 +829,7 @@ private:
 
     Path& out;
     Vector<double> pattern;
+    double total = 0.0;
     double startPhase = 0.0;
     int index = 0;
     double remaining = 0.0;
@@ -855,24 +875,92 @@ Vector<Polyline> polylinesOf(const Vector<Subpath>& subpaths)
 
     return lines;
 }
+
+double lengthOf(const Path& path)
+{
+    auto total = 0.0;
+
+    for (const auto& subpath: subpathsOf(path))
+        for (const auto& segment: subpath.segments)
+            total += SegmentMeasure {segment}.getLength();
+
+    return total;
+}
+
+// CGContextStrokePath strokes a wide line solid when its dash lengths add up
+// to less than a pixel along it: the device length over the user length, for
+// a transform other than a similarity.
+bool dashesFinerThanAPixel(const StrokeStyle& style,
+                           const Path& path,
+                           const Transform& transform)
+{
+    auto sum = 0.0;
+
+    for (auto length: style.dashes)
+        sum += length;
+
+    if (auto scale = transform.similarityScale(); scale > 0.0)
+        return sum * scale < 1.0;
+
+    // Between the smallest and largest stretch, |det| / norm and the norm,
+    // the path need not be measured.
+    const auto& m = transform;
+    auto norm = std::sqrt(m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d);
+    auto smallest = norm > 0.0 ? std::abs(m.a * m.d - m.b * m.c) / norm : 0.0;
+
+    if (sum * norm < 1.0)
+        return true;
+
+    if (!(sum * smallest < 1.0))
+        return false;
+
+    auto userLength = lengthOf(path);
+    auto scale =
+        userLength > 0.0 ? lengthOf(transformed(path, transform)) / userLength : 0.0;
+    return sum * scale < 1.0;
+}
 } // namespace
 
 Path dashPath(const Path& path, const Vector<double>& dashes, double phase)
 {
-    if (!isValidDash(dashes))
+    if (!isFinite(path))
+        return {};
+
+    if (!isValidDash(dashes) || !std::isfinite(phase))
         return path;
+
+    auto subpaths = subpathsOf(path);
+    auto measures = Vector<Vector<SegmentMeasure>> {};
+    auto length = 0.0;
+
+    for (const auto& subpath: subpaths)
+    {
+        auto& subpathMeasures = measures.create();
+
+        for (const auto& segment: subpath.segments)
+        {
+            subpathMeasures.add(SegmentMeasure {segment});
+            length += subpathMeasures.back().getLength();
+        }
+    }
 
     auto out = Path {};
     auto dasher = Dasher {out, dashes, phase};
 
-    for (const auto& subpath: subpathsOf(path))
-        dasher.dash(subpath);
+    if (!(dasher.dashesAlong(length) <= largestDashCount))
+        return path;
+
+    for (const auto& subpathMeasures: measures)
+        dasher.dash(subpathMeasures);
 
     return out;
 }
 
 Path strokeOutline(const Path& path, const StrokeStyle& style)
 {
+    if (!isFinite(path))
+        return {};
+
     auto source = isValidDash(style.dashes)
                       ? dashPath(path, style.dashes, style.dashPhase)
                       : path;
@@ -889,7 +977,8 @@ std::optional<DeviceStroke> deviceStroke(const Path& path,
                                          const StrokeStyle& style,
                                          const Transform& transform)
 {
-    if (!(style.width > 0.0))
+    if (!(style.width > 0.0) || !std::isfinite(style.width) || !isFinite(path)
+        || !isFinite(transform))
         return std::nullopt;
 
     auto scale = transform.similarityScale();
@@ -900,6 +989,11 @@ std::optional<DeviceStroke> deviceStroke(const Path& path,
         auto source = isValidDash(style.dashes)
                           ? dashPath(path, style.dashes, style.dashPhase)
                           : path;
+        auto inDevice = transformed(source, transform);
+
+        if (!isFinite(inDevice))
+            return std::nullopt;
+
         auto onePixel = style;
         onePixel.width = 1.0 / scale;
         auto ribbons = Path {};
@@ -910,15 +1004,20 @@ std::optional<DeviceStroke> deviceStroke(const Path& path,
 
         auto device = DeviceStroke {};
         device.thin = true;
-        device.hairlines = polylinesOf(subpathsOf(transformed(source, transform)));
+        device.hairlines = polylinesOf(subpathsOf(inDevice));
         device.curveRibbons = transformed(ribbons, transform);
         device.hairlineWidth = deviceWidth;
         device.capExtension = style.cap == LineCap::butt ? 0.0 : deviceWidth / 2.0;
         return device;
     }
 
+    auto wide = style;
+
+    if (isValidDash(style.dashes) && dashesFinerThanAPixel(style, path, transform))
+        wide.dashes.clear();
+
     auto device = DeviceStroke {};
-    device.outline = transformed(strokeOutline(path, style), transform);
+    device.outline = transformed(strokeOutline(path, wide), transform);
     return device;
 }
 

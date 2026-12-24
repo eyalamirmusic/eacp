@@ -857,13 +857,13 @@ auto tQuickRefusals = nano::test("Canvas/Compute/quick/gradientRefusals") = []
 
     auto longLinear = CanvasGPU::prepareLinearGradient(
         stops, {0.0, 0.0}, {1.0e7, 0.0}, {}, {}, paint, 64, 64);
-    nano::check(longLinear.status == Status::unsupported,
-                "a linear gradient over 2^22 cells is refused");
+    nano::check(longLinear.status == Status::drawsNothing,
+                "a linear gradient over 2^22 cells draws nothing, as on the CPU");
 
     auto longRadial = CanvasGPU::prepareRadialGradient(
         stops, {0.0, 0.0}, 0.0, {0.0, 0.0}, 1.0e7, {}, {}, paint, 64, 64);
-    nano::check(longRadial.status == Status::unsupported,
-                "a radial gradient over 2^22 cells is refused");
+    nano::check(longRadial.status == Status::drawsNothing,
+                "a radial gradient over 2^22 cells draws nothing, as on the CPU");
 
     auto widePaint =
         CanvasGPU::gradientPaintOf(nullptr, 1.0, BlendMode::normal, 1 << 15, 4);

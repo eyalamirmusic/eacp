@@ -158,10 +158,11 @@ double doubledSignedArea(const Vector<Polygon>& contours)
 
 int subpixelPhases(double size)
 {
-    if (size <= 0.0)
+    if (!(size > 0.0))
         return maxPhases;
 
-    return std::clamp((int) std::ceil(sizeOfOnePhase / size), 1, maxPhases);
+    return (int) std::clamp(
+        std::ceil(sizeOfOnePhase / size), 1.0, (double) maxPhases);
 }
 
 Point glyphOrigin(Point pen, double size)
@@ -499,8 +500,10 @@ double fitHeight(const FittedZones& zones, double y)
     return y + shiftAt(knots, y);
 }
 
+namespace
+{
 Vector<Polygon>
-    glyphContours(const Path& outline, const GlyphStyle& style, Point origin)
+    placedGlyphContours(const Path& outline, const GlyphStyle& style, Point origin)
 {
     auto zones = fittedZonesFor(style);
 
@@ -524,6 +527,27 @@ Vector<Polygon>
     if (style.smoothing)
         return smoothGlyph(contours,
                            smoothingOutset(style.size, style.smoothingLevel));
+
+    return contours;
+}
+} // namespace
+
+Vector<Polygon>
+    glyphContours(const Path& outline, const GlyphStyle& style, Point origin)
+{
+    auto drawable = style.size > 0.0 && std::isfinite(style.size)
+                    && style.outlineEm > 0.0 && std::isfinite(style.outlineEm)
+                    && isFinite(origin) && isFinite(outline);
+
+    if (!drawable)
+        return {};
+
+    auto contours = placedGlyphContours(outline, style, origin);
+
+    for (const auto& contour: contours)
+        for (auto point: contour)
+            if (!isFinite(point))
+                return {};
 
     return contours;
 }

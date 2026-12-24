@@ -6,6 +6,10 @@
 
 namespace eacp::Canvas
 {
+// width x height, throwing std::length_error for a side below 0 or more than
+// 2^31 - 1 pixels in all.
+std::size_t bitmapPixelCount(int width, int height);
+
 // 8-bit coverage, one byte a pixel, rows stored from the top of the bitmap.
 struct Mask
 {

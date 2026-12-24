@@ -13,7 +13,8 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
         "Directory holding held-out recordings, heldout<N>.txt and heldout<N>.bin")
 
 nano_add_executable(CanvasTests
-        SOURCES ColorTests.cpp CoverageTests.cpp CubicTests.cpp FittedTests.cpp
+        SOURCES BadInputTests.cpp ColorTests.cpp CoverageTests.cpp CubicTests.cpp
+            FittedTests.cpp
             GlyphTests.cpp GradientTests.cpp HeldOutTests.cpp
             RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp TieTests.cpp
         TARGETS eacp-canvas
@@ -42,7 +43,8 @@ if (TARGET eacp-canvas-gpu)
     # gradient timings run on every push.
     nano_add_executable(CanvasComputeTests
             NO_MAIN
-            SOURCES ComputeTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
+            SOURCES ComputeTests.cpp ComputeBadInputTests.cpp ComputeBoundTests.cpp
+                ComputeGradientTests.cpp
                 ComputeThinTests.cpp ComputeTieTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE

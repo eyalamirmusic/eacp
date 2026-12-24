@@ -24,6 +24,10 @@ enum class BlendMode
     clear
 };
 
+// The value clamped to 0 to 1, NaN taken as 0, as CoreGraphics takes a
+// colour's parts and the global alpha.
+double unitInterval(double value);
+
 // An sRGB colour with straight alpha, each part clamped to 0 to 1, as
 // CoreGraphics premultiplies it into 8 bits. The only floating-point step.
 Rgba8 premultiply(double red, double green, double blue, double alpha);

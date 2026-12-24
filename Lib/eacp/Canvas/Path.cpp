@@ -88,8 +88,10 @@ void Path::addRoundedRect(const Rect& rect, double cornerWidth, double cornerHei
     auto y = rect.y;
     auto right = x + rect.width;
     auto top = y + rect.height;
-    auto cw = cornerWidth;
-    auto ch = cornerHeight;
+    // A negative or NaN corner is none, as CGPathAddRoundedRect draws a
+    // negative one.
+    auto cw = cornerWidth > 0.0 ? cornerWidth : 0.0;
+    auto ch = cornerHeight > 0.0 ? cornerHeight : 0.0;
     auto kw = ellipseKappa * cw;
     auto kh = ellipseKappa * ch;
 
@@ -177,5 +179,33 @@ Path transformed(const Path& path, const Transform& transform)
     }
 
     return result;
+}
+
+bool isFinite(Point point)
+{
+    return std::isfinite(point.x) && std::isfinite(point.y);
+}
+
+bool isFinite(const Rect& rect)
+{
+    return std::isfinite(rect.x) && std::isfinite(rect.y)
+           && std::isfinite(rect.width) && std::isfinite(rect.height);
+}
+
+bool isFinite(const Path& path)
+{
+    for (const auto& element: path.getElements())
+        for (auto point: element.points)
+            if (!isFinite(point))
+                return false;
+
+    return true;
+}
+
+bool isFinite(const Transform& transform)
+{
+    return isFinite(Point {transform.a, transform.b})
+           && isFinite(Point {transform.c, transform.d})
+           && isFinite(Point {transform.tx, transform.ty});
 }
 } // namespace eacp::Canvas

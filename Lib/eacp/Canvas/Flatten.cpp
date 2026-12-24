@@ -63,6 +63,9 @@ Vector<Polygon> flatten(const Path& path, double tolerance)
     auto polygons = Vector<Polygon> {};
     auto current = Polygon {};
 
+    if (!isFinite(path))
+        return polygons;
+
     auto finish = [&]
     {
         if (current.size() > 1)

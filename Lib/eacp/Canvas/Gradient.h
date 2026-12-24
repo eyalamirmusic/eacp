@@ -41,13 +41,20 @@ struct Rgba16
 // A gradient's colours at the centres of equal cells of t in 0 to 1, with its
 // colours at t = 0 and t = 1 either side: the last stop at 0 or below (else the
 // first stop) and the last stop.
+// The most cells a ramp has: a gradient whose ramp would need more, about 4.2
+// million pixels long, draws nothing.
+constexpr int largestGradientCells = (1 << 22) - 1;
+
 class GradientRamp
 {
 public:
-    // Stops in any order; those at one location keep their order.
+    // Stops in any order; those at one location keep their order. A NaN
+    // location is taken as 0 and others clamped to +-1e30, a NaN colour part
+    // as 0; cellCount is clamped to 0 to largestGradientCells.
     GradientRamp(Vector<GradientStop> stops, int cellCount);
 
-    // The cells of a gradient spanning `length` pixels.
+    // The cells of a gradient spanning `length` pixels, or
+    // largestGradientCells + 1 for a length needing more, or NaN.
     static int cellCountFor(double length);
 
     // -1 is the colour at t = 0, getCellCount() the colour at t = 1.
@@ -168,7 +175,8 @@ private:
     friend class RadialGradientCells;
 };
 
-// The ramp cell for a t: -1 at t = 0 and below, the cell count at 1 and above.
+// The ramp cell for a t: -1 at t = 0 and below or NaN, the cell count at 1 and
+// above.
 GradientSample sampleOf(double t, int cellCount);
 
 // The ramp cell under each pixel centre of a linear gradient, in 64-bit fixed
@@ -184,7 +192,8 @@ public:
     GradientSample at(int x, int rowFromTop) const;
 
     // t times the cell count at a pixel centre is atOrigin + perColumn * x +
-    // perRow * rowFromTop, with 32 fractional bits.
+    // perRow * rowFromTop, with 32 fractional bits; empty when any of the three
+    // is 2^62 or more.
     std::int64_t getPerColumn() const { return perColumn; }
     std::int64_t getPerRow() const { return perRow; }
     std::int64_t getAtOrigin() const { return atOrigin; }
@@ -282,7 +291,10 @@ int columnOfConstantRows(int x);
 
 // What drawing a linear gradient over the covered pixels of a bitmap `height`
 // high takes besides its per-pixel work: the ramp, the cells, and the dither
-// tile's origin (column, row from the top). Nothing when nothing is drawn.
+// tile's origin (column, row from the top). Nothing when nothing is drawn:
+// also for a point, radius or transform with a NaN or infinite part, a ramp of
+// more than largestGradientCells, or linear positions of 2^61 or more over the
+// covered pixels.
 struct LinearGradientPlan
 {
     GradientRamp ramp;
