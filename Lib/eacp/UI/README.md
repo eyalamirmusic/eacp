@@ -412,6 +412,26 @@ Return and Escape keys with `onReturnKey` and `onEscapeKey`, and focus with
 
 Either may delete the editor, which counts as consuming the key.
 
+**Selection.** A selection runs from an anchor to the caret.
+`setSelection(anchor, caret)` sets both, in bytes, each clamped and moved back to
+the start of a character. An anchor after the caret selects backwards, and equal
+ends leave only a caret. `getSelectionAnchor` and `getCaretPosition` read them,
+and Shift with a movement key keeps the anchor.
+
+- `setSelection` works on a read-only editor and without focus, which it does not
+  take. It leaves the text and undo history alone and ends the run of typing that
+  undoes in one step. It scrolls to the caret as `setCaretPosition` does; to keep
+  the view, put `getScrollPosition` back with `setScrollPosition`.
+- `onSelectionChange()` is called once for each change of either position,
+  whatever made it, `setText` and the app's other calls included. It is not
+  called when both positions stay as they were, even if the text changes.
+- An edit calls `onScroll`, then `onSelectionChange`, then `onTextChange`, all of
+  them with the text, caret and selection already in place.
+- `onSelectionChange` may change the selection, which calls it again, but must
+  not delete the editor.
+- The selection and caret are drawn only while the editor has focus. Losing focus
+  drops the selection and leaves the caret, before `onFocusChange(false)`.
+
 Three setters place the text in the editor's bounds, and the caret, selection,
 placeholder, mouse and scrolling follow:
 

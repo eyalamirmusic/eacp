@@ -3641,3 +3641,358 @@ auto tOffScreenFragments =
     const auto selection = PaintedEditor {editor}.shapes()[0].rect;
     check(selection.x <= 0.f && selection.right() >= 600.f);
 };
+
+namespace
+{
+bool selects(const TextEditor& editor, int anchor, int caret)
+{
+    return editor.getSelectionAnchor() == anchor
+           && editor.getCaretPosition() == caret
+           && editor.hasSelection() == (anchor != caret);
+}
+
+struct SelectionReports
+{
+    explicit SelectionReports(TextEditor& editorToUse)
+        : editor(editorToUse)
+    {
+        editor.onSelectionChange = [this]
+        {
+            ++count;
+            anchor = editor.getSelectionAnchor();
+            caret = editor.getCaretPosition();
+        };
+    }
+
+    // Whether everything since the last call was one change, ending there.
+    bool changedOnceTo(int expectedAnchor, int expectedCaret)
+    {
+        return std::exchange(count, 0) == 1 && anchor == expectedAnchor
+               && caret == expectedCaret
+               && selects(editor, expectedAnchor, expectedCaret);
+    }
+
+    bool stayed() { return std::exchange(count, 0) == 0; }
+
+    TextEditor& editor;
+    int count = 0;
+    int anchor = 0;
+    int caret = 0;
+};
+} // namespace
+
+auto tSetSelection = test("TextEditor/aSetSelectionIsClampedToWholeCharacters") = []
+{
+    auto harness = TextEditorHarness {accented};
+    auto& editor = harness.editor;
+    const auto end = (int) accented.size();
+
+    check(selects(editor, end, end), "without a selection the anchor is the caret");
+
+    editor.setSelection(1, 3);
+    check(selects(editor, 1, 3));
+    check(editor.getSelectedText() == "af");
+
+    editor.setSelection(-5, 99);
+    check(selects(editor, 0, end));
+
+    editor.setSelection(99, -5);
+    check(selects(editor, end, 0));
+    check(editor.getSelectedText() == accented);
+
+    editor.setSelection(end - 1, 0);
+    check(selects(editor, end - 2, 0), "the anchor is never inside the accent");
+
+    editor.setSelection(0, end - 1);
+    check(selects(editor, 0, end - 2), "nor is the caret");
+
+    editor.setSelection(2, 2);
+    check(selects(editor, 2, 2));
+};
+
+auto tSetSelectionExtends =
+    test("TextEditor/aSetSelectionIsExtendedFromItsAnchor") = []
+{
+    auto harness = TextEditorHarness {"abcdef"};
+    auto& editor = harness.editor;
+
+    editor.setSelection(4, 2);
+    harness.press(shifted(KeyCode::LeftArrow));
+    check(selects(editor, 4, 1));
+
+    for (auto press = 0; press < 4; ++press)
+        harness.press(shifted(KeyCode::RightArrow));
+
+    check(selects(editor, 4, 5), "past the anchor to its other side");
+
+    editor.setSelection(2, 4);
+    harness.press(shifted(KeyCode::RightArrow));
+    check(selects(editor, 2, 5));
+};
+
+auto tSetSelectionAndEdits =
+    test("TextEditor/aSetSelectionIsReplacedByTypingAndPutBackByUndo") = []
+{
+    auto harness = TextEditorHarness {"abcdef"};
+    auto& editor = harness.editor;
+
+    editor.setSelection(4, 1);
+    check(!editor.canUndo());
+
+    harness.press(typed("Z"));
+    check(editor.getText() == "aZef");
+    check(selects(editor, 2, 2));
+
+    editor.setSelection(0, 3);
+    check(editor.canUndo() && editor.getText() == "aZef");
+
+    editor.undo();
+    check(editor.getText() == "abcdef");
+    check(selects(editor, 4, 1), "with its direction");
+
+    editor.setSelection(0, 0);
+    check(editor.canRedo());
+
+    editor.redo();
+    check(editor.getText() == "aZef");
+};
+
+auto tSetSelectionEndsTyping =
+    test("TextEditor/aSetSelectionEndsTheRunOfTyping") = []
+{
+    auto harness = TextEditorHarness {};
+    auto& editor = harness.editor;
+
+    typeEach(harness, "ab");
+    editor.setSelection(0, 1);
+    editor.setSelection(2, 2);
+    typeEach(harness, "cd");
+
+    editor.undo();
+    check(editor.getText() == "ab");
+
+    editor.redo();
+    editor.undo();
+    editor.undo();
+    check(editor.getText().empty());
+
+    typeEach(harness, "ab");
+    editor.setSelection(2, 2);
+    typeEach(harness, "cd");
+
+    editor.undo();
+    check(editor.getText().empty(), "setting what is already there ends nothing");
+};
+
+auto tSetSelectionUnfocused =
+    test("TextEditor/aSelectionIsSetReadOnlyAndWithoutFocus") = []
+{
+    auto harness = TextEditorHarness {"abcdef"};
+    auto& editor = harness.editor;
+    const auto shapesDrawn = [&] { return PaintedEditor {editor}.shapes().size(); };
+
+    editor.setReadOnly(true);
+    editor.setSelection(1, 3);
+    check(selects(editor, 1, 3));
+
+    auto reports = SelectionReports {editor};
+    editor.giveAwayKeyboardFocus();
+    check(reports.changedOnceTo(3, 3), "losing focus leaves only the caret");
+
+    const auto unselected = shapesDrawn();
+
+    editor.setSelection(5, 2);
+    check(reports.changedOnceTo(5, 2));
+    check(!editor.hasKeyboardFocus());
+    check(editor.getSelectedText() == "cde");
+    check(shapesDrawn() == unselected, "drawn only with focus");
+
+    editor.grabKeyboardFocus();
+    check(reports.stayed());
+    check(selects(editor, 5, 2), "taking focus keeps it");
+    check(editor.getText() == "abcdef");
+};
+
+auto tSelectionReports = test("TextEditor/eachSelectionChangeIsReportedOnce") = []
+{
+    auto harness = TextEditorHarness {"abcdef"};
+    auto& editor = harness.editor;
+    auto reports = SelectionReports {editor};
+
+    editor.setCaretPosition(6);
+    editor.setSelection(6, 99);
+    editor.deselect();
+    editor.setText("uvwxyz", true);
+    harness.press(keyOf(KeyCode::RightArrow));
+    check(reports.stayed(), "neither end moved");
+
+    editor.setSelection(1, 4);
+    check(reports.changedOnceTo(1, 4));
+
+    editor.setSelection(1, 4);
+    check(reports.stayed());
+
+    editor.setSelection(4, 1);
+    check(reports.changedOnceTo(4, 1), "the direction alone");
+
+    editor.setSelection(3, 1);
+    check(reports.changedOnceTo(3, 1), "the anchor alone");
+
+    harness.press(typed("Z"));
+    check(reports.changedOnceTo(2, 2));
+
+    harness.press(keyOf(KeyCode::ForwardDelete));
+    check(reports.stayed(), "a forward delete leaves the caret");
+
+    harness.press(keyOf(KeyCode::Delete));
+    check(reports.changedOnceTo(1, 1));
+
+    editor.undo();
+    check(reports.changedOnceTo(2, 2));
+
+    editor.redo();
+    check(reports.changedOnceTo(1, 1));
+
+    harness.press(shifted(KeyCode::RightArrow));
+    check(reports.changedOnceTo(1, 2));
+
+    editor.deselect();
+    check(reports.changedOnceTo(2, 2));
+
+    editor.selectAll();
+    check(reports.changedOnceTo(0, 3));
+
+    editor.selectAll();
+    check(reports.stayed());
+
+    editor.applyEdit("hello", 1);
+    check(reports.changedOnceTo(1, 1));
+
+    editor.setText("hi");
+    check(reports.changedOnceTo(2, 2));
+
+    click(harness.host, {0.f, 15.f});
+    check(reports.changedOnceTo(0, 0));
+
+    editor.setPasswordCharacter("*");
+    check(reports.stayed());
+
+    editor.setSelection(2, 1);
+    check(reports.changedOnceTo(2, 1));
+};
+
+auto tSelectionReportOrder =
+    test("TextEditor/anEditReportsItsScrollThenSelectionThenText") = []
+{
+    auto harness = ScrollHarness {shortLines(30)};
+    auto& editor = harness.editor;
+    auto order = std::string {};
+    auto isConsistent = true;
+
+    const auto record = [&](const char* name)
+    {
+        order += name;
+        isConsistent = isConsistent && editor.getText() == "x"
+                       && selects(editor, 1, 1) && harness.isAt({});
+    };
+
+    editor.selectAll();
+    editor.onScroll = [&](Point) { record("scroll "); };
+    editor.onSelectionChange = [&] { record("selection "); };
+    editor.onTextChange = [&](const std::string&) { record("text"); };
+
+    harness.press(typed("x"));
+    check(order == "scroll selection text");
+    check(isConsistent);
+};
+
+auto tSelectionHandlerSelects =
+    test("TextEditor/aSelectionHandlerMayChangeTheSelection") = []
+{
+    auto harness = TextEditorHarness {"abcdef"};
+    auto& editor = harness.editor;
+    auto calls = 0;
+
+    editor.onSelectionChange = [&]
+    {
+        ++calls;
+        editor.setSelection(0, 2);
+    };
+
+    editor.setCaretPosition(4);
+    check(calls == 2);
+    check(selects(editor, 0, 2));
+};
+
+auto tMultiLineSelection = test("TextEditor/aSelectionIsSetAcrossLines") = []
+{
+    auto harness = ScrollHarness {shortLines(30)};
+    auto& editor = harness.editor;
+    auto reports = SelectionReports {editor};
+    const auto onLine = [](int line) { return line * bytesPerShortLine; };
+
+    editor.setSelection(onLine(2), onLine(10));
+    check(reports.changedOnceTo(onLine(2), onLine(10)));
+    check(harness.scrolledOnceTo({0.f, 120.f}), "the caret's line is shown");
+
+    editor.setSelection(onLine(10), onLine(3));
+    check(harness.scrolledOnceTo({0.f, 60.f}));
+    check(reports.changedOnceTo(onLine(10), onLine(3)));
+
+    harness.press(shifted(KeyCode::DownArrow));
+    check(reports.changedOnceTo(onLine(10), onLine(4)));
+
+    harness.press(shifted(KeyCode::PageUp));
+    check(reports.count == 1 && editor.getSelectionAnchor() == onLine(10));
+
+    editor.setText("a\r\nb");
+    editor.setSelection(0, 2);
+    harness.press(typed("Z"));
+    check(editor.getText() == "Zb");
+
+    editor.setMultiLine(false);
+    editor.setText("a\r\nb");
+    editor.setSelection(4, 3);
+    reports.count = 0;
+
+    editor.setMultiLine(true);
+    check(reports.changedOnceTo(3, 2), "line endings that move both ends");
+};
+
+auto tSelectionKeepsAffinity =
+    test("TextEditor/settingTheSameCaretKeepsItsLineAtAWrap") = []
+{
+    auto harness = LineMoveHarness {"aaaa bbbb", "aaaa "};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    editor.setCaretPosition(0);
+    harness.press(keyOf(KeyCode::End));
+
+    const auto wrap = editor.getCaretPosition();
+    check(harness.caretIsAt(5, 0));
+
+    auto reports = SelectionReports {editor};
+
+    editor.setSelection(wrap, wrap);
+    check(harness.caretIsAt(wrap, 0));
+
+    harness.press(keyOf(KeyCode::Home));
+    harness.press(keyOf(KeyCode::End));
+    reports.count = 0;
+
+    editor.setSelection(2, wrap);
+    check(harness.caretIsAt(wrap, 0));
+    check(reports.changedOnceTo(2, wrap));
+
+    editor.setSelection(0, 0);
+    editor.setSelection(2, wrap);
+    check(harness.caretIsAt(wrap, 1), "a moved caret starts the lower line");
+
+    editor.setCaretPosition(wrap);
+    reports.count = 0;
+    harness.press(keyOf(KeyCode::Home));
+    check(reports.stayed());
+};
