@@ -34,4 +34,26 @@ Mask rasterizeFillRect(const Rect& rect, int width, int height);
 // two added less 255, then multiplied across.
 Mask rasterizeBox(const SubpixelBox& box, const Rect& clip, int width, int height);
 Mask rasterizeFillRect(const Rect& rect, const Rect& clip, int width, int height);
+
+// The part of a width x height coverage mask that holds every pixel other
+// than zero: `mask`, its top-left pixel at column `left` and row `top` from
+// the top; an empty mask when every pixel is zero.
+struct MaskWindow
+{
+    Mask mask;
+    int left = 0;
+    int top = 0;
+};
+
+// The functions above, each giving the same pixels within its window only.
+MaskWindow rasterizeBoxWindow(const SubpixelBox& box, int width, int height);
+MaskWindow rasterizeFillRectWindow(const Rect& rect, int width, int height);
+MaskWindow rasterizeBoxWindow(const SubpixelBox& box,
+                              const Rect& clip,
+                              int width,
+                              int height);
+MaskWindow rasterizeFillRectWindow(const Rect& rect,
+                                   const Rect& clip,
+                                   int width,
+                                   int height);
 } // namespace eacp::Canvas

@@ -231,6 +231,79 @@ Vector<int> fillRectAxisCoverage(double lo, double hi, int count)
     return axis;
 }
 
+// The pixels [first, end) where an axis is other than zero.
+struct AxisRange
+{
+    int first = 0;
+    int end = 0;
+};
+
+template <typename IsZero>
+AxisRange nonzeroRange(int count, IsZero isZero)
+{
+    auto range = AxisRange {0, count};
+
+    while (range.first < range.end && isZero(range.first))
+        ++range.first;
+
+    while (range.end > range.first && isZero(range.end - 1))
+        --range.end;
+
+    return range;
+}
+
+AxisRange nonzeroRange(const AxisCoverage& axis)
+{
+    return nonzeroRange(axis.plain.size(),
+                        [&](int p)
+                        { return axis.plain[p] == 0 && axis.widened[p] == 0; });
+}
+
+AxisRange nonzeroRange(const Vector<int>& axis)
+{
+    return nonzeroRange(axis.size(), [&](int p) { return axis[p] == 0; });
+}
+
+AxisCoverage sliced(const AxisCoverage& axis, AxisRange range)
+{
+    auto part = AxisCoverage {};
+
+    for (auto p = range.first; p < range.end; ++p)
+    {
+        part.plain.add(axis.plain[p]);
+        part.widened.add(axis.widened[p]);
+    }
+
+    return part;
+}
+
+Vector<int> sliced(const Vector<int>& axis, AxisRange range)
+{
+    auto part = Vector<int> {};
+
+    for (auto p = range.first; p < range.end; ++p)
+        part.add(axis[p]);
+
+    return part;
+}
+
+// The mask of `columns` across `rows` (from the bottom) within the axes'
+// nonzero ranges, where every other pixel is zero; `height` rows in all.
+template <typename Axis, typename MakeMask>
+MaskWindow
+    windowOf(const Axis& columns, const Axis& rows, int height, MakeMask makeMask)
+{
+    auto across = nonzeroRange(columns);
+    auto up = nonzeroRange(rows);
+
+    if (across.first >= across.end || up.first >= up.end)
+        return {};
+
+    return {makeMask(sliced(columns, across), sliced(rows, up)),
+            across.first,
+            height - up.end};
+}
+
 bool isVerticalSide(std::int64_t dx, std::int64_t dy)
 {
     return dy != 0 && abs(dx) * subpixelScale < abs(dy);
@@ -325,5 +398,49 @@ Mask rasterizeFillRect(const Rect& rect, const Rect& clip, int width, int height
                                    fillRectSides(c.x, c.x + c.width, width)),
                        clippedAxis(fillRectSides(r.y, r.y + r.height, height),
                                    fillRectSides(c.y, c.y + c.height, height)));
+}
+
+MaskWindow rasterizeBoxWindow(const SubpixelBox& box, int width, int height)
+{
+    return windowOf(boxAxisCoverage(box.left, box.right, width),
+                    boxAxisCoverage(box.bottom, box.top, height),
+                    height,
+                    boxMask);
+}
+
+MaskWindow rasterizeFillRectWindow(const Rect& rect, int width, int height)
+{
+    auto r = normalized(rect);
+    return windowOf(fillRectAxisCoverage(r.x, r.x + r.width, width),
+                    fillRectAxisCoverage(r.y, r.y + r.height, height),
+                    height,
+                    productMask);
+}
+
+MaskWindow rasterizeBoxWindow(const SubpixelBox& box,
+                              const Rect& clip,
+                              int width,
+                              int height)
+{
+    auto c = normalized(clip);
+    return windowOf(clippedBoxAxis(box.left, box.right, c.x, c.x + c.width, width),
+                    clippedBoxAxis(box.bottom, box.top, c.y, c.y + c.height, height),
+                    height,
+                    boxMask);
+}
+
+MaskWindow rasterizeFillRectWindow(const Rect& rect,
+                                   const Rect& clip,
+                                   int width,
+                                   int height)
+{
+    auto r = normalized(rect);
+    auto c = normalized(clip);
+    return windowOf(clippedAxis(fillRectSides(r.x, r.x + r.width, width),
+                                fillRectSides(c.x, c.x + c.width, width)),
+                    clippedAxis(fillRectSides(r.y, r.y + r.height, height),
+                                fillRectSides(c.y, c.y + c.height, height)),
+                    height,
+                    productMask);
 }
 } // namespace eacp::Canvas
