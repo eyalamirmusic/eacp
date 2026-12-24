@@ -242,10 +242,11 @@ two root signatures to build:
 
 `DriverQuirks::samplerTablesIgnoreOffset` picks between them, and it is set by
 **adapter**, unlike the other two quirks, which are found by trial. Those two
-are refused at `Close()`, so recording them on a throwaway device answers the
-question for free; this one records and runs without complaint and simply
+are refused at `Close()`, so recording them on the new device answers the
+question almost for free, and only a refusal, which can remove the device,
+costs a second one; this one records and runs without complaint and simply
 samples through the wrong descriptor, so a trial would mean drawing and reading
-back on a throwaway device at every start. The guess is every Qualcomm adapter
+back at every start. The guess is every Qualcomm adapter
 (vendor `0x5143` or `0x4D4F4351`), which is where the bug was seen.
 
 Two switches overrule it:

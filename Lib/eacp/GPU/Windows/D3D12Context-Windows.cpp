@@ -399,38 +399,23 @@ bool detectsSamplerTableBug(ID3D12Device* device)
            != std::end(qualcommVendorIds);
 }
 
-// Before any device the app will use exists: the probe can remove its device.
-DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
+DriverQuirks forcedDriverQuirks()
 {
     auto quirks = DriverQuirks {};
+    quirks.noDepthResolve = true;
+    quirks.noBoxedTextureCopy = true;
+    quirks.samplerTablesIgnoreOffset = !samplerTablesOverride().value_or(false);
+    quirks.rayQueriesIgnoreTMin = true;
+    return quirks;
+}
 
-    if (getEnvFlag("EACP_D3D12_QUIRKS"))
-    {
-        quirks.noDepthResolve = true;
-        quirks.noBoxedTextureCopy = true;
-        quirks.samplerTablesIgnoreOffset = !samplerTablesOverride().value_or(false);
-        quirks.rayQueriesIgnoreTMin = true;
-        return quirks;
-    }
-
-    if (onSoftwareRenderer)
-    {
-        quirks.samplerTablesIgnoreOffset = detectsSamplerTableBug(nullptr);
-        return quirks;
-    }
-
-    auto device = winrt::com_ptr<ID3D12Device>();
-
-    if (FAILED(D3D12CreateDevice(nullptr,
-                                 D3D_FEATURE_LEVEL_11_0,
-                                 __uuidof(ID3D12Device),
-                                 device.put_void())))
-        return quirks;
-
-    quirks.samplerTablesIgnoreOffset = detectsSamplerTableBug(device.get());
-    quirks.noDepthResolve = !acceptsRecording(device.get(), recordDepthResolve);
-    quirks.noBoxedTextureCopy =
-        !acceptsRecording(device.get(), recordBoxedTextureCopy);
+// A driver that refuses a recording can remove `device`.
+DriverQuirks probeDriverQuirks(ID3D12Device* device)
+{
+    auto quirks = DriverQuirks {};
+    quirks.samplerTablesIgnoreOffset = detectsSamplerTableBug(device);
+    quirks.noDepthResolve = !acceptsRecording(device, recordDepthResolve);
+    quirks.noBoxedTextureCopy = !acceptsRecording(device, recordBoxedTextureCopy);
 
     if (quirks.noDepthResolve)
         LOG("D3D12: this driver refuses a multisampled depth resolve; "
@@ -447,23 +432,26 @@ DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
     return quirks;
 }
 
-winrt::com_ptr<ID3D12Device> createHardwareOrWarpDevice(bool onSoftwareRenderer)
+void enableDebugLayer()
 {
-    auto device = winrt::com_ptr<ID3D12Device>();
-
 #ifndef NDEBUG
     auto debug = winrt::com_ptr<ID3D12Debug>();
     if (SUCCEEDED(D3D12GetDebugInterface(__uuidof(ID3D12Debug), debug.put_void())))
         debug->EnableDebugLayer();
 #endif
+}
 
-    if (!onSoftwareRenderer
-        && SUCCEEDED(D3D12CreateDevice(nullptr,
-                                       D3D_FEATURE_LEVEL_11_0,
-                                       __uuidof(ID3D12Device),
-                                       device.put_void())))
-        return device;
+winrt::com_ptr<ID3D12Device> createHardwareDevice()
+{
+    auto device = winrt::com_ptr<ID3D12Device>();
+    D3D12CreateDevice(
+        nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), device.put_void());
+    return device;
+}
 
+winrt::com_ptr<ID3D12Device> createWarpDevice()
+{
+    auto device = winrt::com_ptr<ID3D12Device>();
     auto factory = winrt::com_ptr<IDXGIFactory4>();
     if (FAILED(CreateDXGIFactory2(0, __uuidof(IDXGIFactory4), factory.put_void())))
         return nullptr;
@@ -478,6 +466,61 @@ winrt::com_ptr<ID3D12Device> createHardwareOrWarpDevice(bool onSoftwareRenderer)
                       __uuidof(ID3D12Device),
                       device.put_void());
     return device;
+}
+
+struct ProbedDevice
+{
+    winrt::com_ptr<ID3D12Device> device;
+    DriverQuirks quirks;
+};
+
+bool survivedProbe(const ProbedDevice& probed)
+{
+    return !probed.quirks.noDepthResolve && !probed.quirks.noBoxedTextureCopy
+           && SUCCEEDED(probed.device->GetDeviceRemovedReason());
+}
+
+ProbedDevice createProbedHardwareDevice()
+{
+    auto probed = ProbedDevice {createHardwareDevice(), {}};
+
+    if (probed.device == nullptr)
+        return probed;
+
+    probed.quirks = probeDriverQuirks(probed.device.get());
+
+    if (!survivedProbe(probed))
+    {
+        // Direct3D 12 returns the same device until its last reference is gone.
+        probed.device = nullptr;
+        probed.device = createHardwareDevice();
+    }
+
+    return probed;
+}
+
+ProbedDevice createHardwareOrWarpDevice(bool onSoftwareRenderer)
+{
+    enableDebugLayer();
+
+    auto probed = ProbedDevice {};
+
+    if (getEnvFlag("EACP_D3D12_QUIRKS"))
+    {
+        probed.quirks = forcedDriverQuirks();
+
+        if (!onSoftwareRenderer)
+            probed.device = createHardwareDevice();
+    }
+    else if (onSoftwareRenderer)
+        probed.quirks.samplerTablesIgnoreOffset = detectsSamplerTableBug(nullptr);
+    else
+        probed = createProbedHardwareDevice();
+
+    if (probed.device == nullptr)
+        probed.device = createWarpDevice();
+
+    return probed;
 }
 
 D3D12_ROOT_PARAMETER rootCBV(UINT shaderRegister, D3D12_SHADER_VISIBILITY visibility)
@@ -639,13 +682,12 @@ void D3D12Shared::createAll()
 
 void D3D12Shared::createDevice()
 {
-    const auto onSoftwareRenderer = usesSoftwareRenderer();
-    quirks = probeDriverQuirks(onSoftwareRenderer);
-    auto created = createHardwareOrWarpDevice(onSoftwareRenderer);
+    auto created = createHardwareOrWarpDevice(usesSoftwareRenderer());
+    quirks = created.quirks;
 
     {
         auto lock = Threads::ScopedLock {referenceLock};
-        device = created;
+        device = created.device;
     }
 
     adapterName = describeAdapter(device.get());
