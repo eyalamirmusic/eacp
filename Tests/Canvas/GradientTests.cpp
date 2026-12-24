@@ -135,15 +135,16 @@ auto tLinearCells = nano::test("Canvas/Gradient/linearCellsHorizontal") = []
     check(cells.at(-1, 0).place == Place::beforeStart);
 };
 
-auto tLinearLength = nano::test("Canvas/Gradient/linearLengthIsAcrossTheBands") = []
+auto tLinearLength =
+    nano::test("Canvas/Gradient/linearLengthIsTheAxisInTheBitmap") = []
 {
     auto scaled =
         LinearField {{0.0, 0.0}, {10.0, 0.0}, Transform {3, 0, 0, 2, 0, 0}};
     check(std::abs(scaled.length() - 30.0) < 1e-9);
 
     auto sheared =
-        LinearField {{0.0, 0.0}, {10.0, 0.0}, Transform {1, 0, 1, 1, 0, 0}};
-    check(std::abs(sheared.length() - 10.0 / std::sqrt(2.0)) < 1e-9);
+        LinearField {{0.0, 0.0}, {0.0, 10.0}, Transform {1, 0, 1, 1, 0, 0}};
+    check(std::abs(sheared.length() - 10.0 * std::sqrt(2.0)) < 1e-9);
 
     auto point = LinearField {{4.0, 4.0}, {4.0, 4.0}, Transform {}};
     check(point.length() == 1.0);
@@ -173,22 +174,21 @@ struct ProbeSet
     Records records;
 };
 
-const std::optional<ProbeSet>& probes(int number)
+const std::optional<ProbeSet>& recording(const std::string& stem)
 {
-    static auto loaded = std::map<int, std::optional<ProbeSet>> {};
-    auto found = loaded.find(number);
+    static auto loaded = std::map<std::string, std::optional<ProbeSet>> {};
+    auto found = loaded.find(stem);
 
     if (found != loaded.end())
         return found->second;
 
-    auto& slot = loaded[number];
+    auto& slot = loaded[stem];
     auto directory =
         dataDirectory("EACP_CANVAS_HELDOUT_DIR", EACP_CANVAS_HELDOUT_DIR);
 
     if (!directory)
         return slot;
 
-    auto stem = Strings::format("g2-probe{}", number);
     auto set = ProbeSet {readScenes(*directory / (stem + ".txt")),
                          readRecords(*directory / (stem + ".bin"))};
 
@@ -196,6 +196,11 @@ const std::optional<ProbeSet>& probes(int number)
         slot = std::move(set);
 
     return slot;
+}
+
+const std::optional<ProbeSet>& probes(int number)
+{
+    return recording(Strings::format("g2-probe{}", number));
 }
 
 GroupResult compareProbes(const ProbeSet& set, const std::string& group)
@@ -321,4 +326,63 @@ EACP_CANVAS_GRADIENT_EXACT(tProbeSameCentreZero,
 EACP_CANVAS_GRADIENT_EXACT(tProbeOutsideStops, "outsideStops", 15, "stops");
 EACP_CANVAS_GRADIENT_EXACT(tProbeCopyAlpha, "copyAlpha", 15, "copy");
 EACP_CANVAS_GRADIENT_EXACT(tProbeClearAlpha, "clearAlpha", 15, "clear");
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeLinearBounds, "linearBounds", 16, "lanchor", 103, 255, edgeTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeLinearLength, "linearLength", 16, "llen", 12, 255, edgeTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeRadialLength, "radialLength", 16, "rlen", 47, 9, nearTie);
+EACP_CANVAS_GRADIENT_EXACT(tProbeOneLocation, "oneLocation", 16, "same");
+EACP_CANVAS_GRADIENT_EXACT(tProbeOneLocationRadial,
+                           "oneLocationRadial",
+                           16,
+                           "samerad");
+EACP_CANVAS_GRADIENT_EXACT(tProbeOneLocationThree, "oneLocationThree", 16, "same3");
+EACP_CANVAS_GRADIENT_BOUNDED(tProbeCopyBand, "copyBand", 16, "copy", 6, 6, nearTie);
+EACP_CANVAS_GRADIENT_BOUNDED(
+    tProbeOffCentre, "offCentre", 16, "offcentre", 132, 5, nearTie);
+
+void checkRecorded(const std::string& test,
+                   const std::string& stem,
+                   const Expectation& expectation)
+{
+    const auto& set = recording(stem);
+
+    if (!set)
+    {
+        reportSkipped(test,
+                      "no " + stem + ".txt and .bin; set EACP_CANVAS_HELDOUT_DIR");
+        return;
+    }
+
+    auto labelled = expectation;
+    labelled.why = expectation.why.empty() ? stem : stem + ", " + expectation.why;
+    checkExpectation(set->scenes, set->records, labelled);
+}
+
+// g2-heldout1, recorded by MakeGradientScenes.py after the rules of 7eed140d;
+// the rules were refitted afterwards, so it is a fitting set now.
+#define EACP_CANVAS_GRADIENT_FIRST_HELDOUT(registration, name, ...)                 \
+    auto registration = nano::test("Canvas/Gradient/HeldOut1/" name) = []           \
+    {                                                                               \
+        checkRecorded("Canvas/Gradient/HeldOut1/" name,                             \
+                      "g2-heldout1",                                                \
+                      Expectation {"hg/" name, false, __VA_ARGS__});                \
+    }
+
+constexpr auto nestedOrigin = "the dither origin of an unextended gradient "
+                              "between nested circles off centre, and near ties";
+
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstAxis, "linear/axis", 183, 8, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOblique, "linear/oblique", 98, 27, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstStops, "stops", 53, 13, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
+    tFirstCentred, "radial/centred", 145, 31, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
+    tFirstInside, "radial/inside", 1538, 31, nestedOrigin);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstApart, "radial/apart", 72, 9, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstClip, "clip", 291, 5, clipCoverage);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstPaint, "paint", 38, 5, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstTransform, "transform", 111, 18, nearTie);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOpaque, "opaque", 58, 26, nearTie);
 } // namespace GradientTests

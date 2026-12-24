@@ -129,7 +129,12 @@ GradientRamp::GradientRamp(Vector<GradientStop> stops, int cellCount)
                      [](const GradientStop& a, const GradientStop& b)
                      { return a.location < b.location; });
 
-    colours.add(premultiplied256(colourAt(stops, 0.0f)));
+    auto atStart =
+        std::find_if(stops.rbegin(),
+                     stops.rend(),
+                     [](const GradientStop& stop) { return stop.location <= 0.0; });
+    colours.add(premultiplied256(
+        unitColour(atStart == stops.rend() ? stops.front() : *atStart)));
 
     for (auto cell = 0; cell < cellCount; ++cell)
     {
@@ -137,7 +142,7 @@ GradientRamp::GradientRamp(Vector<GradientStop> stops, int cellCount)
         colours.add(premultiplied256(colourAt(stops, t)));
     }
 
-    colours.add(premultiplied256(colourAt(stops, 1.0f)));
+    colours.add(premultiplied256(unitColour(stops.back())));
 }
 
 int GradientRamp::cellCountFor(double length)
@@ -191,12 +196,8 @@ LinearField::LinearField(Point start, Point end, const Transform& transform)
 
     auto origin = transform.apply(start);
     atZero = -(origin.x * perX + origin.y * perY);
-}
-
-double LinearField::length() const
-{
-    auto squared = perX * perX + perY * perY;
-    return squared > 0.0 ? 1.0 / std::sqrt(squared) : 0.0;
+    span = std::hypot(transform.a * dx + transform.c * dy,
+                      transform.b * dx + transform.d * dy);
 }
 
 namespace
@@ -228,6 +229,47 @@ bool allowed(double t, GradientExtent extent)
     return true;
 }
 } // namespace
+
+Vector<Point> linearBoundingShape(Point start,
+                                  Point end,
+                                  const Transform& transform,
+                                  const Vector<Point>& area)
+{
+    auto toUser = inverted(transform);
+    auto axis = Point {end.x - start.x, end.y - start.y};
+
+    if (axis.x == 0.0 && axis.y == 0.0)
+        axis.x = 1.0;
+
+    auto length = std::hypot(axis.x, axis.y);
+
+    if (!toUser || area.empty() || !(length > 0.0))
+        return {};
+
+    auto along = Point {axis.x / length, axis.y / length};
+    auto side = Point {-along.y, along.x};
+    auto lowSide = HUGE_VAL;
+    auto highSide = -HUGE_VAL;
+
+    for (const auto& corner: area)
+    {
+        auto user = toUser->apply(corner);
+        auto across = (user.x - start.x) * side.x + (user.y - start.y) * side.y;
+        lowSide = std::min(lowSide, across);
+        highSide = std::max(highSide, across);
+    }
+
+    auto corners = Vector<Point> {};
+
+    for (auto [a, s]: {std::pair {0.0, lowSide},
+                       {length, lowSide},
+                       {length, highSide},
+                       {0.0, highSide}})
+        corners.add(transform.apply({start.x + a * along.x + s * side.x,
+                                     start.y + a * along.y + s * side.y}));
+
+    return corners;
+}
 
 GradientSample sampleOf(double t, int cellCount)
 {
@@ -267,12 +309,13 @@ RadialField::RadialField(Point startCentre,
     quadratic = centreStep.x * centreStep.x + centreStep.y * centreStep.y
                 - radiusStep * radiusStep;
 
-    auto deviceStep =
-        Point {transform.a * centreStep.x + transform.c * centreStep.y,
-               transform.b * centreStep.x + transform.d * centreStep.y};
-    auto areaScale =
-        std::sqrt(std::abs(transform.a * transform.d - transform.b * transform.c));
-    span = std::hypot(deviceStep.x, deviceStep.y) + std::abs(radiusStep) * areaScale;
+    auto distance = std::hypot(centreStep.x, centreStep.y);
+    auto direction = distance > 0.0
+                         ? Point {centreStep.x / distance, centreStep.y / distance}
+                         : Point {1.0, 0.0};
+    auto stretch = std::hypot(transform.a * direction.x + transform.c * direction.y,
+                              transform.b * direction.x + transform.d * direction.y);
+    span = (distance + std::abs(radiusStep)) * stretch;
     empty = !std::isfinite(span);
     fromCentre = centreStep.x == 0.0 && centreStep.y == 0.0 && radius == 0.0;
 }
@@ -319,6 +362,13 @@ std::optional<double> RadialField::at(Point p, GradientExtent extent) const
     }
 
     return std::nullopt;
+}
+
+bool RadialField::isRowPastEndCircle(double y) const
+{
+    auto middle = toDevice.apply(endCentre).y;
+    auto reach = endRadius * std::hypot(toDevice.b, toDevice.d);
+    return std::abs(y - middle) > reach;
 }
 
 Vector<Point> RadialField::boundingShape() const

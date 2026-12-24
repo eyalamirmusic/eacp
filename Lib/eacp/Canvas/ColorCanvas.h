@@ -88,10 +88,11 @@ private:
 
     // Paints the clip's coverage with the dithered colour `colourAt` gives each
     // pixel, nullopt where the gradient draws nothing; the dither tile starts at
-    // `tileOrigin` (column, row from the top).
+    // `tileOrigin` (column, row from the top), and `tileColumn` maps a column
+    // from there, in a row, to the tile's.
     void paintShading(
         const std::function<std::optional<Rgba16>(int x, int rowFromTop)>& colourAt,
-        const std::function<int(int x)>& tileColumn,
+        const std::function<int(int x, int rowFromTop)>& tileColumn,
         std::array<int, 2> tileOrigin,
         const Mask& clipCoverage);
 

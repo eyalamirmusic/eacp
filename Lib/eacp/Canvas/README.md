@@ -209,31 +209,35 @@ covers the clip, with no antialiasing of its own.
   t = 0 and t = 1 either side. Colours mix between stops unpremultiplied in
   32-bit floats, then each channel is `(int) (c * a * 65280 + 0.5f)` and the
   alpha `(int) (a * 65280 + 0.5f)`: 8-bit levels with 8 bits of fraction.
+- The colour at t = 0 is the last stop at location 0 or below, else the
+  first stop; the colour at t = 1 is the last stop.
 - A pixel centre takes cell `ceil(t * N) - 1`; t = 0 exactly takes the colour
   at t = 0. Below 0 or from 1 up, it takes the end colours where `extent`
   allows, else nothing is drawn there.
 - Linear: `t` is the position along start to end in user space, and `L` the
-  device distance between the lines t = 0 and t = 1, `1 / |grad t|`, so
-  shear and scale count. A start equal to the end runs one unit along user x.
+  length of start to end in the bitmap, `|M (end - start)|` for the CTM's
+  linear part `M`. A start equal to the end runs one unit along user x.
   `t * N` is stepped across the bitmap in 64-bit fixed point with 32
   fractional bits, a tie within 2^-20 of a cell boundary going to the lower
   cell.
 - Radial: `t` is the largest root, worked out in doubles in user space, whose
   circle passes through the pixel centre with a radius of at least 0 and which
-  `extent` allows. `L = |M (c1 - c0)| + |r1 - r0| sqrt|det M|` for the CTM's
-  linear part `M`. Equal circles give every pixel t = +inf or -inf.
+  `extent` allows. `L = (|c1 - c0| + |r1 - r0|) |M u|`, `u` the unit vector
+  from `c0` to `c1`, or `(1, 0)` when the centres meet. Equal circles give
+  every pixel t = +inf or -inf.
 - Dither: a channel `v` becomes `(v + 255 - r) >> 8`, `r` from a fixed 16 x 16
   table (a permutation of 0 to 255) at the pixel's column and row, counted from
   the top, from a tile origin. The column is `x` itself, except where t is
-  constant along rows of a linear gradient,
-  `(x >> 2) + {0, 1, 1, 2}[x & 3]`; for a radial gradient from a point at
-  the centre of its end circle, `(x + 1) >> 1`; and for two circles at one
-  point, the linear one.
+  constant along rows of a linear gradient, `(x >> 2) + {0, 1, 1, 2}[x & 3]`;
+  for a radial gradient from a point at the centre of its end circle,
+  `(x + 1) >> 1`, and the linear one in rows whose centre passes above or
+  below the end circle and when both circles are one point.
 - The tile origin is the floor of the top-left corner of the box around the
-  covered clip pixels. With neither extent set it is cut down first: to the
-  band 0 <= t <= 1 for a linear gradient; for a radial one to the end circle's
-  box when the centres meet, to nothing when one circle holds the other off
-  centre, and otherwise to the box around the rectangle from `-r0` to `d + r1`
+  covered clip pixels. With neither extent set it is cut down first to a box
+  around a rectangle in user space: for a linear gradient, from start to end
+  along the axis and across it as far as the covered box's corners reach; for
+  a radial one, the end circle's box when the centres meet, nothing when one
+  circle holds the other off centre, and otherwise from `-r0` to `d + r1`
   along the centres and `max(r0, r1)` either side.
 - The dithered colour is faded by the global alpha byte (`setAlpha`, converted
   as a colour's alpha) as `(s * A + 127) / 255` on every channel. Normal: faded
@@ -246,7 +250,9 @@ Known differences: where `t * N` lies within about 0.003 above a whole number,
 along oblique linear and radial gradients, CoreGraphics takes the lower cell,
 which at t = 0 and t = 1 decides whether the pixel is drawn; ramps over about
 500 pixels pick a neighbouring cell on a fraction of a percent of pixels; path
-clips carry their coverage differences into the gradient.
+clips carry their coverage differences into the gradient; and the tile origin
+of an unextended gradient between nested circles off centre is not always
+CoreGraphics'.
 
 ## Glyphs
 

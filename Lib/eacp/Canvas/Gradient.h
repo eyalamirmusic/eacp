@@ -37,7 +37,8 @@ struct Rgba16
 };
 
 // A gradient's colours at the centres of equal cells of t in 0 to 1, with its
-// colours at t = 0 and t = 1 either side.
+// colours at t = 0 and t = 1 either side: the last stop at 0 or below (else the
+// first stop) and the last stop.
 class GradientRamp
 {
 public:
@@ -88,13 +89,23 @@ struct LinearField
 
     double at(Point p) const { return p.x * perX + p.y * perY + atZero; }
 
-    // The distance in pixels from t = 0 to t = 1, 0 when the gradient is empty.
-    double length() const;
+    // The length of start to end in the bitmap, 0 when the gradient is empty.
+    double length() const { return span; }
 
     double perX = 0.0;
     double perY = 0.0;
     double atZero = 0.0;
+    double span = 0.0;
 };
+
+// The corners, in the bitmap, of the rectangle CoreGraphics bounds an unextended
+// linear gradient by: from start to end along the axis in user space, and across
+// it as far as the corners of `area` (in the bitmap) reach. Empty when the
+// transform cannot be inverted.
+Vector<Point> linearBoundingShape(Point start,
+                                  Point end,
+                                  const Transform& transform,
+                                  const Vector<Point>& area);
 
 // t of a radial gradient between two circles in user space, at a point of the
 // bitmap: the largest t whose circle passes through the point with a radius of
@@ -112,7 +123,8 @@ public:
 
     std::optional<double> at(Point p, GradientExtent extent) const;
 
-    // |end centre - start centre| + |end radius - start radius|, in pixels.
+    // (|end centre - start centre| + |end radius - start radius|) times the
+    // transform's stretch along the line of centres, or along x when they meet.
     double length() const { return span; }
 
     // The circles' centres meet and the start circle is a point.
@@ -120,6 +132,10 @@ public:
 
     // Both circles are the same point.
     bool isSinglePoint() const { return fromCentre && endRadius == 0.0; }
+
+    // The horizontal line at `y` in the bitmap passes above or below the end
+    // circle.
+    bool isRowPastEndCircle(double y) const;
 
     // The corners of the shape CoreGraphics bounds an unextended radial gradient
     // by, in the bitmap; empty when it uses the whole clip instead.

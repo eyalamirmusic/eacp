@@ -69,17 +69,23 @@ std::optional<PixelBox> coveredPixels(const Mask& coverage)
     return box;
 }
 
+// The corners of a pixel box in the bitmap's coordinates, y upwards.
+Vector<Point> cornersOf(const PixelBox& box, int height)
+{
+    auto top = (double) (height - box.top);
+    auto bottom = (double) (height - box.bottom);
+    return {{(double) box.left, bottom},
+            {(double) box.right, bottom},
+            {(double) box.right, top},
+            {(double) box.left, top}};
+}
+
 // The top-left pixel of the box around the covered pixels and the band where
 // the gradient draws.
 std::optional<std::array<int, 2>>
     tileOrigin(const PixelBox& box, const Vector<HalfPlane>& band, int height)
 {
-    auto top = (double) (height - box.top);
-    auto bottom = (double) (height - box.bottom);
-    auto polygon = Vector<Point> {{(double) box.left, bottom},
-                                  {(double) box.right, bottom},
-                                  {(double) box.right, top},
-                                  {(double) box.left, top}};
+    auto polygon = cornersOf(box, height);
 
     for (const auto& plane: band)
         polygon = clipped(polygon, plane);
@@ -99,6 +105,26 @@ std::optional<std::array<int, 2>>
     constexpr auto snap = 1.0 / (1 << 20);
     return std::array {(int) std::floor(left + snap),
                        height - (int) std::ceil(highest - snap)};
+}
+
+Vector<HalfPlane> boxAround(const Vector<Point>& shape)
+{
+    if (shape.empty())
+        return {};
+
+    auto low = shape[0];
+    auto high = shape[0];
+
+    for (const auto& p: shape)
+    {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+    }
+
+    return {{1.0, 0.0, -low.x},
+            {-1.0, 0.0, high.x},
+            {0.0, 1.0, -low.y},
+            {0.0, -1.0, high.y}};
 }
 
 int columnOfConstantRows(int x)
@@ -201,10 +227,8 @@ void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
     auto band = Vector<HalfPlane> {};
 
     if (!extent.beforeStart && !extent.afterEnd)
-    {
-        band.add({field.perX, field.perY, field.atZero});
-        band.add({-field.perX, -field.perY, 1.0 - field.atZero});
-    }
+        band = boxAround(linearBoundingShape(
+            start, end, transform, cornersOf(*box, target.height)));
 
     auto origin = tileOrigin(*box, band, target.height);
 
@@ -222,7 +246,7 @@ void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
         return ramp.at(sample.cell);
     };
 
-    auto tileColumn = [&](int x)
+    auto tileColumn = [&](int x, int)
     { return cells.isConstantAlongRows() ? columnOfConstantRows(x) : x; };
 
     paintShading(colourAt, tileColumn, *origin, coverage);
@@ -253,23 +277,8 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
 
     auto band = Vector<HalfPlane> {};
 
-    if (auto shape = field.boundingShape();
-        !extent.beforeStart && !extent.afterEnd && !shape.empty())
-    {
-        auto low = shape[0];
-        auto high = shape[0];
-
-        for (const auto& p: shape)
-        {
-            low = {std::min(low.x, p.x), std::min(low.y, p.y)};
-            high = {std::max(high.x, p.x), std::max(high.y, p.y)};
-        }
-
-        band.add({1.0, 0.0, -low.x});
-        band.add({-1.0, 0.0, high.x});
-        band.add({0.0, 1.0, -low.y});
-        band.add({0.0, -1.0, high.y});
-    }
+    if (!extent.beforeStart && !extent.afterEnd)
+        band = boxAround(field.boundingShape());
 
     auto origin = tileOrigin(*box, band, target.height);
 
@@ -292,12 +301,16 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
         return ramp.at(sample.cell);
     };
 
-    auto tileColumn = [&](int x)
+    auto tileColumn = [&](int x, int row)
     {
-        if (field.isSinglePoint())
+        if (!field.growsFromItsCentre())
+            return x;
+
+        if (field.isSinglePoint()
+            || field.isRowPastEndCircle(target.height - row - 0.5))
             return columnOfConstantRows(x);
 
-        return field.growsFromItsCentre() ? (x + 1) >> 1 : x;
+        return (x + 1) >> 1;
     };
 
     paintShading(colourAt, tileColumn, *origin, coverage);
@@ -305,7 +318,7 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
 
 void ColorCanvas::paintShading(
     const std::function<std::optional<Rgba16>(int x, int rowFromTop)>& colourAt,
-    const std::function<int(int x)>& tileColumn,
+    const std::function<int(int x, int rowFromTop)>& tileColumn,
     std::array<int, 2> tileOrigin,
     const Mask& clipCoverage)
 {
@@ -324,8 +337,8 @@ void ColorCanvas::paintShading(
             if (!colour)
                 continue;
 
-            auto source =
-                dither(*colour, tileColumn(x - tileOrigin[0]), row - tileOrigin[1]);
+            auto source = dither(
+                *colour, tileColumn(x - tileOrigin[0], row), row - tileOrigin[1]);
             target.at(x, row) =
                 blendShading(target.at(x, row), source, alpha, covered, state.mode);
         }
