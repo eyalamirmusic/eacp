@@ -23,11 +23,14 @@ enum class Backend
 // next submission, and the grants of one submission, each with one step of
 // overrun, plus one unit per pixel it paints add up to at most
 // `submissionFuel`. The rows of one submission share at most `scratchWords`.
+// Clip slots, one word a pixel each, take at most `clipSlotWords` words in all
+// (and at most ComputeCanvas::largestSlotCount slots), though always one.
 struct CoverageLimits
 {
     std::int64_t threadFuel = std::int64_t {1} << 16;
     std::int64_t submissionFuel = std::int64_t {1} << 23;
     std::int64_t scratchWords = std::int64_t {1} << 24;
+    std::int64_t clipSlotWords = std::int64_t {1} << 24;
 };
 
 // What the submissions of a canvas held and took.
@@ -64,6 +67,11 @@ struct CoverageStatistics
     // Fills and clips drawn, and paints they took.
     int fills = 0;
     int paints = 0;
+
+    // The clip slots the GPU held, and saved clips read back to the CPU when
+    // they ran out.
+    int clipSlots = 1;
+    int clipSpills = 0;
 };
 
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
@@ -71,7 +79,7 @@ struct CoverageStatistics
 // canvas lives in an integer buffer. Flattening and edge stepping stay on the
 // CPU (eacp-canvas), and so do the rectangle routes, whose coverage is uploaded.
 // Fills wait in a batch until the batch would exceed one submission's limits,
-// or until getMask, save, restore or statistics needs the result.
+// or until getMask or statistics needs the result.
 class ComputeCanvas
 {
 public:
@@ -84,6 +92,9 @@ public:
 
     // Every pixel buffer holds 4 bytes a pixel: at most 256 MiB.
     static constexpr std::int64_t largestPixels = std::int64_t {1} << 26;
+
+    // The most clip slots a canvas keeps on the GPU.
+    static constexpr int largestSlotCount = 64;
 
     ComputeCanvas(int width,
                   int height,
@@ -122,15 +133,18 @@ public:
     struct Engine;
     struct Batch;
     struct Fill;
+    struct PaintCall;
 
     // How a fill's coverage lands: PaintKernel's mode, clip rule, colour and
-    // blend.
+    // blend, and the clip slots it reads and writes (in words).
     struct Paint
     {
         unsigned mode = 0;
         unsigned clipRule = 0;
         std::uint32_t color = 0;
         unsigned blend = 0;
+        std::uint32_t clipBase = 0;
+        std::uint32_t sourceClipBase = 0;
 
         // Whether it paints the target, rather than the clip.
         bool paints() const;
@@ -139,8 +153,12 @@ public:
 private:
     friend class ComputeColorCanvas;
 
+    // A saved clip: none, a slot of the clip buffer, or (spilled when the slots
+    // ran out) its words on the CPU.
     struct SavedClip
     {
+        bool hasClip = false;
+        int slot = -1;
         std::optional<Vector<std::uint32_t>> words;
         std::optional<Canvas::Rect> rect;
     };
@@ -159,11 +177,16 @@ private:
     void coverEdges(const Canvas::EdgePieces& edges,
                     Canvas::FillRule rule,
                     const Paint& how);
-    void coverMask(const Canvas::Mask& coverage, const Paint& how);
+    void coverMask(const Canvas::MaskWindow& window, const Paint& how);
     void enqueue(Fill& fill);
-    void runAlone(Fill& fill);
+    void runAlone(Fill& fill, const PaintCall& paint);
+    PaintCall clipPaintOf(const Fill& fill);
     void flush() const;
     Vector<std::uint32_t> readPixels() const;
+    int freeSlot();
+    void spillSaved(int slot);
+    void release(int slot);
+    std::uint32_t baseOf(int slot) const;
 
     int width;
     int height;
@@ -171,11 +194,32 @@ private:
     std::unique_ptr<Engine> engine;
     std::unique_ptr<Batch> batch;
 
-    // The clip as Canvas::ClipRegion keeps it: its mask in the clip buffer, and
-    // while every clip has been an axis-aligned box, their intersection.
+    // The clip as Canvas::ClipRegion keeps it: its mask in a slot of the clip
+    // buffer, and while every clip has been an axis-aligned box, their
+    // intersection. A save shares the slot; a clip under a shared slot writes a
+    // free one, so fills under different clips share a batch. The slots grow as
+    // needed up to maxSlots (CoverageLimits::clipSlotWords); beyond that the
+    // oldest saved slot is read back to the CPU.
     bool hasClip = false;
+    int clipSlot = -1;
     std::optional<Canvas::Rect> clipRect;
     Vector<SavedClip> savedClips;
+    Vector<int> slotUses;
+    int maxSlots = 1;
+
+    // Per slot, the pixels (rows from the top, ends excluded) outside which it
+    // holds zero: a clip paints only its window and what the slot held before.
+    struct SlotSupport
+    {
+        int left = 0;
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+
+        bool isEmpty() const { return right <= left || bottom <= top; }
+    };
+
+    Vector<SlotSupport> slotSupport;
     mutable CoverageStatistics stats;
 };
 

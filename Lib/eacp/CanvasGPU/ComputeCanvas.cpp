@@ -14,15 +14,10 @@ namespace eacp::CanvasGPU
 {
 using namespace Canvas;
 
-namespace
-{
-// The most paints one submission holds.
-constexpr int batchPaints = 1024;
-
 // One paint dispatch series: pixels [first, first + count) of a rectangle of
 // the canvas (rows from the top), whose coverage within the window comes from
 // the kernel's coverage or the uploaded words at `base`.
-struct PaintCall
+struct ComputeCanvas::PaintCall
 {
     bool uploaded = false;
     ComputeCanvas::Paint how;
@@ -37,6 +32,13 @@ struct PaintCall
     int windowWidth = 0;
     int windowRows = 0;
 };
+
+namespace
+{
+using PaintCall = ComputeCanvas::PaintCall;
+
+// The most paints one submission holds.
+constexpr int batchPaints = 1024;
 
 template <typename T>
 std::span<T> spanOf(Vector<T>& values)
@@ -80,6 +82,8 @@ void setPaint(Kernel& kernel, const PaintCall& paint, int width, std::int64_t fi
     kernel.clipRule = paint.how.clipRule;
     kernel.color = paint.how.color;
     kernel.blend = paint.how.blend;
+    kernel.clipBase = paint.how.clipBase;
+    kernel.sourceClipBase = paint.how.sourceClipBase;
 }
 } // namespace
 
@@ -103,8 +107,12 @@ struct ComputeCanvas::Engine
                           const Vector<PaintCall>& paints) = 0;
 
     virtual Vector<std::int32_t> readState(int slots) = 0;
-    virtual Vector<std::uint32_t> readClip() = 0;
-    virtual void writeClip(const Vector<std::uint32_t>& words) = 0;
+
+    // The clip buffer's slots of one word a pixel: grown to `slots`, keeping
+    // the slots it had, or one slot read or written.
+    virtual void growClip(int slots) = 0;
+    virtual Vector<std::uint32_t> readClip(int slot) = 0;
+    virtual void writeClip(int slot, const Vector<std::uint32_t>& words) = 0;
     virtual Vector<std::uint32_t> readTarget() = 0;
 
     // GPU seconds the API reported for the submissions so far.
@@ -120,7 +128,7 @@ public:
         : width(widthToUse)
         , height(heightToUse)
     {
-        clip.resize(width * height, 0u);
+        clip.resize(std::max(width * height, 1), 0u);
         target.resize(width * height, 0u);
     }
 
@@ -193,8 +201,29 @@ public:
     }
 
     Vector<std::int32_t> readState(int) override { return state; }
-    Vector<std::uint32_t> readClip() override { return clip; }
-    void writeClip(const Vector<std::uint32_t>& words) override { clip = words; }
+
+    void growClip(int slots) override
+    {
+        clip.resize(slots * std::max(width * height, 1), 0u);
+    }
+
+    Vector<std::uint32_t> readClip(int slot) override
+    {
+        auto pixels = width * height;
+        auto words = Vector<std::uint32_t> {};
+
+        for (auto i = 0; i < pixels; ++i)
+            words.add(clip[slot * pixels + i]);
+
+        return words;
+    }
+
+    void writeClip(int slot, const Vector<std::uint32_t>& words) override
+    {
+        for (auto i = 0; i < words.size(); ++i)
+            clip[slot * width * height + i] = words[i];
+    }
+
     Vector<std::uint32_t> readTarget() override { return target; }
 
 private:
@@ -345,11 +374,30 @@ public:
         return words;
     }
 
-    Vector<std::uint32_t> readClip() override { return read(clip); }
-
-    void writeClip(const Vector<std::uint32_t>& words) override
+    void growClip(int slots) override
     {
-        clip.update(words.data(), 4 * words.size());
+        auto kept = Vector<std::uint32_t> {};
+        kept.resize(clipSlots * pixelBytes / 4, 0u);
+        clip.read(kept.data(), 4 * kept.size());
+        kept.resize(slots * pixelBytes / 4, 0u);
+        clip = device.makeBuffer(slots * pixelBytes);
+        clip.update(kept.data(), 4 * kept.size());
+        clipSlots = slots;
+    }
+
+    Vector<std::uint32_t> readClip(int slot) override
+    {
+        auto words = Vector<std::uint32_t> {};
+        words.resize(pixelBytes / 4, 0u);
+        clip.read(words.data(), pixelBytes, slot * pixelBytes);
+        words.resize(width * height);
+        return words;
+    }
+
+    void writeClip(int slot, const Vector<std::uint32_t>& words) override
+    {
+        if (!words.empty())
+            clip.update(words.data(), 4 * words.size(), slot * pixelBytes);
     }
 
     Vector<std::uint32_t> readTarget() override { return read(target); }
@@ -365,6 +413,8 @@ private:
 
         return words;
     }
+
+    int clipSlots = 1;
 
     int width;
     int height;
@@ -573,6 +623,12 @@ ComputeCanvas::ComputeCanvas(int widthToUse,
             "eacp-canvas-gpu: threadFuel out of range");
     require(limits.submissionFuel >= limits.threadFuel + CoverageCost::maxStep,
             "eacp-canvas-gpu: submissionFuel below one thread's bound");
+
+    auto pixels = std::max<std::int64_t>((std::int64_t) width * height, 1);
+    maxSlots = (int) std::clamp<std::int64_t>(
+        limits.clipSlotWords / pixels, 1, largestSlotCount);
+    slotUses.add(0);
+    slotSupport.add(SlotSupport {});
 }
 
 ComputeCanvas::~ComputeCanvas() = default;
@@ -846,25 +902,28 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges,
     enqueue(fill);
 }
 
-void ComputeCanvas::coverMask(const Mask& coverage, const Paint& how)
+// Coverage worked out on the CPU, uploaded within its nonzero bounds.
+void ComputeCanvas::coverMask(const MaskWindow& window, const Paint& how)
 {
     auto fill = Fill {};
     fill.how = how;
 
-    auto top = height;
+    const auto& coverage = window.mask;
+    auto top = coverage.height;
     auto bottom = -1;
-    auto leftmost = width;
+    auto leftmost = coverage.width;
     auto rightmost = -1;
 
-    for (auto y = 0; y < height; ++y)
+    for (auto y = 0; y < coverage.height; ++y)
     {
-        const auto* row = coverage.pixels.data() + (std::int64_t) y * width;
-        auto first = std::find_if(row, row + width, [](auto v) { return v != 0; });
+        const auto* row = coverage.pixels.data() + (std::int64_t) y * coverage.width;
+        auto end = row + coverage.width;
+        auto first = std::find_if(row, end, [](auto v) { return v != 0; });
 
-        if (first == row + width)
+        if (first == end)
             continue;
 
-        auto last = row + width - 1;
+        auto last = end - 1;
 
         while (*last == 0)
             --last;
@@ -877,14 +936,14 @@ void ComputeCanvas::coverMask(const Mask& coverage, const Paint& how)
 
     if (bottom >= 0)
     {
-        fill.firstRow = height - 1 - bottom;
-        fill.lastRow = height - 1 - top;
-        fill.firstColumn = leftmost;
+        fill.firstRow = height - 1 - (window.top + bottom);
+        fill.lastRow = height - 1 - (window.top + top);
+        fill.firstColumn = window.left + leftmost;
         fill.columns = rightmost - leftmost + 1;
 
         for (auto y = top; y <= bottom; ++y)
             for (auto x = leftmost; x <= rightmost; ++x)
-                fill.uploaded.add(coverage.pixels[(std::int64_t) y * width + x]);
+                fill.uploaded.add(coverage.at(x, y));
     }
 
     enqueue(fill);
@@ -903,7 +962,12 @@ void ComputeCanvas::enqueue(Fill& fill)
     if (fill.isEmpty() && fill.how.paints())
         return;
 
-    auto paint = paintOf(fill, 0, width, height);
+    auto paint =
+        fill.how.paints() ? paintOf(fill, 0, width, height) : clipPaintOf(fill);
+
+    if (paint.count == 0)
+        return;
+
     auto coverFuel = (std::int64_t) fill.bounds.size() * (1 + maxStep);
     auto scratch = std::int64_t {0};
 
@@ -919,7 +983,7 @@ void ComputeCanvas::enqueue(Fill& fill)
     if (!fits(coverFuel, paint.count, scratch))
     {
         flush();
-        runAlone(fill);
+        runAlone(fill, paint);
         return;
     }
 
@@ -978,9 +1042,45 @@ void ComputeCanvas::flush() const
     b.clear();
 }
 
+// A clip's paint: its window, and the pixels its slot held other than zero
+// before, which it clears; the slot then holds zero outside the window.
+PaintCall ComputeCanvas::clipPaintOf(const Fill& fill)
+{
+    auto paint = paintOf(fill, 0, width, height);
+    auto slot = (int) (fill.how.clipBase
+                       / std::max<std::int64_t>((std::int64_t) width * height, 1));
+    auto& support = slotSupport[slot];
+    auto window = SlotSupport {};
+
+    if (!fill.isEmpty())
+        window = {paint.windowLeft,
+                  paint.windowTop,
+                  paint.windowLeft + paint.windowWidth,
+                  paint.windowTop + paint.windowRows};
+
+    auto area = window;
+
+    if (area.isEmpty())
+        area = support;
+    else if (!support.isEmpty())
+        area = {std::min(area.left, support.left),
+                std::min(area.top, support.top),
+                std::max(area.right, support.right),
+                std::max(area.bottom, support.bottom)};
+
+    support = window;
+    paint.rectLeft = area.left;
+    paint.rectTop = area.top;
+    paint.rectWidth = area.right - area.left;
+    paint.count = area.isEmpty()
+                      ? 0
+                      : (std::int64_t) paint.rectWidth * (area.bottom - area.top);
+    return paint;
+}
+
 // A fill beyond one submission: its rows in groups whose scratch fits, then its
 // paint in submissions of at most submissionFuel pixels.
-void ComputeCanvas::runAlone(Fill& fill)
+void ComputeCanvas::runAlone(Fill& fill, const PaintCall& paint)
 {
     if (fill.uploaded.empty())
     {
@@ -1023,13 +1123,13 @@ void ComputeCanvas::runAlone(Fill& fill)
         stats.uploadSeconds += secondsSince(uploadStarted);
     }
 
-    auto paint = paintOf(fill, 0, width, height);
     auto total = paint.count;
 
     for (auto first = std::int64_t {0}; first < total;
          first += limits.submissionFuel)
     {
         auto part = paint;
+        part.base = 0;
         part.first = first;
         part.count = std::min(limits.submissionFuel, total - first);
         auto paints = Vector<PaintCall> {};
@@ -1057,11 +1157,12 @@ void ComputeCanvas::drawPath(const Path& path, FillRule rule, Paint how)
     auto started = std::chrono::steady_clock::now();
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
+    how.clipBase = baseOf(clipSlot);
 
     if (box)
     {
-        auto coverage = clipRect ? rasterizeBox(*box, *clipRect, width, height)
-                                 : rasterizeBox(*box, width, height);
+        auto coverage = clipRect ? rasterizeBoxWindow(*box, *clipRect, width, height)
+                                 : rasterizeBoxWindow(*box, width, height);
         stats.edgeSeconds += secondsSince(started);
         how.clipRule = clipRect ? PaintKernel::noClip : clipRuleFor(true);
         coverMask(coverage, how);
@@ -1077,9 +1178,11 @@ void ComputeCanvas::drawPath(const Path& path, FillRule rule, Paint how)
 void ComputeCanvas::drawRect(const Rect& rect, Paint how)
 {
     auto started = std::chrono::steady_clock::now();
-    auto coverage = clipRect ? rasterizeFillRect(rect, *clipRect, width, height)
-                             : rasterizeFillRect(rect, width, height);
+    auto coverage = clipRect
+                        ? rasterizeFillRectWindow(rect, *clipRect, width, height)
+                        : rasterizeFillRectWindow(rect, width, height);
     stats.edgeSeconds += secondsSince(started);
+    how.clipBase = baseOf(clipSlot);
     how.clipRule = clipRect ? PaintKernel::noClip : clipRuleFor(true);
     coverMask(coverage, how);
 }
@@ -1093,6 +1196,7 @@ void ComputeCanvas::drawGlyph(const Path& outline,
     auto edges = buildEdgePieces(
         glyphContours(outline, style, glyphOrigin(pen, style.size)), width, height);
     stats.edgeSeconds += secondsSince(started);
+    how.clipBase = baseOf(clipSlot);
     how.clipRule = clipRuleFor(false);
     coverEdges(edges, FillRule::nonZero, how);
 }
@@ -1146,17 +1250,41 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
     auto started = std::chrono::steady_clock::now();
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
+    auto source = clipSlot;
+    auto slot = clipSlot;
+
+    // A slot no saved clip shares is written in place; otherwise a free one.
+    if (clipSlot < 0 || slotUses[clipSlot] > 1)
+    {
+        slot = freeSlot();
+
+        if (slot < 0)
+        {
+            spillSaved(clipSlot);
+            slot = clipSlot;
+        }
+        else
+        {
+            ++slotUses[slot];
+            release(clipSlot);
+        }
+    }
+
+    clipSlot = slot;
     auto how =
-        Paint {.mode = hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode};
+        Paint {.mode = hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode,
+               .clipBase = baseOf(slot),
+               .sourceClipBase = baseOf(source)};
 
     if (box && (!hasClip || clipRect))
     {
         auto bounds = clipBoundsOf(polygons[0]);
         clipRect = hasClip ? intersectClipRects(*clipRect, bounds) : bounds;
-        auto coverage = rasterizeFillRect(*clipRect, width, height);
+        auto coverage = rasterizeFillRectWindow(*clipRect, width, height);
         stats.edgeSeconds += secondsSince(started);
         hasClip = true;
-        coverMask(coverage, {.mode = PaintKernel::setClipMode});
+        coverMask(coverage,
+                  {.mode = PaintKernel::setClipMode, .clipBase = baseOf(slot)});
         return;
     }
 
@@ -1165,7 +1293,7 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
 
     if (box)
     {
-        auto coverage = rasterizeBox(*box, width, height);
+        auto coverage = rasterizeBoxWindow(*box, width, height);
         stats.edgeSeconds += secondsSince(started);
         coverMask(coverage, how);
         return;
@@ -1178,14 +1306,10 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
 
 void ComputeCanvas::save()
 {
-    flush();
-    auto saved = SavedClip {};
-    saved.rect = clipRect;
+    savedClips.add({.hasClip = hasClip, .slot = clipSlot, .rect = clipRect});
 
-    if (hasClip)
-        saved.words = engine->readClip();
-
-    savedClips.add(std::move(saved));
+    if (clipSlot >= 0)
+        ++slotUses[clipSlot];
 }
 
 void ComputeCanvas::restore()
@@ -1193,14 +1317,80 @@ void ComputeCanvas::restore()
     if (savedClips.empty())
         return;
 
-    flush();
     auto saved = std::move(savedClips.back());
     savedClips.erase(savedClips.end() - 1, savedClips.end());
-    hasClip = saved.words.has_value();
+    release(clipSlot);
+    clipSlot = saved.slot;
+    hasClip = saved.hasClip;
     clipRect = saved.rect;
 
-    if (saved.words)
-        engine->writeClip(*saved.words);
+    if (!saved.words)
+        return;
+
+    clipSlot = freeSlot();
+    require(clipSlot >= 0, "eacp-canvas-gpu: no clip slot to restore into");
+    ++slotUses[clipSlot];
+    flush();
+    engine->writeClip(clipSlot, *saved.words);
+    slotSupport[clipSlot] = {0, 0, width, height};
+}
+
+std::uint32_t ComputeCanvas::baseOf(int slot) const
+{
+    return slot < 0 ? 0u : (std::uint32_t) ((std::int64_t) slot * width * height);
+}
+
+void ComputeCanvas::release(int slot)
+{
+    if (slot >= 0)
+        --slotUses[slot];
+}
+
+// A slot no clip uses: an unused one, else a new one while the slots stay
+// within maxSlots, else the oldest saved slot other than the current clip's,
+// read back to the CPU; -1 when only the current clip's slot is in use.
+int ComputeCanvas::freeSlot()
+{
+    for (auto slot = 0; slot < slotUses.size(); ++slot)
+        if (slotUses[slot] == 0)
+            return slot;
+
+    if (slotUses.size() < maxSlots)
+    {
+        auto slot = slotUses.size();
+        flush();
+        slotUses.resize(std::min(maxSlots, 2 * slot), 0);
+        slotSupport.resize(slotUses.size(), SlotSupport {});
+        engine->growClip(slotUses.size());
+        stats.clipSlots = slotUses.size();
+        return slot;
+    }
+
+    for (const auto& saved: savedClips)
+        if (saved.slot >= 0 && saved.slot != clipSlot)
+        {
+            auto slot = saved.slot;
+            spillSaved(slot);
+            return slot;
+        }
+
+    return -1;
+}
+
+// Moves every saved clip in `slot` to the CPU.
+void ComputeCanvas::spillSaved(int slot)
+{
+    flush();
+    auto words = engine->readClip(slot);
+    ++stats.clipSpills;
+
+    for (auto& saved: savedClips)
+        if (saved.slot == slot)
+        {
+            saved.slot = -1;
+            saved.words = words;
+            --slotUses[slot];
+        }
 }
 
 Vector<std::uint32_t> ComputeCanvas::readPixels() const

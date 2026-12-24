@@ -52,6 +52,9 @@ struct Comparison
         if (unsupported++ == 0)
             firstUnsupported = scene.name;
     }
+
+    // Saved clips read back to the CPU because the clip slots ran out.
+    int clipSpills = 0;
 };
 
 enum class SceneKind
@@ -81,7 +84,10 @@ std::string firstColorDifference(const Scene& scene,
 
 // Every rgba and opaque scene ColorCanvas replays (every `stride`th of them),
 // drawn again on the compute colour canvas: the bytes must be the same.
-Comparison compareColorScenes(const SceneSet& set, Backend backend, int stride)
+Comparison compareColorScenes(const SceneSet& set,
+                              Backend backend,
+                              int stride,
+                              const CanvasGPU::CoverageLimits& limits)
 {
     auto result = Comparison {};
     auto colorScenes = 0;
@@ -96,8 +102,8 @@ Comparison compareColorScenes(const SceneSet& set, Backend backend, int stride)
         if (!expected || scene.width > ComputeCanvas::maxWidth)
             continue;
 
-        auto canvas =
-            CanvasGPU::ComputeColorCanvas {scene.width, scene.height, backend};
+        auto canvas = CanvasGPU::ComputeColorCanvas {
+            scene.width, scene.height, backend, limits};
 
         if (!replayOn(canvas, scene, set.records))
         {
@@ -106,6 +112,7 @@ Comparison compareColorScenes(const SceneSet& set, Backend backend, int stride)
         }
 
         auto got = bytesOf(canvas.getBitmap());
+        result.clipSpills += canvas.statistics().clipSpills;
         auto wanted = bytesOf(*expected);
         ++result.scenes;
 
@@ -123,10 +130,11 @@ Comparison compareColorScenes(const SceneSet& set, Backend backend, int stride)
 Comparison compareScenes(const SceneSet& set,
                          Backend backend,
                          int stride = 1,
-                         SceneKind kind = SceneKind::alpha)
+                         SceneKind kind = SceneKind::alpha,
+                         const CanvasGPU::CoverageLimits& limits = {})
 {
     if (kind == SceneKind::color)
-        return compareColorScenes(set, backend, stride);
+        return compareColorScenes(set, backend, stride, limits);
 
     auto result = Comparison {};
 
@@ -138,7 +146,7 @@ Comparison compareScenes(const SceneSet& set,
         if (!expected || scene.width > ComputeCanvas::maxWidth)
             continue;
 
-        auto canvas = ComputeCanvas {scene.width, scene.height, backend};
+        auto canvas = ComputeCanvas {scene.width, scene.height, backend, limits};
 
         if (!replayOn(canvas, scene, set.records))
         {
@@ -147,6 +155,7 @@ Comparison compareScenes(const SceneSet& set,
         }
 
         auto mask = canvas.getMask();
+        result.clipSpills += canvas.statistics().clipSpills;
         ++result.scenes;
 
         if (mask.pixels == expected->pixels)
@@ -788,5 +797,175 @@ auto tQuickExecutorGradients =
     nano::check(result.unsupported == gradientScenes,
                 "every gradient scene is counted as not drawn");
     nano::check(result.identical == result.scenes, "every other scene is identical");
+};
+
+constexpr int nestedWidth = 48;
+constexpr int nestedHeight = 40;
+
+// Saves nested up to 12 deep, each level clipped again by a rect on or off
+// the pixel grid, an ellipse or a polygon, with fills, fillRects and colour
+// changes between them, and restores in any order: clip slots shared, written
+// in place, freed and, when few, read back to the CPU.
+Vector<Scene> randomNestedClipScenes(int count, unsigned seed, bool color)
+{
+    auto random = Random {seed};
+    auto scenes = Vector<Scene> {};
+    auto text = [](double v) { return Strings::format("{}", v); };
+
+    for (auto index = 0; index < count; ++index)
+    {
+        auto& scene = scenes.create();
+        scene.name = Strings::format("nestedClips/{}", index);
+        scene.width = nestedWidth;
+        scene.height = nestedHeight;
+        scene.format = color ? "rgba" : "alpha";
+
+        auto x = [&] { return random.get(-0.1, 1.0) * nestedWidth; };
+        auto y = [&] { return random.get(-0.1, 1.0) * nestedHeight; };
+        auto rectWords = [&](const std::string& command) -> Vector<std::string>
+        {
+            auto onGrid = random.get(0, 1) == 0;
+            auto snap = [&](double v) { return onGrid ? std::round(v) : v; };
+            return {command,
+                    text(snap(x())),
+                    text(snap(y())),
+                    text(snap(random.get(0.3, 0.9) * nestedWidth)),
+                    text(snap(random.get(0.3, 0.9) * nestedHeight))};
+        };
+        auto shape = [&]
+        {
+            auto kind = random.get(0, 2);
+
+            if (kind == 0)
+                scene.commands.add(rectWords("rect"));
+            else if (kind == 1)
+                scene.commands.add(rectWords("ellipse"));
+            else
+            {
+                scene.commands.add({"m", text(x()), text(y())});
+
+                for (auto vertex = random.get(2, 6); vertex > 0; --vertex)
+                    scene.commands.add({"l", text(x()), text(y())});
+
+                scene.commands.add({"z"});
+            }
+        };
+        auto depth = 0;
+
+        for (auto step = random.get(30, 90); step > 0; --step)
+        {
+            auto kind = random.get(0, 9);
+
+            if (kind <= 1 && depth < 12)
+            {
+                scene.commands.add({"save"});
+                ++depth;
+            }
+            else if (kind == 2 && depth > 0)
+            {
+                scene.commands.add({"restore"});
+                --depth;
+            }
+            else if (kind <= 4)
+            {
+                shape();
+                scene.commands.add({random.get(0, 3) == 0 ? "eoclip" : "clip"});
+            }
+            else if (kind == 5 && color)
+                scene.commands.add({"fillcolor",
+                                    text(random.get(0.0, 1.0)),
+                                    text(random.get(0.0, 1.0)),
+                                    text(random.get(0.0, 1.0)),
+                                    text(random.get(0.2, 1.0))});
+            else if (kind == 6)
+                scene.commands.add(rectWords("fillrect"));
+            else
+            {
+                shape();
+                scene.commands.add({"fill"});
+            }
+        }
+    }
+
+    return scenes;
+}
+
+// The nested clips with room for 1, 2, 3 and the default clip slots.
+void checkNestedClips(const std::string& test,
+                      Backend backend,
+                      SceneKind kind,
+                      int count)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto color = kind == SceneKind::color;
+    auto set = SceneSet {randomNestedClipScenes(count, 20261225u, color), {}};
+    auto spills = 0;
+
+    for (auto slots: {1, 2, 3, 0})
+    {
+        auto limits = CanvasGPU::CoverageLimits {};
+
+        if (slots > 0)
+            limits.clipSlotWords = slots * nestedWidth * nestedHeight;
+
+        auto result = compareScenes(set, backend, 1, kind, limits);
+        reportComparison(Strings::format("{} with {} slots",
+                                         test,
+                                         slots > 0 ? std::to_string(slots)
+                                                   : std::string {"default"}),
+                         backend,
+                         result);
+        Console::print(
+            Strings::format("  {} saved clips read back", result.clipSpills));
+        nano::check(result.scenes == count, "every nested scene is drawn");
+        nano::check(result.identical == result.scenes, "every scene is identical");
+
+        if (slots > 0)
+            spills += result.clipSpills;
+        else
+            nano::check(result.clipSpills == 0, "the default slots do not run out");
+    }
+
+    nano::check(spills > 0, "few slots read saved clips back");
+}
+
+auto tExecutorNestedClips = nano::test("Canvas/Compute/executorNestedClips") = []
+{
+    checkNestedClips("Canvas/Compute/executorNestedClips",
+                     Backend::executor,
+                     SceneKind::alpha,
+                     40);
+    checkNestedClips("Canvas/Compute/executorNestedClips",
+                     Backend::executor,
+                     SceneKind::color,
+                     40);
+};
+
+auto tDeviceNestedClips = nano::test("Canvas/Compute/deviceNestedClips") = []
+{
+    checkNestedClips(
+        "Canvas/Compute/deviceNestedClips", Backend::device, SceneKind::alpha, 200);
+    checkNestedClips(
+        "Canvas/Compute/deviceNestedClips", Backend::device, SceneKind::color, 200);
+};
+
+auto tQuickExecutorNestedClips =
+    nano::test("Canvas/Compute/quick/executorNestedClips") = []
+{
+    checkNestedClips("Canvas/Compute/quick/executorNestedClips",
+                     Backend::executor,
+                     SceneKind::color,
+                     6);
+};
+
+auto tQuickDeviceNestedClips =
+    nano::test("Canvas/Compute/quick/deviceNestedClips") = []
+{
+    checkNestedClips("Canvas/Compute/quick/deviceNestedClips",
+                     Backend::device,
+                     SceneKind::color,
+                     40);
 };
 } // namespace CanvasComputeTests

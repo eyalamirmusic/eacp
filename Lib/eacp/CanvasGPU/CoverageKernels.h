@@ -87,9 +87,12 @@ struct CoverageKernel final : GPU::ComputeProgram
 // One thread per pixel of a rectangle of the canvas (rows from the top).
 // Within the window, the coverage is `coverage` from `coverageBase` on, a row of
 // windowWidth words after another; outside it the coverage is zero.
-// clipMode: the clip is multiplied by the coverage, to nearest. setClipMode:
-// the clip becomes the coverage. paintMode and colorMode first multiply the
-// coverage by the clip by `clipRule`; then paintMode lands it source-over on
+// The clip buffer holds clip slots of one word per pixel; a clip writes the
+// slot at `clipBase`, and a fill reads it there. clipMode: the slot becomes
+// the slot at `sourceClipBase` (which may be itself) multiplied by the
+// coverage, to nearest. setClipMode: the slot becomes the coverage. paintMode
+// and colorMode first multiply the coverage by the clip by `clipRule`; then
+// paintMode lands it source-over on
 // an alpha target, and colorMode blends `color` (premultiplied RGBA, red in
 // the low byte) by `blend` into an RGBA target where the coverage is not zero.
 struct PaintKernel final : GPU::ComputeProgram
@@ -135,6 +138,8 @@ struct PaintKernel final : GPU::ComputeProgram
     GPU::Uniform<GPU::UInt> clipRule;
     GPU::Uniform<GPU::UInt> color;
     GPU::Uniform<GPU::UInt> blend;
+    GPU::Uniform<GPU::UInt> clipBase;
+    GPU::Uniform<GPU::UInt> sourceClipBase;
 
     EACP_SHADER(coverage,
                 clip,
@@ -153,6 +158,8 @@ struct PaintKernel final : GPU::ComputeProgram
                 mode,
                 clipRule,
                 color,
-                blend)
+                blend,
+                clipBase,
+                sourceClipBase)
 };
 } // namespace eacp::CanvasGPU

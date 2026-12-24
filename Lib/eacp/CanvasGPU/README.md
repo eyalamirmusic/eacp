@@ -35,8 +35,9 @@ D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
 
 - On the CPU, in `eacp-canvas`: flattening, clipping and snapping the edges and
   stepping them into `EdgePiece`s (doubles, then 64-bit integers), and the two
-  rectangle routes (`rasterizeBox`, `rasterizeFillRect`), whose coverage is
-  uploaded as it is.
+  rectangle routes (`rasterizeBoxWindow`, `rasterizeFillRectWindow`: the
+  coverage of `rasterizeBox` and `rasterizeFillRect` cut to its nonzero box),
+  whose coverage is uploaded as it is.
 - `CoverageKernel`, one thread per pixel row, resumable (below): the result of
   `accumulateCoverage` of `Coverage.cpp`: the slab boundaries (every piece end
   and every crossing of two pieces), the crossings of each slab sorted by the
@@ -60,6 +61,18 @@ any other fill to nearest, `(a * b + 127) / 255`. A box clip while the clip is
 still a rect replaces the mask with the rect's; any other clip multiplies the
 mask to nearest.
 
+The clip masks live in **clip slots**, one word per pixel each, in one buffer,
+so fills under different clips share a batch. `save` shares the current slot
+and `restore` returns to the saved one, neither touching the GPU. A clip
+writes its slot in place unless a saved state shares it; then it multiplies
+into a free slot, growing the buffer (after submitting the batch) up to
+`CoverageLimits::clipSlotWords` words (2^24) and at most `largestSlotCount`
+(64) slots. With no slot free, the oldest saved slot other than the current
+one is read back to the CPU and freed (`CoverageStatistics::clipSpills`), and
+its `restore` writes it into a slot again. Each slot keeps the box outside
+which it is zero, and a clip paints only that box and its own window, so a
+small clip costs its own pixels, not the canvas.
+
 ## Windows and batches
 
 A fill's coverage can be other than zero only in its **window**: the rows that
@@ -68,8 +81,9 @@ right edge when a slab of some row winds inside right of every piece, as a row
 cut by the top or bottom of the bitmap can). The kernel clears and resolves
 only the window's columns and writes the window's coverage packed; a fill
 paints only its window, and a clip, which also clears what lies outside it,
-paints the whole canvas with zero coverage outside. A rectangle route's
-coverage is cut to its nonzero box and uploaded.
+paints its window and the part of its slot that was not zero, with zero
+coverage outside the window. A rectangle route's coverage is cut to its
+nonzero box and uploaded.
 
 Fills wait in a batch. One submission covers the rows of every fill in it,
 each fill's coverage in its own words, and the paints follow in order once
@@ -78,8 +92,8 @@ grant each of the batch's rows one unit of fuel, the batch paints at most
 `submissionFuel` pixels and its rows' scratch fits `scratchWords`, up to 1024
 fills; otherwise the batch is submitted first. A fill beyond one submission on
 its own runs alone, its paint in submissions of at most `submissionFuel`
-pixels. `getMask`, `getBitmap`, `save`, `restore` and `statistics` submit the
-batch first.
+pixels. `getMask`, `getBitmap` and `statistics` submit the batch first, as do
+growing the clip buffer and reading a clip slot back.
 Buffers grow as needed and are kept.
 
 ## Bounded submissions

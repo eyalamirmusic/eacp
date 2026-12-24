@@ -1417,20 +1417,35 @@ void PaintKernel::define()
                                  0u));
             auto source = var(select(inside.get() != 0u, coverage[at.get()], 0u));
 
-            ifThen(mode == setClipMode, [&] { write(clip, i, source.get()); });
+            auto slotPixel = var(clipBase + i);
+
+            ifThen(mode == setClipMode,
+                   [&] { write(clip, slotPixel.get(), source.get()); });
 
             ifThen(mode == clipMode,
-                   [&] { write(clip, i, (clip[i] * source.get() + 127u) / 255u); });
-
-            ifThen(mode == paintMode || mode == colorMode,
                    [&]
                    {
-                       ifThen(clipRule == clipToNearest,
-                              [&]
-                              { source = (source.get() * clip[i] + 127u) / 255u; });
-                       ifThen(clipRule == clipRoundingDown,
-                              [&] { source = source.get() * clip[i] / 255u; });
+                       write(clip,
+                             slotPixel.get(),
+                             (clip[sourceClipBase + i] * source.get() + 127u)
+                                 / 255u);
                    });
+
+            ifThen(
+                mode == paintMode || mode == colorMode,
+                [&]
+                {
+                    ifThen(clipRule == clipToNearest,
+                           [&]
+                           {
+                               source = (source.get() * clip[slotPixel.get()] + 127u)
+                                        / 255u;
+                           });
+                    ifThen(
+                        clipRule == clipRoundingDown,
+                        [&]
+                        { source = source.get() * clip[slotPixel.get()] / 255u; });
+                });
 
             ifThen(mode == paintMode,
                    [&]

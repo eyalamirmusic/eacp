@@ -44,7 +44,7 @@ if (TARGET eacp-canvas-gpu)
             SOURCES ComputeTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
-            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|Gradients|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut)$)"
+            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|Gradients|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips)$)"
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
 
     target_compile_definitions(CanvasComputeTests PRIVATE
