@@ -1287,6 +1287,10 @@ never reused across entries.
 - `QuitWithTimerHarness` (`Tests/Core/QuitWithTimerHarness-Web.cpp`) quits
   with a static `Threads::Timer` alive, whose teardown during static
   destruction must not abort the exit.
+- `QuitWithTimedFrameHarness` (`Tests/GPU/QuitWithTimedFrameHarness-Web.cpp`)
+  submits a timed frame in the turn that exits, so its timestamp readback is
+  pending during static destruction and answered after the exit; neither may
+  abort. Under node, with no WebGPU device, it only quits.
 - `NoPumpWaitHarness` (`Tests/Core/NoPumpWaitHarness-Web.cpp`) checks the
   refused waits of "The nested pump" from `main()`, from a `callAsync`
   callback and from a `setTimeout` handler: `Async::waitFor` throws

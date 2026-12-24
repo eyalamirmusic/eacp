@@ -405,6 +405,13 @@ if (EMSCRIPTEN)
     set_property(TARGET GPUNoPumpTests APPEND PROPERTY
             LINK_DEPENDS "${withheld_features_pre_js}")
     eacp_web_discover_tests(GPUNoPumpTests HEADLESS)
+
+    # Exits with a timed frame's readback in flight, built as an app is
+    # (Tests/CMakeLists.txt registers it).
+    add_executable(QuitWithTimedFrameHarness QuitWithTimedFrameHarness-Web.cpp)
+    target_link_libraries(QuitWithTimedFrameHarness PRIVATE eacp-gpu)
+    set_default_target_setting(QuitWithTimedFrameHarness)
+    eacp_web_executable(QuitWithTimedFrameHarness NO_GALLERY)
 endif ()
 
 if (APPLE AND NOT IOS)

@@ -47,4 +47,24 @@ addToLibrary({
             _eacp_webgpu_pipeline_answered(
                 state, 0, stringToUTF8OnStack(String(failure.message))))));
   },
+
+  eacp_webgpu_map_ticks_later__deps: ['$WebGPU', '$callUserCallback',
+                                      'eacp_webgpu_ticks_answered'],
+  eacp_webgpu_map_ticks_later: (bufferPtr, byteCount, ticks, state) => {
+    const buffer = WebGPU.getJsObject(bufferPtr);
+    const answer = () => {
+#if EXIT_RUNTIME
+      if (runtimeExited) return;
+#endif
+      callUserCallback(() => {
+        if (buffer.mapState === 'mapped') {
+          HEAPU8.set(new Uint8Array(buffer.getMappedRange(0, byteCount)),
+                     ticks >>> 0);
+          buffer.unmap();
+        }
+        _eacp_webgpu_ticks_answered(state);
+      });
+    };
+    buffer.mapAsync(GPUMapMode.READ, 0, byteCount).then(answer, answer);
+  },
 });
