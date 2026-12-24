@@ -207,6 +207,11 @@ eacp_add_demo(ParallelFractal
         DISPLAY_NAME "Parallel Fractal"
         DESCRIPTION "A fractal split across a thread pool, beside a spinner.")
 
+eacp_add_demo(PathRendererBench CONSOLE NESTED_PUMP
+        SOURCES PathRendererBench/Main.cpp
+        LINKS eacp-ui
+        DESCRIPTION "What a component tree's frames cost under each path renderer.")
+
 # A layout function rebuilt and reloaded on save under EACP_HOT_RELOAD, and
 # compiled into the app as it stands otherwise. It stays an app of its own: the
 # library it reloads belongs to one executable.
