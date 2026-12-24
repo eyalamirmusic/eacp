@@ -180,6 +180,14 @@ public:
     void setCaretPosition(int position);
     int getCaretPosition() const;
 
+    // Each placed as setCaretPosition does, in either order. Scrolls to the caret,
+    // as setCaretPosition does, and needs no focus; losing it drops the selection.
+    void setSelection(int anchor, int caretPosition);
+
+    // The end that stays when the selection is extended; the caret's own position
+    // when nothing is selected.
+    int getSelectionAnchor() const;
+
     // In points from the top-left of the text, clamped. Reported to onScroll.
     void setScrollPosition(Point newPosition);
     Point getScrollPosition() const;
@@ -246,6 +254,10 @@ public:
 
     std::function<void(const std::string&)> onTextChange = [](const std::string&) {};
 
+    // Once for each change of the anchor or caret position, the setters' included.
+    // After onScroll and before onTextChange. Must not delete the editor.
+    std::function<void()> onSelectionChange = [] {};
+
     std::function<void(bool focused)> onFocusChange = [](bool) {};
 
     // Once for each change of the scroll position, setScrollPosition's included.
@@ -281,6 +293,7 @@ private:
     bool isInsideCharacter(int position) const;
     int nextCharacter(int from) const;
     int previousCharacter(int from) const;
+    int nearestCaretPosition(int position) const;
 
     int previousWordStart(int from) const;
     int nextWordEnd(int from) const;
@@ -295,6 +308,16 @@ private:
 
     int selectionLeft() const;
     int selectionRight() const;
+
+    struct SelectionEnds
+    {
+        bool operator==(const SelectionEnds&) const = default;
+
+        int anchor = 0;
+        int caret = 0;
+    };
+
+    void reportSelectionChange();
 
     enum class UndoRun
     {
@@ -473,6 +496,7 @@ private:
 
     int caret = 0;
     int selectionStart = 0;
+    SelectionEnds reportedSelection;
     EditorLines::Affinity caretAffinity = EditorLines::Affinity::LowerLine;
 
     // In the editor's space before scrolling, until the caret moves another way.

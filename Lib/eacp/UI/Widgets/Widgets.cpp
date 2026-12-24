@@ -421,6 +421,7 @@ TextEditor::TextEditor(std::string textToUse)
 
     caret = (int) text.size();
     selectionStart = caret;
+    reportedSelection = {selectionStart, caret};
 }
 
 const Font& TextEditor::fontToDrawIn() const
@@ -444,6 +445,7 @@ void TextEditor::setMultiLine(bool shouldBeMultiLine)
     normalizeLineEndings();
     scrollToCaret();
     repaint();
+    reportSelectionChange();
 }
 
 void TextEditor::setWrapsLines(bool shouldWrapLines)
@@ -565,6 +567,7 @@ void TextEditor::setText(std::string newText, bool notify)
 
     changeScroll({});
     repaint();
+    reportSelectionChange();
 
     if (notify)
         onTextChange(text);
@@ -625,6 +628,7 @@ void TextEditor::restoreLastStep(Vector<UndoStep>& from, Vector<UndoStep>& to)
 
     scrollToCaret();
     repaint();
+    reportSelectionChange();
     onTextChange(text);
 }
 
@@ -763,6 +767,7 @@ void TextEditor::setPasswordCharacter(std::string mask)
     passwordCharacter = std::move(mask);
     normalizeLineEndings();
     scrollToCaret();
+    reportSelectionChange();
     repaint();
 }
 
@@ -890,6 +895,45 @@ void TextEditor::setCaretPosition(int position)
     moveCaret(position, false);
 }
 
+void TextEditor::setSelection(int anchor, int caretPosition)
+{
+    const auto wanted = SelectionEnds {nearestCaretPosition(anchor),
+                                       nearestCaretPosition(caretPosition)};
+
+    if (wanted != SelectionEnds {selectionStart, caret})
+        lastRun = UndoRun::None;
+
+    if (wanted.caret != caret)
+        placeCaret({wanted.caret});
+
+    selectionStart = wanted.anchor;
+
+    scrollToCaret();
+    repaint();
+    reportSelectionChange();
+}
+
+void TextEditor::reportSelectionChange()
+{
+    const auto current = SelectionEnds {selectionStart, caret};
+
+    if (current == reportedSelection)
+        return;
+
+    reportedSelection = current;
+    onSelectionChange();
+}
+
+int TextEditor::nearestCaretPosition(int position) const
+{
+    position = std::clamp(position, 0, (int) text.size());
+
+    while (isInsideCharacter(position))
+        --position;
+
+    return position;
+}
+
 void TextEditor::placeCaret(const CaretPlace& place)
 {
     caret = place.position;
@@ -907,14 +951,12 @@ void TextEditor::moveCaret(const CaretPlace& place, bool extendSelection)
     placeCaret(place, extendSelection);
     scrollToCaret();
     repaint();
+    reportSelectionChange();
 }
 
 void TextEditor::placeCaret(const CaretPlace& place, bool extendSelection)
 {
-    placeCaret({std::clamp(place.position, 0, (int) text.size()), place.affinity});
-
-    while (isInsideCharacter(caret))
-        --caret;
+    placeCaret({nearestCaretPosition(place.position), place.affinity});
 
     if (!extendSelection)
         selectionStart = caret;
@@ -949,6 +991,7 @@ void TextEditor::moveCaretVertically(VerticalDirection direction,
                         extendSelection);
     scrollToCaret();
     repaint();
+    reportSelectionChange();
 }
 
 void TextEditor::moveCaretByPage(VerticalDirection direction, bool extendSelection)
@@ -963,6 +1006,7 @@ void TextEditor::moveCaretByPage(VerticalDirection direction, bool extendSelecti
 
     changeScroll(withinScrollLimits(nearestShowingCaret(pageAway)));
     repaint();
+    reportSelectionChange();
 }
 
 int TextEditor::linesPerPage() const
@@ -984,12 +1028,14 @@ void TextEditor::selectAll()
 
     scrollToCaret();
     repaint();
+    reportSelectionChange();
 }
 
 void TextEditor::deselect()
 {
     selectionStart = caret;
     repaint();
+    reportSelectionChange();
 }
 
 std::string TextEditor::getSelectedText() const
@@ -1035,6 +1081,7 @@ void TextEditor::replaceRange(int left,
 
     scrollToCaret();
     repaint();
+    reportSelectionChange();
     onTextChange(text);
 }
 
@@ -2497,6 +2544,11 @@ const std::string& TextEditor::getPasswordCharacter() const
 int TextEditor::getCaretPosition() const
 {
     return caret;
+}
+
+int TextEditor::getSelectionAnchor() const
+{
+    return selectionStart;
 }
 
 Point TextEditor::getScrollPosition() const
