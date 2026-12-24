@@ -4,8 +4,18 @@
 #include "../Device/Device.h"
 #include "../WebGPU/WebGPUContext.h"
 
-#include <algorithm>
+#include <emscripten/emscripten.h>
+
 #include <memory>
+
+// Copies the buffer's first `byteCount` bytes to `ticks`, unless mapping fails,
+// and answers eacp_webgpu_ticks_answered on a later turn, never once the runtime
+// has exited. Not wgpu::Buffer::MapAsync: a mapping pending at exit reaches the
+// port's event manager after its destruction, and its answer aborts the page.
+extern "C" void eacp_webgpu_map_ticks_later(WGPUBuffer buffer,
+                                            int byteCount,
+                                            std::uint64_t* ticks,
+                                            void* state);
 
 namespace eacp::GPU
 {
@@ -38,29 +48,11 @@ struct TimestampReadback : std::enable_shared_from_this<TimestampReadback>
 
     void begin(int queries)
     {
-        buffer.MapAsync(wgpu::MapMode::Read,
-                        0,
-                        toHostSize(bytesOf(queries)),
-                        wgpu::CallbackMode::AllowSpontaneous,
-                        [self = shared_from_this(),
-                         queries](wgpu::MapAsyncStatus status, wgpu::StringView)
-                        {
-                            if (status == wgpu::MapAsyncStatus::Success)
-                                self->take(queries);
-
-                            self->complete = true;
-                        });
-    }
-
-    void take(int queries)
-    {
-        const auto* mapped = static_cast<const std::uint64_t*>(
-            buffer.GetConstMappedRange(0, toHostSize(bytesOf(queries))));
-
-        if (mapped != nullptr)
-            std::copy(mapped, mapped + queries, ticks.begin());
-
-        buffer.Unmap();
+        eacp_webgpu_map_ticks_later(
+            buffer.Get(),
+            static_cast<int>(bytesOf(queries)),
+            ticks.data(),
+            new std::shared_ptr<TimestampReadback>(shared_from_this()));
     }
 
     wgpu::Buffer buffer;
@@ -68,7 +60,20 @@ struct TimestampReadback : std::enable_shared_from_this<TimestampReadback>
     bool complete = false;
 };
 } // namespace
+} // namespace eacp::GPU
 
+extern "C" EMSCRIPTEN_KEEPALIVE void eacp_webgpu_ticks_answered(void* state)
+{
+    using eacp::GPU::TimestampReadback;
+
+    const auto readback = std::unique_ptr<std::shared_ptr<TimestampReadback>> {
+        static_cast<std::shared_ptr<TimestampReadback>*>(state)};
+
+    (*readback)->complete = true;
+}
+
+namespace eacp::GPU
+{
 struct GpuTimestamps::Native
 {
     struct Slot
