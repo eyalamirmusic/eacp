@@ -251,7 +251,8 @@ Frame::~Frame()
     impl->device->frameTimer().noteSubmitted(impl->context().submit(impl->commands));
 
     if (impl->drawable->swapChain != nullptr)
-        impl->drawable->swapChain->Present(1, 0);
+        impl->drawable->swapChain->Present(impl->drawable->syncInterval,
+                                           impl->drawable->presentFlags);
 }
 
 void Frame::flush()

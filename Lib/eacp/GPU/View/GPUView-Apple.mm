@@ -4,6 +4,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 #include "ContinuousRenderSwitch.h"
+#include "DrawablePrefetch-Apple.h"
 #include "GPUView.h"
 #include "GPUViewBacking-Apple.h"
 
@@ -12,6 +13,7 @@
 #include "../Frame/Frame.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/Threads/AsyncScope.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 #include <eacp/Graphics/Layers/ImmediateLayerClass.h>
@@ -20,7 +22,10 @@
 #include <eacp/Graphics/Primitives/GraphicUtils.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <memory>
+#include <vector>
 
 namespace eacp::GPU
 {
@@ -73,6 +78,21 @@ OwnedTexture makeRenderTarget(id<MTLDevice> device,
 
     return OwnedTexture {[device newTextureWithDescriptor:descriptor]};
 }
+
+struct UnshownFrame
+{
+    bool hasSize(CGSize size) const
+    {
+        auto image = (id<MTLTexture>) texture.get();
+        return image.width == (NSUInteger) size.width
+               && image.height == (NSUInteger) size.height;
+    }
+
+    OwnedTexture texture;
+
+    // Cleared on a system thread.
+    std::atomic<bool> isBeingCopied = false;
+};
 } // namespace
 
 struct GPUView::Native
@@ -285,9 +305,201 @@ struct GPUView::Native
         visibilityObserver = nullptr;
     }
 
+    bool waitsForDisplay() const
+    {
+        return platformIsInLiveResize(view)
+               || platformHasDisplaySync((__bridge void*) metalLayer.get());
+    }
+
+    bool isFirstFrameAtThisSize()
+    {
+        return !CGSizeEqualToSize(metalLayer.get().drawableSize, presentedSize);
+    }
+
     bool shouldPresentWithTransaction()
     {
-        return !renderingFromDisplayLink || platformIsInLiveResize(view);
+        if (platformIsInLiveResize(view))
+            return true;
+
+        return !renderingFromDisplayLink
+               && (waitsForDisplay() || isFirstFrameAtThisSize());
+    }
+
+    void applyPresentPacing()
+    {
+        platformSetDisplaySync((__bridge void*) metalLayer.get(),
+                               settings.presentPacing != PresentPacing::DontWait);
+
+        mayShowUnshownFrames = mayShowUnshownFrames || !waitsForDisplay();
+        applyDrawableUsage();
+
+        if (waitsForDisplay())
+            unshownFramePool.clear();
+    }
+
+    void applyDrawableUsage()
+    {
+        const auto takesCopies = settings.readableDrawable || mayShowUnshownFrames;
+        metalLayer.get().framebufferOnly = takesCopies ? NO : YES;
+    }
+
+    bool mustNotBlock()
+    {
+        return !renderingFromDisplayLink && !waitsForDisplay()
+               && !isFirstFrameAtThisSize();
+    }
+
+    void noteShown()
+    {
+        unshownFrame = nullptr;
+        presentedSize = metalLayer.get().drawableSize;
+    }
+
+    void prefetchDrawable()
+    {
+        prefetch.request(metalLayer.get(),
+                         async.wrap([this] { drawableArrived(); }));
+    }
+
+    void drawableArrived()
+    {
+        showUnshownFrame();
+
+        if (waitsForDisplay())
+            prefetch.discard();
+    }
+
+    bool renderWithoutBlocking(const std::function<void(Frame&)>& draw)
+    {
+        renderUnshown(draw);
+        showUnshownFrame();
+        return true;
+    }
+
+    bool renderBlocking(const std::function<void(Frame&)>& draw)
+    {
+        prefetch.discard();
+
+        const auto waitStart = CACurrentMediaTime();
+        id<CAMetalDrawable> drawable = [metalLayer.get() nextDrawable];
+        lastDrawableWaitSeconds = CACurrentMediaTime() - waitStart;
+
+        if (drawable == nil)
+            return false;
+
+        renderShown(drawable, draw);
+        return true;
+    }
+
+    void renderShown(id<CAMetalDrawable> drawable,
+                     const std::function<void(Frame&)>& draw)
+    {
+        auto latch = RenderingLatch {rendering};
+        noteShown();
+
+        auto frame = Frame(Device::shared(),
+                           (__bridge void*) drawable,
+                           (__bridge void*) msaaTexture.get(),
+                           (__bridge void*) depthTexture.get(),
+                           view.backingScale());
+        draw(frame);
+    }
+
+    std::shared_ptr<UnshownFrame> makeUnshownFrame()
+    {
+        const auto size = metalLayer.get().drawableSize;
+        std::erase_if(unshownFramePool,
+                      [&](const auto& frame) { return !frame->hasSize(size); });
+
+        for (const auto& frame: unshownFramePool)
+            if (!frame->isBeingCopied)
+                return frame;
+
+        auto device = (__bridge id<MTLDevice>) Device::shared().nativeDevice();
+        auto frame = std::make_shared<UnshownFrame>();
+        frame->texture = makeRenderTarget(device,
+                                          MTLPixelFormatBGRA8Unorm,
+                                          (NSUInteger) size.width,
+                                          (NSUInteger) size.height,
+                                          1);
+        unshownFramePool.push_back(frame);
+        return frame;
+    }
+
+    void renderUnshown(const std::function<void(Frame&)>& draw)
+    {
+        auto latch = RenderingLatch {rendering};
+        auto rendered = makeUnshownFrame();
+
+        {
+            auto target = OffscreenTarget {(__bridge void*) rendered->texture.get(),
+                                           (__bridge void*) msaaTexture.get(),
+                                           (__bridge void*) depthTexture.get()};
+            auto frame = Frame(Device::shared(), target, view.backingScale());
+            draw(frame);
+        }
+
+        unshownFrame = rendered;
+    }
+
+    id<MTLCommandQueue> getPresentQueue()
+    {
+        if (!presentQueue)
+        {
+            auto device = (__bridge id<MTLDevice>) Device::shared().nativeDevice();
+            presentQueue = ObjC::Ptr<NSObject<MTLCommandQueue>> {
+                (NSObject<MTLCommandQueue>*) [device newCommandQueue]};
+        }
+
+        return (id<MTLCommandQueue>) presentQueue.get();
+    }
+
+    // Work queued behind a drawable waits for the display, so drawables stay off
+    // the device's own queue here.
+    void showUnshownFrame()
+    {
+        if (unshownFrame == nullptr || rendering || platformIsInLiveResize(view))
+            return;
+
+        auto* layer = metalLayer.get();
+
+        if (!unshownFrame->hasSize(layer.drawableSize))
+            return;
+
+        @autoreleasepool
+        {
+            auto owned = prefetch.take(layer);
+            auto drawable = (id<CAMetalDrawable>) owned.get();
+
+            if (drawable == nil)
+            {
+                prefetchDrawable();
+                return;
+            }
+
+            layer.presentsWithTransaction = NO;
+
+            auto buffer = [getPresentQueue() commandBuffer];
+            Detail::reportFailureOf(buffer);
+
+            auto source = unshownFrame;
+            auto blit = [buffer blitCommandEncoder];
+            [blit copyFromTexture:(id<MTLTexture>) source->texture.get()
+                        toTexture:drawable.texture];
+            [blit endEncoding];
+
+            source->isBeingCopied = true;
+            [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+              source->isBeingCopied = false;
+            }];
+
+            [buffer presentDrawable:drawable];
+            [buffer commit];
+            noteShown();
+        }
+
+        if (!waitsForDisplay())
+            prefetchDrawable();
     }
 
     GPUView& view;
@@ -296,6 +508,15 @@ struct GPUView::Native
     bool skipsNextLinkFrame = false;
     double lastDrawableWaitSeconds = 0.0;
     bool rendering = false;
+    CGSize presentedSize = CGSizeZero;
+
+    DrawablePrefetch prefetch;
+
+    // The latest frame, until it is copied into a drawable.
+    std::shared_ptr<UnshownFrame> unshownFrame;
+    std::vector<std::shared_ptr<UnshownFrame>> unshownFramePool;
+    ObjC::Ptr<NSObject<MTLCommandQueue>> presentQueue;
+    bool mayShowUnshownFrames = false;
 
     // Zero until the first updateSize().
     float backingScale = 0.f;
@@ -306,6 +527,7 @@ struct GPUView::Native
     OwningPointer<Threads::DisplayLink> displayLink;
     ContinuousRenderSwitch continuousSwitch;
     void* visibilityObserver = nullptr;
+    Threads::AsyncScope async;
 };
 
 GPUView::GPUView()
@@ -343,7 +565,7 @@ void GPUView::settingChanged(GPUViewSettings::Field field)
             break;
 
         case Field::ReadableDrawable:
-            impl->metalLayer.get().framebufferOnly = settings.readableDrawable ? NO : YES;
+            impl->applyDrawableUsage();
             break;
 
         case Field::Transparent:
@@ -359,9 +581,19 @@ void GPUView::settingChanged(GPUViewSettings::Field field)
             impl->metalLayer.get().maximumDrawableCount = settings.framesInFlight;
             break;
 
+        case Field::PresentPacing:
+            impl->applyPresentPacing();
+            break;
+
         case Field::SampleCount:
             break;
     }
+}
+
+PresentPacing GPUView::effectivePresentPacing() const
+{
+    return impl->waitsForDisplay() ? PresentPacing::WaitForDisplay
+                                   : PresentPacing::DontWait;
 }
 
 void GPUView::resizeStarted()
@@ -416,24 +648,9 @@ bool GPUView::renderFrame(const std::function<void(Frame&)>& draw)
 
     @autoreleasepool
     {
-        const auto waitStart = CACurrentMediaTime();
-        id<CAMetalDrawable> drawable = [layer nextDrawable];
-        impl->lastDrawableWaitSeconds = CACurrentMediaTime() - waitStart;
-
-        if (drawable == nil)
-            return false;
-
-        auto latch = RenderingLatch {impl->rendering};
-
-        auto frame = Frame(Device::shared(),
-                           (__bridge void*) drawable,
-                           (__bridge void*) impl->msaaTexture.get(),
-                           (__bridge void*) impl->depthTexture.get(),
-                           backingScale());
-        draw(frame);
+        return impl->mustNotBlock() ? impl->renderWithoutBlocking(draw)
+                                    : impl->renderBlocking(draw);
     }
-
-    return true;
 }
 
 Graphics::Image GPUView::renderNativeContent(float scale)

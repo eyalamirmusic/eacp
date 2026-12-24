@@ -143,4 +143,15 @@ float GPUView::renderScale() const
 {
     return settings.renderScale;
 }
+
+void GPUView::setPresentPacing(PresentPacing pacing)
+{
+    if (assignGPUViewSetting(settings.presentPacing, pacing))
+        settingChanged(GPUViewSettings::Field::PresentPacing);
+}
+
+PresentPacing GPUView::presentPacing() const
+{
+    return settings.presentPacing;
+}
 } // namespace eacp::GPU

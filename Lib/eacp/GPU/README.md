@@ -6007,6 +6007,36 @@ of buffers to draw into, clamped to two or three; the default is three. A
 smaller pool makes `nextDrawable` wait for the display to hand a buffer back,
 which raises latency rather than lowering it.
 
+## Waiting for the display
+
+`GPUView::setPresentPacing` says whether presenting waits for the display. It
+can change between any two frames. `effectivePresentPacing()` answers what the
+platform does with it, `WaitForDisplay` or `DontWait`.
+
+| | `PlatformDefault` | `WaitForDisplay` | `DontWait` |
+|---|---|---|---|
+| macOS | waits | `displaySyncEnabled`, presented with the Core Animation transaction | sync off, presented outside the transaction |
+| Windows | waits | sync interval 1 | sync interval 0 with no frame-latency wait, and `DXGI_PRESENT_ALLOW_TEARING` where DXGI supports it |
+| Linux, Android | mailbox, else FIFO | FIFO | immediate, else mailbox, else FIFO |
+| iOS, web | waits | waits | waits |
+
+With `DontWait` a frame may tear or never be shown, and the number of queued
+frames stays bounded: a frame still waits for the GPU when it is behind.
+
+On macOS a frame renders off-screen and `renderFrame` waits for the GPU to
+finish it, but not for the display. The latest one is copied into a drawable as
+soon as the layer has one free, from `renderFrame` or from the event loop.
+Drawables that are free no faster than the display refreshes only limit how
+many frames are shown. A live resize, and the first frame at a new size, wait and present with the
+transaction in every mode, so a live resize reports `WaitForDisplay`.
+
+On Linux the answer depends on the window's surface, and is `WaitForDisplay`
+until there is one.
+
+Continuous mode ticks with the display whatever the setting.
+`CallerOwnedLoop 600 no-wait` prints the frame times of a loop that does not
+wait; `wait` and `default` are the other two.
+
 ## Transparent views
 
 `GPUView::setTransparent(true)` lets a pass cleared to alpha 0 show what is

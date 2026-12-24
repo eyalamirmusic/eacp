@@ -119,6 +119,7 @@ set(gpu_test_sources
         FormatTargetTests.cpp
         TextureFormatTests.cpp
         DrawableCopyTests.cpp
+        PresentPacingTests.cpp
         MultiViewFrameTests.cpp
         FrameComputeTests.cpp
         FrameRedirectTests.cpp
@@ -221,6 +222,10 @@ if (APPLE)
         list(APPEND gpu_test_sources HiddenWindowTests-macOS.mm
                                      CallerOwnedLoopTests-macOS.cpp)
     endif ()
+endif ()
+
+if ((APPLE AND NOT IOS) OR WIN32 OR LINUX)
+    list(APPEND gpu_test_sources PresentPacingWindowTests.cpp)
 endif ()
 
 # PrecompiledShaderTests' build played in-process: each platform compiles a

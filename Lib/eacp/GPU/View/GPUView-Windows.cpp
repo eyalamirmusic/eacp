@@ -11,6 +11,8 @@
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/Image/ImageOps.h>
 
+#include <dxgi1_5.h>
+
 #include <algorithm>
 #include <cmath>
 #include <unordered_set>
@@ -194,6 +196,56 @@ struct GPUView::Native : DeviceResourceHolder
             view.onBackingScaleChanged(newScale);
     }
 
+    static bool supportsTearing(IDXGIFactory2& factory)
+    {
+        auto queryable = winrt::com_ptr<IDXGIFactory5> {};
+        auto allowed = BOOL {FALSE};
+
+        return SUCCEEDED(factory.QueryInterface(__uuidof(IDXGIFactory5),
+                                                queryable.put_void()))
+               && SUCCEEDED(queryable->CheckFeatureSupport(
+                   DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowed, sizeof(allowed)))
+               && allowed == TRUE;
+    }
+
+    bool waitsForDisplay() const
+    {
+        return settings.presentPacing != PresentPacing::DontWait;
+    }
+
+    void applyPresentPacing(D3D12Drawable& drawable) const
+    {
+        if (waitsForDisplay())
+            return;
+
+        const auto mayTear =
+            (swapChainFlags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0;
+
+        drawable.syncInterval = 0;
+        drawable.presentFlags = mayTear ? DXGI_PRESENT_ALLOW_TEARING : 0;
+    }
+
+    // Each present signals the waitable once. The signals that unpaced frames
+    // leave behind are claimed too, so pacing resumes at the same depth.
+    void claimFrameLatencySignals()
+    {
+        if (!frameLatencyWaitable)
+            return;
+
+        constexpr auto longestWaitMilliseconds = DWORD {1000};
+        const auto timeout = waitsForDisplay() ? longestWaitMilliseconds : 0;
+
+        ++unclaimedLatencySignals;
+
+        while (unclaimedLatencySignals > 0
+               && WaitForSingleObjectEx(frameLatencyWaitable.get(), timeout, TRUE)
+                      == WAIT_OBJECT_0)
+            --unclaimedLatencySignals;
+
+        if (waitsForDisplay())
+            unclaimedLatencySignals = 0;
+    }
+
     void createSwapChain()
     {
         auto& context = getD3D12Context(Device::shared());
@@ -218,17 +270,34 @@ struct GPUView::Native : DeviceResourceHolder
         descriptor.AlphaMode =
             composesAlpha() ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_IGNORE;
 
-        descriptor.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        constexpr auto waitableFlag =
+            UINT {DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT};
+        constexpr auto tearingFlag = UINT {DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING};
+
+        descriptor.Flags =
+            supportsTearing(*factory) ? waitableFlag | tearingFlag : waitableFlag;
 
         auto chain = winrt::com_ptr<IDXGISwapChain1>();
-        if (FAILED(factory->CreateSwapChainForComposition(
-                context.getQueue(), &descriptor, nullptr, chain.put())))
+        auto created = factory->CreateSwapChainForComposition(
+            context.getQueue(), &descriptor, nullptr, chain.put());
+
+        if (FAILED(created) && descriptor.Flags != waitableFlag)
+        {
+            descriptor.Flags = waitableFlag;
+            created = factory->CreateSwapChainForComposition(
+                context.getQueue(), &descriptor, nullptr, chain.put());
+        }
+
+        if (FAILED(created))
             return;
 
         swapChain = chain.try_as<IDXGISwapChain3>();
 
         if (!swapChain)
             return;
+
+        swapChainFlags = descriptor.Flags;
+        unclaimedLatencySignals = 0;
 
         applyFrameLatency();
         frameLatencyWaitable.reset(swapChain->GetFrameLatencyWaitableObject());
@@ -321,11 +390,7 @@ struct GPUView::Native : DeviceResourceHolder
         frameFences.fill(0);
 
         if (FAILED(swapChain->ResizeBuffers(
-                bufferCount,
-                width,
-                height,
-                DXGI_FORMAT_UNKNOWN,
-                DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)))
+                bufferCount, width, height, DXGI_FORMAT_UNKNOWN, swapChainFlags)))
             return;
 
         createBackBufferViews();
@@ -459,8 +524,7 @@ struct GPUView::Native : DeviceResourceHolder
             || height == 0)
             return false;
 
-        if (frameLatencyWaitable)
-            WaitForSingleObjectEx(frameLatencyWaitable.get(), 1000, TRUE);
+        claimFrameLatencySignals();
 
         auto index = swapChain->GetCurrentBackBufferIndex();
 
@@ -475,6 +539,7 @@ struct GPUView::Native : DeviceResourceHolder
         drawable.backBufferView = rtvHandles[index];
         drawable.width = width;
         drawable.height = height;
+        applyPresentPacing(drawable);
 
         auto useMsaa = settings.sampleCount > 1 && msaaTexture != nullptr;
 
@@ -554,6 +619,8 @@ struct GPUView::Native : DeviceResourceHolder
     GPUViewSettings& settings;
 
     Windows::UniqueHandle frameLatencyWaitable;
+    int unclaimedLatencySignals = 0;
+    UINT swapChainFlags = 0;
 
     bool rendering = false;
     bool sizePending = false;
@@ -641,8 +708,15 @@ void GPUView::settingChanged(GPUViewSettings::Field field)
             break;
 
         case Field::ReadableDrawable:
+        case Field::PresentPacing:
             break;
     }
+}
+
+PresentPacing GPUView::effectivePresentPacing() const
+{
+    return impl->waitsForDisplay() ? PresentPacing::WaitForDisplay
+                                   : PresentPacing::DontWait;
 }
 
 void GPUView::resizeStarted()

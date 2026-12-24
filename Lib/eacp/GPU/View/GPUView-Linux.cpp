@@ -339,11 +339,42 @@ struct GPUView::Native
         vkGetPhysicalDeviceSurfacePresentModesKHR(
             physical, vkSurface, &count, modes.data());
 
-        for (auto mode: modes)
-            if (mode == VK_PRESENT_MODE_MAILBOX_KHR)
-                return VK_PRESENT_MODE_MAILBOX_KHR;
+        const auto isOffered = [&](VkPresentModeKHR wanted)
+        { return std::find(modes.begin(), modes.end(), wanted) != modes.end(); };
+
+        const auto pacing = settings.presentPacing;
+
+        if (pacing == PresentPacing::DontWait
+            && isOffered(VK_PRESENT_MODE_IMMEDIATE_KHR))
+            return VK_PRESENT_MODE_IMMEDIATE_KHR;
+
+        if (pacing != PresentPacing::WaitForDisplay
+            && isOffered(VK_PRESENT_MODE_MAILBOX_KHR))
+            return VK_PRESENT_MODE_MAILBOX_KHR;
 
         return VK_PRESENT_MODE_FIFO_KHR;
+    }
+
+    VkPresentModeKHR wantedPresentMode() const
+    {
+        if (vkSurface == VK_NULL_HANDLE)
+            return VK_PRESENT_MODE_FIFO_KHR;
+
+        return choosePresentMode(getVulkanShared().getPhysicalDevice());
+    }
+
+    void presentPacingChanged()
+    {
+        if (swapchain != VK_NULL_HANDLE && wantedPresentMode() != presentMode)
+            swapchainStale = true;
+    }
+
+    static const char* presentModeName(VkPresentModeKHR mode)
+    {
+        if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR)
+            return ", immediate";
+
+        return mode == VK_PRESENT_MODE_MAILBOX_KHR ? ", mailbox" : ", FIFO";
     }
 
     VkExtent2D windowExtent(VkSurfaceTransformFlagBitsKHR transform) const
@@ -494,6 +525,7 @@ struct GPUView::Native
             vkDestroySwapchainKHR(vulkanDevice, swapchain, nullptr);
 
         swapchain = created;
+        presentMode = info.presentMode;
         swapchainFormat = format.format;
         swapchainReadable = settings.readableDrawable && canTransfer;
         swapchainWidth = static_cast<int>(extent.width);
@@ -542,7 +574,6 @@ struct GPUView::Native
             return;
 
         logged = true;
-        const auto isMailbox = info.presentMode == VK_PRESENT_MODE_MAILBOX_KHR;
 
         LOG("Vulkan: swapchain ",
             info.imageExtent.width,
@@ -552,7 +583,7 @@ struct GPUView::Native
             info.minImageCount,
             " images, format ",
             getVulkanFormatName(info.imageFormat),
-            isMailbox ? ", mailbox" : ", FIFO",
+            presentModeName(info.presentMode),
             ", render scale ",
             scale);
     }
@@ -945,6 +976,7 @@ struct GPUView::Native
     VkSurfaceKHR vkSurface = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat swapchainFormat = VK_FORMAT_UNDEFINED;
+    VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
     int swapchainWidth = 0;
     int swapchainHeight = 0;
     bool suboptimalIsExpected = false;
@@ -1030,7 +1062,18 @@ void GPUView::settingChanged(GPUViewSettings::Field field)
             if (impl->swapchain != VK_NULL_HANDLE)
                 impl->swapchainStale = true;
             break;
+
+        case Field::PresentPacing:
+            impl->presentPacingChanged();
+            break;
     }
+}
+
+PresentPacing GPUView::effectivePresentPacing() const
+{
+    return impl->wantedPresentMode() == VK_PRESENT_MODE_FIFO_KHR
+               ? PresentPacing::WaitForDisplay
+               : PresentPacing::DontWait;
 }
 
 void GPUView::resizeStarted()

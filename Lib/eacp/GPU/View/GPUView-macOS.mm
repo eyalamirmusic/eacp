@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/CAMetalLayer.h>
 #import <objc/runtime.h>
 
 #include "GPUView.h"
@@ -90,6 +91,16 @@ bool platformIsInLiveResize(GPUView& view)
 {
     auto* nativeView = (__bridge NSView*) view.getHandle();
     return nativeView.inLiveResize;
+}
+
+void platformSetDisplaySync(void* metalLayer, bool synced)
+{
+    ((__bridge CAMetalLayer*) metalLayer).displaySyncEnabled = synced ? YES : NO;
+}
+
+bool platformHasDisplaySync(void* metalLayer)
+{
+    return ((__bridge CAMetalLayer*) metalLayer).displaySyncEnabled == YES;
 }
 
 void* platformObserveWindowVisibility(const Callback& changed)

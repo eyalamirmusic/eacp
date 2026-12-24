@@ -2,6 +2,14 @@
 
 namespace eacp::GPU
 {
+enum class PresentPacing
+{
+    PlatformDefault,
+    WaitForDisplay,
+    // Frames may tear or be dropped.
+    DontWait
+};
+
 struct GPUViewSettings
 {
     enum class Field
@@ -13,7 +21,8 @@ struct GPUViewSettings
         Transparent,
         MaxFps,
         FramesInFlight,
-        RenderScale
+        RenderScale,
+        PresentPacing
     };
 
     int sampleCount = 4;
@@ -25,5 +34,6 @@ struct GPUViewSettings
     int maxFps = 0;
     int framesInFlight = 2;
     float renderScale = 1.f;
+    GPU::PresentPacing presentPacing = GPU::PresentPacing::PlatformDefault;
 };
 } // namespace eacp::GPU

@@ -38,6 +38,13 @@ bool platformIsInLiveResize(GPUView&)
     return false;
 }
 
+void platformSetDisplaySync(void*, bool) {}
+
+bool platformHasDisplaySync(void*)
+{
+    return true;
+}
+
 void* platformObserveWindowVisibility(const Callback&)
 {
     return nullptr;

@@ -297,6 +297,8 @@ struct D3D12Drawable
     D3D12_CPU_DESCRIPTOR_HANDLE backBufferView = {};
     UINT width = 0;
     UINT height = 0;
+    UINT syncInterval = 1;
+    UINT presentFlags = 0;
 };
 
 // Owned by GPUView; rests in RENDER_TARGET between frames.

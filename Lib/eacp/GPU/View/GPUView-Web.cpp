@@ -427,8 +427,14 @@ void GPUView::settingChanged(GPUViewSettings::Field field)
             break;
 
         case Field::FramesInFlight:
+        case Field::PresentPacing:
             break;
     }
+}
+
+PresentPacing GPUView::effectivePresentPacing() const
+{
+    return PresentPacing::WaitForDisplay;
 }
 
 void GPUView::resizeStarted()

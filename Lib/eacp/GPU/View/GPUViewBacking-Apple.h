@@ -14,6 +14,11 @@ bool platformIsInLiveResize(GPUView& view);
 void* platformObserveWindowVisibility(const Callback& changed);
 void platformStopObservingWindowVisibility(void* token);
 
+// Both take the view's CAMetalLayer. A layer that cannot turn sync off stays
+// synced.
+void platformSetDisplaySync(void* metalLayer, bool synced);
+bool platformHasDisplaySync(void* metalLayer);
+
 double platformBackingScale(GPUView& view);
 
 // 0 where the platform cannot tell.

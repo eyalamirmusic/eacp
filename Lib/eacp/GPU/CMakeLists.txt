@@ -154,6 +154,7 @@ if (APPLE)
             Texture/Texture-Apple.mm
             Timing/GpuTimestamps-Apple.mm
             Upscaling/TemporalUpscalerNative-Apple.mm
+            View/DrawablePrefetch-Apple.mm
             View/GPUView-Apple.mm)
     target_link_libraries(eacp-gpu PRIVATE
             "-framework CoreVideo"

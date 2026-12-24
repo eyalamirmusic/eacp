@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <string>
 
 using namespace eacp;
 
@@ -20,6 +21,29 @@ Graphics::Color colorForFrame(int index)
 {
     const auto phase = 6.2831853f * (float) index / framesPerColorCycle;
     return {0.5f + 0.5f * std::sin(phase), 0.5f + 0.5f * std::cos(phase), 0.5f, 1.f};
+}
+
+void waitForFirstFrame(GPU::GPUView& view)
+{
+    constexpr auto longestWaitMilliseconds = 3000.0;
+    const auto clock = Time::Stopwatch {};
+    const auto drawNothing = [](GPU::Frame& frame)
+    { auto pass = frame.beginPass(); };
+
+    while (!view.renderFrame(drawNothing)
+           && clock.elapsedMilliseconds() < longestWaitMilliseconds)
+        Threads::getEventLoop().runFor(Time::MS {5});
+}
+
+GPU::PresentPacing pacingNamed(const std::string& name)
+{
+    if (name == "wait")
+        return GPU::PresentPacing::WaitForDisplay;
+
+    if (name == "no-wait")
+        return GPU::PresentPacing::DontWait;
+
+    return GPU::PresentPacing::PlatformDefault;
 }
 
 void logTimings(const char* name, const Time::Samples& samples, double total)
@@ -38,10 +62,12 @@ int main(int argc, char* argv[])
         std::max(1, argc > 1 ? std::atoi(argv[1]) : defaultFrameCount);
 
     auto view = GPU::GPUView {};
+    view.setPresentPacing(pacingNamed(argc > 2 ? argv[2] : "default"));
     auto options = Graphics::WindowOptions {};
     options.title = "Caller-owned loop";
     auto window = Graphics::Window {view, options};
     window.toFront();
+    waitForFirstFrame(view);
 
     auto frames = Time::Samples {};
     auto renders = Time::Samples {};
@@ -73,6 +99,11 @@ int main(int argc, char* argv[])
     }
 
     const auto total = run.elapsedMilliseconds();
+    const auto waits =
+        view.effectivePresentPacing() == GPU::PresentPacing::WaitForDisplay;
+
+    LOG(waits ? "presents wait for the display"
+              : "presents do not wait for the display");
 
     LOG(Strings::format("{} frames in {:.1f} ms, {} without a drawable",
                         frameCount,

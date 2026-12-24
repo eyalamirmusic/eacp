@@ -65,6 +65,14 @@ public:
     void setRenderScale(float scale);
     float renderScale() const;
 
+    // Whether presenting waits for the display. Takes effect from the next
+    // frame. GPU/README.md, "Waiting for the display".
+    void setPresentPacing(PresentPacing pacing);
+    PresentPacing presentPacing() const;
+
+    // What the platform does with the setting: never PlatformDefault.
+    PresentPacing effectivePresentPacing() const;
+
     // Device pixels per logical point.
     float backingScale() const;
 

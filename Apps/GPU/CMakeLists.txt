@@ -139,7 +139,7 @@ eacp_add_demo(TextureAtlas
 add_subdirectory(HotReload)
 
 # main() owns the loop and never calls run(), so it cannot be a gallery demo.
-if (APPLE AND NOT IOS)
+if ((APPLE AND NOT IOS) OR WIN32 OR LINUX)
     add_subdirectory(CallerOwnedLoop)
 endif ()
 
