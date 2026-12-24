@@ -57,6 +57,36 @@ Coverage is grayscale, never subpixel LCD.
 `GlyphAtlas` takes a `FaceFactory`; `rasterizerFaceFactory()` builds a
 `GlyphRasterizer` per face, and a test can pass a stub `GlyphSource`.
 
+## Glyph engines
+
+`GlyphEngine` picks what rasterizes mask glyphs: `Platform`, the default, or
+`Canvas`, which fills CoreText's outlines with `eacp-canvas`. Set it with
+`TextRenderer::setGlyphEngine`, `GlyphAtlas::setGlyphEngine` or
+`FontRequest::engine`; a change clears the atlas. It changes pixels only:
+shaping, metrics and each glyph's bitmap bounds stay CoreText's, as do colour
+glyphs and glyphs without an outline.
+
+Only Apple platforms support `Canvas`; elsewhere it draws as `Platform`, and
+`supportsGlyphEngine` tells which. `Canvas` always smooths glyphs, at the
+weight CoreText gives the tone.
+
+At whole sizes from 7 to 18 device pixels per em glyphs are fitted to the
+pixel grid (`Lib/eacp/Canvas/README.md`, "Grid fitting"). San Francisco, SF
+Mono, Helvetica Neue, Menlo and Times at 11 and 13 pixels come within 52/255
+of CoreText's masks, and most pixels within 8/255. Most other sizes and system
+fonts come within 70/255, but these place the x-height or the cap height on
+another pixel row than CoreText, so whole rows differ:
+
+| Font | Pixels per em |
+|---|---|
+| San Francisco Light, Regular, Italic | 8 |
+| San Francisco Medium | 8, 17 |
+| SF Mono | 8 |
+| Geneva, Monaco | 13 |
+| Avenir | 7 |
+| Georgia | 13, 14, 16 to 18 |
+| Times New Roman | 11, 17, 18 |
+
 ## Fonts
 
 `Font::weight` and `FontVariant::weight` are on CSS's 100 to 900 scale. An

@@ -99,6 +99,7 @@ private:
     int wantedSampleCount() const;
 
     bool needsRendering(float scale, Point phase = {}) const;
+    bool holdsGlyphsOfOtherEngine(Text::GlyphEngine engine) const;
 
     static Point pixelPhaseOf(Point position, float scale);
 
@@ -128,6 +129,7 @@ private:
 
     float renderedScale = 0.f;
     Point renderedPhase;
+    Text::GlyphEngine renderedGlyphEngine = Text::GlyphEngine::Platform;
 
     bool depth = false;
     bool stencil = false;

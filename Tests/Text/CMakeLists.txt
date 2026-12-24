@@ -25,7 +25,9 @@ target_link_libraries(TextTests PRIVATE eacp-sprites)
 
 # Text drawn by the renderer against the same line drawn by CoreGraphics.
 if (APPLE)
-    target_sources(TextTests PRIVATE CoreGraphicsMatchTests-Apple.cpp)
+    target_sources(TextTests PRIVATE
+            CanvasGlyphTests-Apple.cpp
+            CoreGraphicsMatchTests-Apple.cpp)
     target_link_libraries(TextTests PRIVATE
             "-framework CoreText" "-framework CoreGraphics")
 endif ()

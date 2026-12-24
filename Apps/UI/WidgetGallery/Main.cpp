@@ -470,6 +470,16 @@ struct DemoRoot final : UI::Component
     UI::TabbedComponent tabs;
 };
 
+struct DemoHost final : UI::HostFor<DemoRoot>
+{
+    DemoHost(int startupTab, bool canvasText)
+        : HostFor(UI::HostOptions {.fontPointSize = 13.f}, startupTab)
+    {
+        if (canvasText)
+            setGlyphEngine(Text::GlyphEngine::Canvas);
+    }
+};
+
 Graphics::WindowOptions makeOptions()
 {
     return {.title = "eacp UI — widget gallery",
@@ -495,9 +505,11 @@ EACP_DEMO(WidgetGallery)
         .atLeast(0)
         .atMost(1);
 
+    auto canvasText = false;
+    cli.flag("--canvas-text", canvasText, "draw text with the Canvas glyph engine");
+
     if (auto code = cli.exitCodeFor(cli.parse()))
         return *code;
 
-    return Graphics::runWindowedApp<UI::HostFor<DemoRoot>>(
-        makeOptions(), UI::HostOptions {.fontPointSize = 13.f}, startupTab);
+    return Graphics::runWindowedApp<DemoHost>(makeOptions(), startupTab, canvasText);
 }

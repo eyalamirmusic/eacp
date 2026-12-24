@@ -56,6 +56,10 @@ public:
     // The sample count of the pass flush() draws into; 1 by default.
     void setSampleCount(int count);
 
+    // Call before begin(): a change rebuilds the atlas.
+    void setGlyphEngine(GlyphEngine newEngine);
+    constexpr GlyphEngine glyphEngine() const { return engine; }
+
     void setFont(const Font& font);
     constexpr const Font& getFont() const { return defaultFont; }
 
@@ -139,6 +143,7 @@ private:
 
     Font defaultFont;
     float builtAtScale = 0.0f;
+    GlyphEngine engine = GlyphEngine::Platform;
 
     Graphics::Point viewportSize {0.0f, 0.0f};
     float deviceScale = 1.0f;

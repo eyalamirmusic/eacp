@@ -11,8 +11,11 @@ add_library(eacp-text STATIC
         Utf8.cpp)
 
 if (APPLE)
-    target_sources(eacp-text PRIVATE GlyphRasterizer-Apple.mm)
-    target_link_libraries(eacp-text PRIVATE "-framework CoreText" "-framework CoreGraphics")
+    target_sources(eacp-text PRIVATE
+            CanvasGlyphs-Apple.cpp
+            GlyphRasterizer-Apple.mm)
+    target_link_libraries(eacp-text PRIVATE
+            eacp-canvas "-framework CoreText" "-framework CoreGraphics")
 elseif (WIN32)
     target_sources(eacp-text PRIVATE GlyphRasterizer-Windows.cpp)
     target_link_libraries(eacp-text PRIVATE dwrite)

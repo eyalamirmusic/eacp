@@ -102,6 +102,12 @@ public:
     // Device pixels per point. A change clears the atlas; face indices survive.
     void setScale(float newScale);
 
+    constexpr GlyphEngine glyphEngine() const { return engine; }
+
+    // The default face's at first. A change clears the atlas; face indices
+    // survive.
+    void setGlyphEngine(GlyphEngine newEngine);
+
     // Once per frame, after the frame's glyphs are requested and before the
     // first draw that samples them.
     void commit();
@@ -126,6 +132,7 @@ private:
     bool place(ShelfPacker& packer, const GlyphBitmap& bitmap, PackedRect& out);
     void growOrReset();
     void dropEverything();
+    void rebuildFaces();
 
     OwningPointer<GlyphSource> makeSource(const std::string& family,
                                           float pointSize) const;
@@ -149,6 +156,7 @@ private:
     Vector<Face> faces;
 
     float deviceScale = 1.f;
+    GlyphEngine engine = GlyphEngine::Platform;
 
     int atlasSize = 0;
     int maxAtlasSize = 0;

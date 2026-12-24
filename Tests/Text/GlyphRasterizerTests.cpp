@@ -542,6 +542,24 @@ auto tSubpixelOffsetMovesTheInk =
 // The platform thickens light text more than dark - CoreGraphics by a sixth
 // at this size, DirectWrite not at all - so a mask for light text has at
 // least the ink of one for dark, and on Apple visibly more.
+auto tUnsupportedEngineDrawsAsThePlatform =
+    test("GlyphRasterizer/anUnsupportedEngineDrawsAsThePlatform") = []
+{
+    check(supportsGlyphEngine(GlyphEngine::Platform));
+    check(supportsGlyphEngine(GlyphEngine::Canvas) == Platform::isApple());
+
+    if (supportsGlyphEngine(GlyphEngine::Canvas))
+        return;
+
+    auto request = monospaceRequest(13.f, 2.f);
+    const auto platform = GlyphRasterizer {request};
+    request.engine = GlyphEngine::Canvas;
+    const auto canvas = GlyphRasterizer {request};
+
+    check(canvas.rasterize(U'g', FontStyle::Regular).pixels
+          == platform.rasterize(U'g', FontStyle::Regular).pixels);
+};
+
 auto tLightTextIsThickened =
     test("GlyphRasterizer/lightTextHasAtLeastTheInkOfDark") = []
 {

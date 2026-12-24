@@ -15,4 +15,9 @@ const char* defaultMonospaceFamily()
     else
         return "Menlo";
 }
+
+bool supportsGlyphEngine(GlyphEngine engine)
+{
+    return engine == GlyphEngine::Platform || Platform::isApple();
+}
 } // namespace eacp::Text

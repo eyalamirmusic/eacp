@@ -79,15 +79,29 @@ constexpr int faceKeyOf(const FontVariant& variant)
 // The platform's stock fixed-pitch face; on the web, the embedded one.
 const char* defaultMonospaceFamily();
 
+// What rasterizes mask glyphs. An engine the platform does not support draws as
+// Platform; see supportsGlyphEngine.
+enum class GlyphEngine : std::uint8_t
+{
+    // CoreText, DirectWrite, FreeType or android.graphics.
+    Platform,
+
+    // eacp-canvas on the CPU, with CoreGraphics' coverage and smoothing.
+    Canvas
+};
+
 // pointSize is in logical points, scale in device pixels per point.
 struct FontRequest
 {
     std::string family = defaultMonospaceFamily();
     float pointSize = 13.f;
     float scale = 1.f;
+    GlyphEngine engine = GlyphEngine::Platform;
 
     constexpr float pixelSize() const { return pointSize * scale; }
 };
+
+bool supportsGlyphEngine(GlyphEngine engine);
 
 // A face in logical points, independent of the device scale.
 struct Font

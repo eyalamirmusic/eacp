@@ -102,6 +102,7 @@ struct StubSource final : GlyphSource
     std::uint8_t fillByte = 0xff;
     float scaleValue = 1.f;
     float pointSize = 13.f;
+    GlyphEngine engine = GlyphEngine::Platform;
     SubpixelGrid grid;
 
     mutable int rasterCalls = 0;
@@ -137,6 +138,7 @@ struct Harness
 
         stub->scaleValue = request.scale;
         stub->pointSize = request.pointSize;
+        stub->engine = request.engine;
 
         sources.add(stub.get());
 
@@ -485,6 +487,37 @@ auto tScaleChangeKeepsFaceIndices =
 
     check(slot.valid);
     check(harness.source(3)->rasterCalls == 1);
+};
+
+auto tEngineChangeRebuildsFaces =
+    test("GlyphAtlas/anEngineChangeRebuildsFacesInPlace") = []
+{
+    auto harness = Harness {};
+
+    const auto large = harness.atlas->findOrAddFace("stub", 24.f);
+    harness.atlas->glyph(U'A', FontStyle::Regular, large);
+
+    const auto generation = harness.atlas->generation();
+
+    check(harness.atlas->glyphEngine() == GlyphEngine::Platform);
+    check(harness.source(1)->engine == GlyphEngine::Platform);
+
+    harness.atlas->setGlyphEngine(GlyphEngine::Canvas);
+
+    check(harness.atlas->glyphEngine() == GlyphEngine::Canvas);
+    check(harness.atlas->faceCount() == 2);
+    check(harness.sourceCount() == 4);
+    check(harness.source(2)->engine == GlyphEngine::Canvas);
+    check(harness.source(3)->engine == GlyphEngine::Canvas);
+    check(harness.atlas->generation() > generation);
+
+    harness.atlas->glyph(U'A', FontStyle::Regular, large);
+
+    check(harness.source(3)->rasterCalls == 1);
+
+    harness.atlas->setGlyphEngine(GlyphEngine::Canvas);
+
+    check(harness.sourceCount() == 4);
 };
 
 auto tUnchangedScaleCostsNothing =

@@ -109,6 +109,10 @@ public:
     void setPathRenderer(PathRenderer newRenderer);
     PathRenderer getPathRenderer() const;
 
+    // Platform by default. Changes the text's pixels, never its measurements.
+    void setGlyphEngine(Text::GlyphEngine newEngine);
+    Text::GlyphEngine getGlyphEngine() const;
+
     // See CoverageAtlas::setQuietWalksToShrink.
     void setAtlasQuietWalksToShrink(int walks);
 
@@ -335,6 +339,7 @@ private:
 
     ImageCache imageCache;
 
+    Text::GlyphEngine glyphEngine = Text::GlyphEngine::Platform;
     mutable std::optional<Text::TextRenderer> text;
 
     Text::TextRenderer& renderer() const;

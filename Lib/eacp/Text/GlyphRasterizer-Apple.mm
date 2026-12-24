@@ -1,6 +1,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 
+#include "CanvasGlyphs-Apple.h"
 #include "GlyphRasterizer.h"
 #include "Utf8.h"
 
@@ -710,6 +711,14 @@ struct GlyphRasterizer::Native
         result.bearingX = (float) left;
         result.bearingY = (float) top;
 
+        const auto ink = inkFor(request.tone);
+        auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
+
+        if (!colored && this->request.engine == GlyphEngine::Canvas
+            && canvasGlyphs.draw(
+                result, font, glyph, {position.x, position.y}, ink))
+            return result;
+
         const auto stride = result.width * bytesPerPixel(result.format);
         result.pixels.assign(stride * result.height, std::uint8_t {0});
 
@@ -737,10 +746,7 @@ struct GlyphRasterizer::Native
         CGContextSetAllowsFontSubpixelQuantization(context, true);
         CGContextSetShouldSubpixelQuantizeFonts(context, true);
 
-        const auto ink = inkFor(request.tone);
         CGContextSetRGBFillColor(context, ink, ink, ink, 1);
-
-        auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
         CTFontDrawGlyphs(font, &glyph, &position, 1, context);
 
         if (colored)
@@ -756,6 +762,7 @@ struct GlyphRasterizer::Native
     mutable std::map<int, VariantFont> variants;
     mutable Vector<CFRef<CTFontRef>> fallbacks;
     mutable std::map<int, CFRef<CTFontRef>> shearedFallbacks;
+    mutable CanvasGlyphs canvasGlyphs;
     bool valid = false;
     std::string resolved;
 };

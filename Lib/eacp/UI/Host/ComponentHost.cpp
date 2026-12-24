@@ -359,6 +359,24 @@ PathRenderer ComponentHost::getPathRenderer() const
     return pathRenderer;
 }
 
+void ComponentHost::setGlyphEngine(Text::GlyphEngine newEngine)
+{
+    if (glyphEngine == newEngine)
+        return;
+
+    glyphEngine = newEngine;
+
+    if (text.has_value())
+        text->setGlyphEngine(glyphEngine);
+
+    repaint();
+}
+
+Text::GlyphEngine ComponentHost::getGlyphEngine() const
+{
+    return glyphEngine;
+}
+
 void ComponentHost::setAtlasQuietWalksToShrink(int walks)
 {
     atlasQuietWalks = walks;
@@ -400,6 +418,7 @@ Text::TextRenderer& ComponentHost::renderer() const
     {
         text.emplace(font.pointSize, font.family);
         text->setFont(font);
+        text->setGlyphEngine(glyphEngine);
     }
 
     return *text;
@@ -778,7 +797,7 @@ void ComponentHost::renderLayers(Component& component,
             continue;
         }
 
-        if (recordContent(*layer))
+        if (recordContent(*layer) || layer->holdsGlyphsOfOtherEngine(glyphEngine))
             layer->contentChanged();
 
         if (earlierLayerRendered && layer->rendersOwnPass())
@@ -909,6 +928,7 @@ void ComponentHost::renderLayer(Layer& layer,
 
     setSurfaceSize(frame.logicalSize());
 
+    layer.renderedGlyphEngine = glyphEngine;
     layer.markRendered();
     ++lastRenderedLayers;
 

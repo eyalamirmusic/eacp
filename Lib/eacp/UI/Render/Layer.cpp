@@ -310,6 +310,11 @@ bool Layer::needsRendering(float scale, Point phase) const
            || phase.y != renderedPhase.y;
 }
 
+bool Layer::holdsGlyphsOfOtherEngine(Text::GlyphEngine engine) const
+{
+    return ready && !rendersOwnPass() && engine != renderedGlyphEngine;
+}
+
 Point Layer::pixelPhaseOf(Point position, float scale)
 {
     return {fractionOf(position.x * scale), fractionOf(position.y * scale)};

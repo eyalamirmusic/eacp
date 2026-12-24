@@ -32,6 +32,11 @@ void TextRenderer::setSampleCount(int count)
         glyphs->setSampleCount(count);
 }
 
+void TextRenderer::setGlyphEngine(GlyphEngine newEngine)
+{
+    engine = newEngine;
+}
+
 void TextRenderer::setFont(const Font& font)
 {
     defaultFont = font;
@@ -50,12 +55,14 @@ void TextRenderer::rebuildIfNeeded()
         request.family = defaultFont.family;
         request.pointSize = defaultFont.pointSize;
         request.scale = deviceScale;
+        request.engine = engine;
 
         atlas = makeOwned<GlyphAtlas>(rasterizerFaceFactory(), request);
     }
     else
     {
         atlas->setScale(deviceScale);
+        atlas->setGlyphEngine(engine);
     }
 
     builtAtScale = deviceScale;

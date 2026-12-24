@@ -48,6 +48,7 @@ GlyphAtlas::GlyphAtlas(FaceFactory factoryToUse,
                        int maxSize)
     : factory(std::move(factoryToUse))
     , deviceScale(defaultFace.scale > 0.f ? defaultFace.scale : 1.f)
+    , engine(defaultFace.engine)
     , atlasSize(std::max(initialSize, 64))
     , maxAtlasSize(std::max(maxSize, std::max(initialSize, 64)))
     , maskPacker(atlasSize, atlasSize, glyphPadding)
@@ -68,6 +69,7 @@ OwningPointer<GlyphSource> GlyphAtlas::makeSource(const std::string& family,
     request.family = family;
     request.pointSize = pointSize;
     request.scale = deviceScale;
+    request.engine = engine;
 
     return factory(request);
 }
@@ -112,7 +114,20 @@ void GlyphAtlas::setScale(float newScale)
         return;
 
     deviceScale = scale;
+    rebuildFaces();
+}
 
+void GlyphAtlas::setGlyphEngine(GlyphEngine newEngine)
+{
+    if (newEngine == engine)
+        return;
+
+    engine = newEngine;
+    rebuildFaces();
+}
+
+void GlyphAtlas::rebuildFaces()
+{
     for (auto& face: faces)
         face.source = makeSource(face.family, face.pointSize);
 
