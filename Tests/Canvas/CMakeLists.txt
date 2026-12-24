@@ -15,7 +15,7 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
 nano_add_executable(CanvasTests
         SOURCES ColorTests.cpp CoverageTests.cpp CubicTests.cpp FittedTests.cpp
             GlyphTests.cpp GradientTests.cpp HeldOutTests.cpp
-            RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp
+            RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp TieTests.cpp
         TARGETS eacp-canvas
         GROUP_BY CASE
         PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
@@ -43,7 +43,7 @@ if (TARGET eacp-canvas-gpu)
     nano_add_executable(CanvasComputeTests
             NO_MAIN
             SOURCES ComputeTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
-                ComputeThinTests.cpp ComputeTestsMain.cpp
+                ComputeThinTests.cpp ComputeTieTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
             NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial)$)"

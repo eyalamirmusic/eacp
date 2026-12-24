@@ -108,7 +108,13 @@ The coverage cases (`Canvas/Coverage/...`) need no recordings. They compare
 every pair of pieces and sorts every piece in every slab, on random shapes from
 fixed seeds, and print how many rows had crossings or ties.
 `EACP_CANVAS_COVERAGE_SEEDS="first count"` runs other seeds, for a longer run
-split over processes.
+split over processes. `Canvas/Coverage/tiedPiecesDrawTheSameEverywhere`, and
+`Canvas/Compute/executorTiedPieces` and `deviceTiedPieces` on the compute
+canvas, draw the four scenes of `TiedScenes.h`, whose pieces tie on everything
+but their order in the row, and check each against a hash taken once: a fan,
+copies of one contour, edges 1/4096 pixel apart and a pencil of long lines
+(too wide for the compute canvas). Each drew other bytes under one of libc++,
+libstdc++ and the MSVC library while ties went to `std::sort`.
 
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists
