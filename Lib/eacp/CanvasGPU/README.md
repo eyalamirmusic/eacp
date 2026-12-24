@@ -205,6 +205,83 @@ direction), the kernel keeps them in piece order; `std::sort` may order them
 either way. Such ties are two coincident pieces of one direction, and no scene
 recorded so far differs on it.
 
+## Gradients
+
+`GradientKernels.h` draws `ColorCanvas`'s linear and radial gradients in
+32-bit integers. The canvases do not call it yet: `ComputeColorCanvas` still
+counts a gradient as not drawn.
+
+```cpp
+auto paint = CanvasGPU::gradientPaintOf(&clipCoverage, alpha, mode, width, height);
+auto prepared = CanvasGPU::prepareRadialGradient(
+    stops, c0, r0, c1, r1, extent, transform, paint, width, height);
+
+if (prepared.status == CanvasGPU::PreparedGradient::Status::draws)
+    renderer.draw(prepared.draw, packedPixels, clipWords, width, height);
+```
+
+`prepareLinearGradient` and `prepareRadialGradient` do the set-up on the CPU
+with `planLinearGradient` and `planRadialGradient`, as `ColorCanvas` does:
+the ramp, the cells' coefficients, the dither tile's origin. They return a
+`GradientDraw` (a record of `gradientRecordWords` words, the ramp's words, the
+rectangle of pixels the clip covers and the cost of a pixel), or
+`drawsNothing` where `ColorCanvas` draws nothing, or `unsupported` with a
+reason. `GradientPaint` holds the clip's covered pixels and whether to read
+the clip's coverage, so a canvas that tracks its clip's box needs no mask on
+the CPU.
+
+`GradientKernel` runs one thread per pixel of that rectangle with the same
+steps for every pixel:
+
+- linear: t times the cell count as `atOrigin + perColumn x + perRow y`, two
+  64-bit products and sums with 32 fractional bits;
+- radial: four affine values rounded from 40 to 24 fractional bits, three
+  squares and their sum `Wx^2 + Wy^2 - S^2` in 96 bits, then the square root
+  in 48 digit steps or, where the circles touch inside, the quotient by `B` in
+  47 restoring steps, and the first root that its radius, the ends and the
+  extent allow;
+- the cell, `(p - p / 256N - tolerance) >> bits`, the division by `256N`
+  (below 2^30) truncating toward zero in 32 restoring steps; the ramp entry,
+  the dither rank of the pixel's tile column (`x`, the constant-row columns,
+  or halved columns over a range of rows), the global alpha, and normal, copy
+  or clear against the clip's coverage, as `blendShading`.
+
+The helpers (`GradientArithmetic`: 64- and 128-bit sums, products, square
+root, quotient, division) are `GPU::ShaderFunction`s that
+`GradientArithmeticKernel` runs one case per thread for the tests.
+
+The records buffer holds draws at any word offset (`record`), and the ramps
+buffer the 16 x 16 dither ranks in its first `gradientDitherWords` words, then
+each draw's ramp from the record's `rampBase`: N + 2 entries of two words,
+`red | green << 16` and `blue | alpha << 16`, premultiplied in 256ths of a
+level. Several draws can therefore share one dispatch's buffers.
+
+A pixel costs `GradientCost::linearPixel` (48) or `radialPixel` (128) of the
+coverage kernel's fuel, and `planGradientSubmissions` splits the rectangle
+into submissions of at most `CoverageLimits::submissionFuel` (2^23): 174,762
+linear or 65,536 radial pixels each. `GradientRenderer` runs a draw on the
+executor or the device over a canvas held on the CPU, one command buffer per
+submission.
+
+The kernel refuses, as `unsupported`, what it cannot draw exactly:
+
+- ramps of more than `largestGradientCells` (2^22 - 1) cells, checked before
+  the ramp is built: a ramp takes `8 (N + 2)` bytes, at most 32 MiB;
+- radial gradients whose `RadialGradientCells` are empty, which `ColorCanvas`
+  draws with `RadialField::at` in doubles: a bitmap 2^15 or more on a side,
+  slopes of 64 cells a pixel or more, values of 2^22 cells or more, an origin
+  of 2^21 cells or more;
+- linear positions of 2^61 or more over the rectangle;
+- halved dither columns in rows that are not contiguous;
+- bitmaps wider than `ComputeCanvas::largestWidth` or above `largestPixels`.
+
+Every index stays inside its buffer in every branch: the clip is read at
+pixel 0 without a clip, the ramp entry is clamped to `0 ... N + 1`.
+
+In a release build on an M4 Max (Metal), a full 1920 x 1080 canvas takes about
+3 ms linear in 12 submissions and 7 ms radial in 32, against 16 ms and 43 ms
+on `ColorCanvas`.
+
 `CanvasComputeTests` checks the kernels against `eacp-canvas` on every
 recording and on random paths and random colour scenes, on the executor and
 the GPU;

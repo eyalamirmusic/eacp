@@ -139,9 +139,26 @@ left out and counted on a `[skipped scenes]` line with the first such scene's
 name; `quick/executorGradientsUnsupported` checks that every 4th scene of
 `g2-heldout4` is counted so.
 
+The gradient cases (`ComputeGradientTests.cpp`) check `GradientKernels.h`.
+`quick/executorGradientArithmetic` and `quick/deviceGradientArithmetic` run
+20,000 random and extreme cases of each helper (the affine value,
+`Wx^2 + Wy^2 - S^2`, the square root, the quotient, the division) against
+`RadialGradientCells::Affine::at`, `roundedSquareRoot`, `roundedQuotient`, C++
+division and 128-bit sums from 32-bit limbs. `executorGradients` and
+`deviceGradients` replay every `rgba` and `opaque` scene of the g2-
+recordings in `EACP_CANVAS_HELDOUT_DIR` (`g2-heldout1` to `4`, `g2-probe1` to
+`23`) on `ColorCanvas`, draw each gradient also with `GradientKernel` from the
+same bitmap, clip, alpha and blend mode, and compare the bytes after every
+gradient; a `[drawn]` line counts the draws by kind, columns, blend mode,
+clip, extent and alpha, and an `[unsupported gradients]` line the refused
+ones. `quick/gradientRefusals` checks what is refused and what draws nothing;
+`deviceGradientTimings` times a full 1920 x 1080 linear and radial gradient
+on the GPU and on `ColorCanvas` and compares them.
+
 `CanvasComputeTests` has a quick set and a full set. The full set is every
-case named `Canvas/Compute/<backend>...`; all but `deviceRandomShapes` and
-`deviceReference` carry the CTest label `nightly`. The quick set is those two
+case named `Canvas/Compute/<backend>...`; all but `deviceRandomShapes`,
+`deviceReference` and `deviceGradientTimings` carry the CTest label
+`nightly`. The quick set is those three
 and the `Canvas/Compute/quick/...` cases, which run the same checks on a
 sample: 8 of the 60 random scenes on the executor, every 8th reference scene
 on the executor, every 4th scene of `heldout2` and of `gheldout2` on the GPU,
@@ -150,7 +167,8 @@ place of 48 and 120), 1 and 6 of the wide scenes (in place of 24 and 80), and
 in colour 6 random scenes on the executor and 40 on the GPU (in place of 60
 and 200), every 2nd reference colour scene, every 12th of `c-fitted2` and
 every 8th of `c-heldout2` on the GPU, and every 4th alpha and 2nd colour scene
-of `s-heldout2` on the GPU.
+of `s-heldout2` on the GPU, and every 16th g2- colour scene on the executor
+and every 4th on the GPU.
 The quick set takes about a minute in a debug build on an M4 Max, the full set
 about eleven.
 

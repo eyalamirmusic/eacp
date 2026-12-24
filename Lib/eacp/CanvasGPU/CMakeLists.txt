@@ -4,7 +4,8 @@ add_library(eacp-canvas-gpu STATIC)
 
 target_sources(eacp-canvas-gpu PRIVATE
         ComputeCanvas.cpp
-        CoverageKernels.cpp)
+        CoverageKernels.cpp
+        GradientKernels.cpp)
 
 target_link_libraries(eacp-canvas-gpu PUBLIC eacp-canvas eacp-gpu eacp-cpu-compute)
 
