@@ -28,8 +28,8 @@ public:
 
     void beginRecording(int slot, void* nativeCommandBuffer);
 
-    // An MTLCounterSampleBuffer, ID3D12QueryHeap or VkQueryPool. Null when
-    // timing is off or unsupported.
+    // An MTLCounterSampleBuffer, ID3D12QueryHeap, VkQueryPool or WGPUQuerySet.
+    // Null when timing is off or unsupported.
     void* nativeSamples(int slot) const;
 
     // Returns whether the slot will have something to report; the caller must

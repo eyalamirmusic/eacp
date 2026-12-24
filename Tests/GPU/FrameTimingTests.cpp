@@ -1,7 +1,9 @@
 #include "Common.h"
 
 #include <eacp/GPU/Timing/PassShares.h>
+#include <eacp/GPU/Timing/TimestampQueries.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -399,6 +401,109 @@ auto tSharesStayInsideTheFrame = test("FrameTiming/sharesStayInsideTheFrame") = 
     check(total <= timings.milliseconds + frameTolerance);
 };
 } // namespace FrameTimingTests
+
+namespace TimestampQueryTests
+{
+namespace
+{
+constexpr auto tolerance = 1e-9;
+constexpr auto previousFrameStart = std::uint64_t {8'000};
+
+struct RecordedTicks
+{
+    void write(int pass, std::uint64_t start, std::uint64_t end)
+    {
+        ticks[TimestampQueries::passStart(pass)] = start;
+        ticks[TimestampQueries::passEnd(pass)] = end;
+        passCount = std::max(passCount, pass + 1);
+    }
+
+    double resolve(PassActivity* activity, std::uint64_t earliest = 0)
+    {
+        TimestampQueries::spanFrameOverPasses(ticks, passCount, earliest);
+        return TimestampQueries::resolve(ticks, passCount, 1.0, activity);
+    }
+
+    std::uint64_t ticks[TimestampQueries::perSlot] = {};
+    int passCount = 0;
+};
+} // namespace
+
+auto tFrameSpansItsPasses = test("TimestampQueries/theFrameSpansItsPasses") = []
+{
+    auto recorded = RecordedTicks {};
+    recorded.write(0, 1'000, 1'400);
+    recorded.write(1, 900, 1'100);
+    recorded.write(2, 1'500, 1'500);
+
+    PassActivity activity[3] = {};
+    check(Maths::nearlyEqual(recorded.resolve(activity), 600.0, tolerance));
+
+    check(activity[0].count == 1);
+    check(Maths::nearlyEqual(activity[0].intervals[0].begin, 100.0, tolerance));
+    check(Maths::nearlyEqual(activity[0].intervals[0].end, 500.0, tolerance));
+    check(activity[1].count == 1);
+    check(activity[2].count == 0);
+};
+
+auto tBadTicksAreLeftOut =
+    test("TimestampQueries/missingOrBackwardTicksAreLeftOut") = []
+{
+    auto recorded = RecordedTicks {};
+    recorded.write(0, 0, 5'000);
+    recorded.write(1, 9'000, 0);
+    recorded.write(2, 8'000, 7'000);
+    recorded.write(3, 1'000, 1'250);
+
+    PassActivity activity[4] = {};
+    check(Maths::nearlyEqual(recorded.resolve(activity), 250.0, tolerance));
+
+    check(activity[0].count == 0);
+    check(activity[1].count == 0);
+    check(activity[2].count == 0);
+    check(activity[3].count == 1);
+};
+
+auto tNoTicksIsNoTime = test("TimestampQueries/noTicksIsNoTime") = []
+{
+    auto recorded = RecordedTicks {};
+    recorded.write(0, 0, 0);
+
+    PassActivity activity[1] = {};
+    check(recorded.resolve(activity) == 0.0);
+    check(activity[0].count == 0);
+    check(TimestampQueries::wroteNone(recorded.ticks));
+};
+
+auto tLongPastTicksAreLeftOut =
+    test("TimestampQueries/ticksFromLongBeforeTheFrameAreLeftOut") = []
+{
+    constexpr auto start = std::uint64_t {900'000'000'000'000};
+
+    auto recorded = RecordedTicks {};
+    recorded.write(0, start, start + 1'000);
+    recorded.write(1, 1'000, 2'000);
+
+    PassActivity activity[2] = {};
+    check(Maths::nearlyEqual(recorded.resolve(activity), 1'000.0, tolerance));
+    check(activity[0].count == 1);
+    check(activity[1].count == 0);
+};
+
+auto tEarlierFramesTicksAreLeftOut =
+    test("TimestampQueries/ticksFromBeforeThePreviousFrameAreLeftOut") = []
+{
+    auto recorded = RecordedTicks {};
+    recorded.write(0, 9'000, 9'500);
+    recorded.write(1, 4'000, 4'100);
+
+    PassActivity activity[2] = {};
+    check(Maths::nearlyEqual(
+        recorded.resolve(activity, previousFrameStart), 500.0, tolerance));
+    check(activity[0].count == 1);
+    check(activity[1].count == 0);
+};
+} // namespace TimestampQueryTests
 
 namespace PassShareTests
 {

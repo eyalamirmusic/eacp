@@ -563,6 +563,73 @@ auto tReadbackRefused = test("NoPump/theDeviceSaysItCannotReadBack") = []
         check(byte == 0xEE, "a refused Texture::read wrote into dst");
 };
 
+// --- A device without timestamp-query --------------------------------------
+
+struct UntimedCommands
+{
+    bool completed = false;
+    bool supportsTimings = true;
+    int timedPasses = -1;
+};
+
+UntimedCommands& untimedCommands()
+{
+    static auto state = UntimedCommands {};
+    return state;
+}
+
+auto pUntimedCommands = NoPump::prelude(
+    [](NoPump::Done done)
+    {
+        if (!hasDevice())
+            return done();
+
+        auto commands = std::make_shared<CommandBuffer>(Device::shared());
+
+        {
+            auto pass = commands->beginCompute("labelled");
+        }
+
+        commands->commitAsync().then(
+            [commands, done]
+            {
+                auto& state = untimedCommands();
+                state.completed = commands->isComplete();
+                state.supportsTimings = commands->supportsPassTimings();
+                state.timedPasses = commands->timings().passes.size();
+                done();
+            });
+    });
+
+auto tWithoutTimestamps =
+    test("NoPump/aDeviceWithoutTimestampsTimesNothingAndStillDraws") = []
+{
+    if (!hasDevice())
+        return;
+
+    check(!webgpuContext().hasFeature(wgpu::FeatureName::TimestampQuery));
+
+    auto device = Device {};
+    auto descriptor =
+        TextureDescriptor {.width = 8, .height = 8, .renderTarget = true};
+    const auto target = device.makeTexture(descriptor);
+
+    for (auto index = 0; index < 2; ++index)
+    {
+        auto frame = Frame {device, OffscreenTarget {target.nativeTexture()}};
+        auto pass = frame.beginPass({.label = "labelled"});
+    }
+
+    check(!device.supportsPassTimings());
+    check(device.lastFrameTimings().frameIndex == 0);
+    check(device.lastFrameTimings().passes.empty());
+
+    const auto& commands = untimedCommands();
+    check(commands.completed);
+    check(!commands.supportsTimings);
+    check(commands.timedPasses == 0);
+};
+
 auto tEmptySnapshot = test("NoPump/aSnapshotThatCannotReadBackIsEmpty") = []
 {
     if (!hasDevice())

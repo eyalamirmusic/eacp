@@ -1452,7 +1452,10 @@ leaves its destination alone, and that a snapshot is empty. Its device is
 requested without `texture-formats-tier1`, `-tier2` and
 `rg11b10ufloat-renderable` (`WithheldFeatures-Web.js` sets
 `Module.eacpWebGPUWithheldFeatures`, which `WebGPU.js` leaves out of the
-request), so the format cases meet a device without them on any adapter.
+request), so the format cases meet a device without them on any adapter, and
+without `timestamp-query`, so a labelled pass must draw untimed.
+`FrameTimingTests-Web.cpp` (`GPUTests`, `FrameTimingWeb/`) checks the timings
+where the adapter has it, and stands down where it does not.
 Elsewhere in `GPUTests` a case behind a backend feature the web lacks skips
 where a `Device` query says the device has none (`supportsOcclusionQueries`,
 `supportsClampToBorder`, `supportsMultisampledSampleableDepth`,
@@ -1509,7 +1512,7 @@ yet been seen green on SwiftShader, so it stays out until it is.
   `Apps/Graphics` apps build on the web but are still kept off Linux
   (`EACP_HAS_TEXT AND NOT LINUX` in `Apps/CMakeLists.txt`), where they have
   never been built.
-- **GPU gaps.** No occlusion queries, GPU timestamps, GPU mip generation,
+- **GPU gaps.** No occlusion queries, GPU mip generation,
   layered rendering, count-driven indirect draws, border-colour sampling,
   multisampled sampleable depth, storage binds off WebGPU's 256-byte offset
   grid, hardware ray queries (`Device::supportsRayQueries()` is false: a

@@ -3303,7 +3303,9 @@ adding up to ten frames — while their shares are about 7 µs each and the shar
 sum to the frame within a microsecond. So Metal samples a render pass at all four
 of its stage boundaries and counts its vertex and fragment stages as two
 intervals, with the wait between them in neither; a compute pass is sampled at
-its encoder's start and end, the only boundaries an encoder has. D3D12 and
+its encoder's start and end, the only boundaries an encoder has. WebGPU samples
+every pass at its start and end alone, so in a browser on Metal the waits stay
+in the spans, and overlapping spans split them. D3D12 and
 Vulkan take each pass's timestamps at two points on the command list, between
 which consecutive passes do not overlap, so a share there is the pass's span.
 
@@ -3319,9 +3321,10 @@ labelled passes, which is 128 — enough to give every kernel of a net a label o
 its own. Past that a pass runs exactly as it would have and is simply not
 timed, so the tail is missing from the breakdown rather than the buffer being
 wrong. The ceiling is a fixed pool of four samples per pass on Metal and two
-timestamps per pass on D3D12 and Vulkan, so it costs a slot 4 KB of samples on
-Metal and a 258-entry query heap with its readback buffer on D3D12 and Vulkan —
-paid only once a labelled pass has asked for it.
+timestamps per pass on D3D12, Vulkan and WebGPU, so it costs a slot 4 KB of
+samples on Metal, a 258-entry query heap with its readback buffer on D3D12 and
+Vulkan, and a 256-entry query set with two 2 KB buffers on WebGPU. A command
+buffer pays that only once a labelled pass has asked for it.
 
 ### Zeroing a buffer
 
@@ -6524,8 +6527,24 @@ text on every platform (`WgslCodegenTests.cpp`).
   the window's `requestAnimationFrame`. Multisampling and depth are companions
   kept at the canvas's size.
 
-What it does not do yet: occlusion queries and GPU timestamps
-(`supportsOcclusionQueries`, `supportsPassTimings` false), mip generation on
+- **Pass timings need `timestamp-query`.** Where the device has the feature,
+  labelled passes are timed as on the other backends ("Timing a pass"), and
+  where it does not, `supportsPassTimings()` is false and nothing is recorded.
+  Nothing waits for the numbers: each timed frame maps one of
+  `GpuTimestamps::slotCount` readback buffers after its submit, a later frame
+  collects it, and a frame that finds its buffer still in flight goes untimed.
+  A command buffer has its timings once it has completed, so an app without the
+  nested pump reads them when `commitAsync()` resolves. WebGPU timestamps passes
+  alone, so `FrameTimings::milliseconds` runs from the first labelled pass's
+  start to the last one's end, zero with none labelled, and leaves out unlabelled
+  work outside that. A browser may round timestamps (Chrome does, unless it is
+  started with `--enable-unsafe-webgpu`, as the test launcher does), so a short
+  pass can read zero; a pass whose timestamps are missing, run backwards or date from an
+  earlier frame, as an empty compute pass's do in Chrome on Metal, reads zero
+  too.
+
+What it does not do yet: occlusion queries
+(`supportsOcclusionQueries` false), mip generation on
 the GPU (`supportsMipGeneration` false; a `mipmapped` texture's chain is the
 CPU's), layered rendering, indirect draws with a count, multisampled
 sampleable depth (WebGPU resolves no depth; `supportsMultisampledSampleableDepth`

@@ -15,6 +15,50 @@ bool holdsSlot(Span<const std::uint64_t> ticks)
 }
 } // namespace
 
+void spanFrameOverPasses(Span<std::uint64_t> ticks,
+                         int passCount,
+                         std::uint64_t earliest)
+{
+    if (!holdsSlot(ticks))
+        return;
+
+    passCount = std::min(passCount, GpuTimestamps::maxTimedPasses);
+
+    const auto isOrdered = [&](int pass)
+    {
+        const auto start = ticks[passStart(pass)];
+        return start != 0 && start >= earliest && ticks[passEnd(pass)] >= start;
+    };
+
+    auto last = std::uint64_t {0};
+
+    for (auto pass = 0; pass < passCount; ++pass)
+        if (isOrdered(pass))
+            last = std::max(last, ticks[passEnd(pass)]);
+
+    const auto longestAgo =
+        last > maxFrameNanoseconds ? last - maxFrameNanoseconds : 0;
+    auto first = last;
+
+    for (auto pass = 0; pass < passCount; ++pass)
+    {
+        auto& start = ticks[passStart(pass)];
+        auto& end = ticks[passEnd(pass)];
+
+        if (isOrdered(pass) && start >= longestAgo)
+        {
+            first = std::min(first, start);
+            continue;
+        }
+
+        start = 0;
+        end = 0;
+    }
+
+    ticks[frameStart] = first;
+    ticks[frameEnd] = last;
+}
+
 bool wroteNone(Span<const std::uint64_t> ticks)
 {
     if (!holdsSlot(ticks))

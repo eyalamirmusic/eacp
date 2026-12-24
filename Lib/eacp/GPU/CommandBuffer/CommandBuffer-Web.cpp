@@ -2,6 +2,7 @@
 #include "CommandBufferState.h"
 
 #include "../Device/Device.h"
+#include "../Timing/PassTimestamps-Web.h"
 #include "../WebGPU/WebGPUContext.h"
 
 #include <algorithm>
@@ -42,6 +43,11 @@ ComputePass CommandBuffer::beginCompute(std::string_view label, DispatchOrder or
 
     auto descriptor = wgpu::ComputePassDescriptor {};
     descriptor.label = wgpu::StringView {label.data(), label.size()};
+
+    const auto timedPass =
+        impl->timer.beginPass(label, *impl->device, impl->recording.get());
+    auto timestamps = WebGPUPassTimestamps {};
+    timestamps.attach(descriptor, impl->timer.nativeSamples(), timedPass);
 
     auto* encoder = new WebGPUComputeEncoder {
         &impl->context,
@@ -102,7 +108,9 @@ CommandBuffer::State& CommandBuffer::state()
 
 void CommandBuffer::endAndSubmit(Callback onCompleted)
 {
+    impl->timer.endRecording(impl->recording.get());
     impl->context.submit(*impl->recording);
+    impl->timer.noteSubmitted(0);
 
     auto done = impl->completed;
     impl->context.getQueue().OnSubmittedWorkDone(
@@ -139,7 +147,7 @@ void CommandBuffer::read(const Buffer& buffer,
 
 bool CommandBuffer::supportsPassTimings() const
 {
-    return false;
+    return impl->timer.isSupported();
 }
 
 bool CommandBuffer::isValid() const
