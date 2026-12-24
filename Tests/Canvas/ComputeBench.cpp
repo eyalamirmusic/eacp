@@ -3,7 +3,8 @@
 // Times every scene on eacp-canvas and on ComputeCanvas (alpha scenes) or
 // ComputeColorCanvas (rgba and opaque), `repeats` times each, and prints per
 // scene the median of each, whether the bytes are identical, and where the
-// compute canvas's median run spent its time (milliseconds).
+// compute canvas's median run spent its time (milliseconds). An error, or a
+// device that is no longer valid, ends the run at once with exit code 3.
 
 #include "Common.h"
 #include "ComputeCommon.h"
@@ -79,6 +80,8 @@ int main(int argc, char* argv[])
         useDevice ? CanvasGPU::Backend::device : CanvasGPU::Backend::executor;
     auto repeats = std::max(1, std::atoi(argv[2]));
 
+    CanvasComputeCommon::requireWarpForBasicRenderDriver();
+
     if (useDevice)
     {
         if (!CanvasGPU::ComputeCanvas::hasDevice())
@@ -88,6 +91,7 @@ int main(int argc, char* argv[])
         }
 
         CanvasComputeCommon::requireAdapter();
+        CanvasComputeCommon::requireSameDevice("start");
     }
 
     std::printf("# backend %s adapter %s, median of %d\n",
@@ -123,13 +127,24 @@ int main(int argc, char* argv[])
 
             auto runs = Vector<Run> {};
 
-            for (auto r = 0; r < repeats; ++r)
-                if (isColorFormat(scene.format))
-                    drawOnce<CanvasGPU::ComputeColorCanvas>(
-                        runs.create(), scene, records, backend);
-                else
-                    drawOnce<CanvasGPU::ComputeCanvas>(
-                        runs.create(), scene, records, backend);
+            try
+            {
+                for (auto r = 0; r < repeats; ++r)
+                    if (isColorFormat(scene.format))
+                        drawOnce<CanvasGPU::ComputeColorCanvas>(
+                            runs.create(), scene, records, backend);
+                    else
+                        drawOnce<CanvasGPU::ComputeCanvas>(
+                            runs.create(), scene, records, backend);
+            }
+            catch (const std::exception& error)
+            {
+                std::printf("%s error %s\n", scene.name.c_str(), error.what());
+                CanvasComputeCommon::stopOnDeviceFailure(scene.name, error.what());
+            }
+
+            if (useDevice)
+                CanvasComputeCommon::requireSameDevice(scene.name);
 
             std::sort(cpuTimes.begin(), cpuTimes.end());
             std::sort(runs.begin(),

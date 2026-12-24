@@ -7,6 +7,8 @@
 // and row from the bottom), or "unsupported" / "tooWide", or
 // "unsupportedOnCompute" for a scene eacp-canvas draws and the compute canvas
 // does not (a stroke at most a pixel wide, or a gradient the kernel refuses).
+// On the device an error, or a device that is no longer valid, ends the run
+// at once with exit code 3.
 
 #include "Common.h"
 #include "ComputeCommon.h"
@@ -87,6 +89,8 @@ int main(int argc, char* argv[])
         return 2;
     }
 
+    CanvasComputeCommon::requireWarpForBasicRenderDriver();
+
     auto useDevice = std::string_view {argv[1]} == "device";
     auto backend =
         useDevice ? CanvasGPU::Backend::device : CanvasGPU::Backend::executor;
@@ -102,7 +106,10 @@ int main(int argc, char* argv[])
     }
 
     if (useDevice)
+    {
         CanvasComputeCommon::requireAdapter();
+        CanvasComputeCommon::requireSameDevice("start");
+    }
 
     std::printf("# backend %s adapter %s\n",
                 argv[1],
@@ -153,8 +160,16 @@ int main(int argc, char* argv[])
             {
                 std::printf("%s error %s\n", scene.name.c_str(), error.what());
                 std::fflush(stdout);
+
+                if (useDevice)
+                    CanvasComputeCommon::stopOnDeviceFailure(scene.name,
+                                                             error.what());
+
                 continue;
             }
+
+            if (useDevice)
+                CanvasComputeCommon::requireSameDevice(scene.name);
 
             if (!drawn.supported)
             {

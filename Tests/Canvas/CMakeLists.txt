@@ -41,7 +41,9 @@ if (TARGET eacp-canvas-gpu)
     # full cases are nightly; the quick ones, the two cheap full ones and the
     # gradient timings run on every push.
     nano_add_executable(CanvasComputeTests
+            NO_MAIN
             SOURCES ComputeTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
+                ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
             NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips)$)"

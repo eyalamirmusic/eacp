@@ -178,6 +178,14 @@ of `s-heldout2` on the GPU, 6 colour nested-clip scenes on the executor and
 The quick set takes about a minute in a debug build on an M4 Max, the full set
 about eleven.
 
+`CanvasComputeTests`, `CanvasComputeReplay` and `CanvasComputeBench` print the
+adapter before drawing and abort when `EACP_CANVAS_REQUIRE_ADAPTER` names
+another. When it names the Basic Render Driver they abort before any device is
+made unless `EACP_D3D12_WARP` is true. `CanvasComputeTests` refuses an unknown
+argument or one given twice (two `--test`s, say) rather than run more than
+was asked; the replay and the bench stop with exit code 3 at the first error on
+the device or when the device is no longer valid.
+
 ```bash
 ctest --test-dir build -R '^Canvas/Compute/' -LE nightly   # quick set
 ctest --test-dir build -R '^Canvas/Compute/'               # quick and full
