@@ -221,11 +221,8 @@ void CanvasMask::placeOnMask(float scale, Point phase)
                (float) height / scale};
 }
 
-Canvas::Mask CanvasMask::rasterize() const
+Canvas::MaskRequest CanvasMask::getRequest() const
 {
-    if (fillRule == Canvas::FillRule::evenOdd)
-        return Canvas::rasterize(coverage.outline, fillRule, width, height);
-
-    return Canvas::strokeCoverage(coverage, width, height);
+    return {coverage, fillRule, width, height};
 }
 } // namespace eacp::UI

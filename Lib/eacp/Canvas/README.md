@@ -32,6 +32,7 @@ const auto& mask = canvas.getMask();
 | `Coverage.h` | `accumulateCoverage(pieces, rule)`: the area inside the fill in each pixel. |
 | `RectRaster.h` | `findAxisAlignedBox`, `rasterizeBox`, `rasterizeFillRect`: the rectangle routes. |
 | `Rasterizer.h` | `rasterize(path or polygons, rule, w, h)`: picks the route. |
+| `ParallelRasterizer.h` | `ParallelRasterizer`: many masks at once across cores, with the same pixels as `rasterize` and `strokeCoverage`. |
 | `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |
 | `Clip.h` | `ClipRegion`: the clips so far, and fills' coverage through them. |
 | `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `ColorBitmap`. |

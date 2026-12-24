@@ -669,6 +669,17 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   (the web) every pool has zero threads: its queue runs on the main thread one
   task per loop turn, the first submit after a pass adding the same stop, and
   the waits run it inline (`Tests/Core/ThreadlessTests-Web.cpp`)
+- `parallelFor` (`Threads/ParallelFor.h`): short CPU work split between the
+  calling thread and helpers from `ThreadPool::shared()`, one participant per
+  logical core at most, each taking the next index from an atomic counter. The
+  caller is participant 0 and never waits for a helper that has not started:
+  once the indices run out, helpers still queued are dropped (a `TaskGroup`
+  destructor) and only running ones are waited for, without the event loop or
+  main-thread callbacks. A blocked pool leaves all the work to the caller, and
+  calls nest inside pool tasks and each other. `body` must not block on work
+  that needs another index or, on the main thread, the event loop. One index,
+  one participant or no threads runs inline
+  (`Tests/Core/ParallelForTests.cpp`)
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and

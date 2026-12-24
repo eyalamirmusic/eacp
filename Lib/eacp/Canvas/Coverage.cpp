@@ -77,16 +77,8 @@ std::uint8_t pixelValue(std::int64_t cover, std::int64_t area)
 class RowAccumulator
 {
 public:
-    RowAccumulator(int widthToUse, FillRule ruleToUse)
-        : width(widthToUse)
-        , rule(ruleToUse)
-    {
-        cover.resize(width + 1, 0);
-        area.resize(width + 1, 0);
-        touched.resize(width / columnsPerWord + 1, 0);
-    }
-
-    void accumulate(const Vector<EdgePiece>& rowPieces, int row);
+    void prepare(int widthToUse, FillRule ruleToUse);
+    void accumulate(const RowPieces& rowPieces, int row);
     void resolve(std::uint8_t* pixels);
 
 private:
@@ -137,7 +129,7 @@ private:
 
     static void sortKeys(Vector<PieceKey>& keys);
 
-    void convert(const Vector<EdgePiece>& rowPieces, int row);
+    void convert(const RowPieces& rowPieces, int row);
     void orderPieces();
     void findSlabEdges();
     void addCrossingHeight(const RowPiece& a, const RowPiece& b);
@@ -163,8 +155,8 @@ private:
                          std::int64_t xv,
                          std::int64_t yv);
 
-    int width;
-    FillRule rule;
+    int width = 0;
+    FillRule rule = FillRule::nonZero;
 
     Vector<RowPiece> pieces;
     Vector<PieceKey> byLeft;
@@ -185,7 +177,17 @@ private:
     Vector<std::uint32_t> touched;
 };
 
-void RowAccumulator::accumulate(const Vector<EdgePiece>& rowPieces, int row)
+// Every sum is 0 between rows.
+void RowAccumulator::prepare(int widthToUse, FillRule ruleToUse)
+{
+    width = widthToUse;
+    rule = ruleToUse;
+    cover.resize(width + 1, 0);
+    area.resize(width + 1, 0);
+    touched.resize(width / columnsPerWord + 1, 0);
+}
+
+void RowAccumulator::accumulate(const RowPieces& rowPieces, int row)
 {
     convert(rowPieces, row);
     orderPieces();
@@ -193,7 +195,7 @@ void RowAccumulator::accumulate(const Vector<EdgePiece>& rowPieces, int row)
     sweep();
 }
 
-void RowAccumulator::convert(const Vector<EdgePiece>& rowPieces, int row)
+void RowAccumulator::convert(const RowPieces& rowPieces, int row)
 {
     auto base = (std::int64_t) row * subpixelScale;
     pieces.clear();
@@ -656,20 +658,39 @@ void RowAccumulator::resolve(std::uint8_t* pixels)
 }
 } // namespace
 
-Mask accumulateCoverage(const EdgePieces& pieces, FillRule rule)
+struct CoverageAccumulator::Impl
 {
-    auto mask = Mask {pieces.width, pieces.height};
-    auto accumulator = RowAccumulator {pieces.width, rule};
+    RowAccumulator sums;
+};
 
-    for (auto row = 0; row < pieces.height; ++row)
+CoverageAccumulator::CoverageAccumulator() = default;
+
+void CoverageAccumulator::accumulate(const EdgePieces& pieces,
+                                     FillRule rule,
+                                     const RowRange& rows,
+                                     Mask& mask)
+{
+    auto& sums = impl->sums;
+    sums.prepare(pieces.width, rule);
+
+    for (auto row = rows.first; row < rows.end; ++row)
     {
-        if (pieces.rows[row].empty())
+        auto rowPieces = pieces.row(row);
+
+        if (rowPieces.empty())
             continue;
 
         auto rowFromTop = pieces.height - 1 - row;
-        accumulator.accumulate(pieces.rows[row], row);
-        accumulator.resolve(mask.pixels.data() + rowFromTop * pieces.width);
+        sums.accumulate(rowPieces, row);
+        sums.resolve(mask.pixels.data() + rowFromTop * pieces.width);
     }
+}
+
+Mask accumulateCoverage(const EdgePieces& pieces, FillRule rule)
+{
+    auto mask = Mask {pieces.width, pieces.height};
+    auto accumulator = CoverageAccumulator {};
+    accumulator.accumulate(pieces, rule, {0, pieces.height}, mask);
 
     return mask;
 }

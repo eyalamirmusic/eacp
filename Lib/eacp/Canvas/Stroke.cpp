@@ -985,4 +985,12 @@ Mask strokeCoverage(const DeviceStroke& stroke, int width, int height)
 
     return result;
 }
+
+UnfinishedMask beginStrokeCoverage(const DeviceStroke& stroke, int width, int height)
+{
+    if (stroke.thin)
+        return {.mask = strokeCoverage(stroke, width, height)};
+
+    return beginRasterize(stroke.outline, FillRule::nonZero, width, height);
+}
 } // namespace eacp::Canvas

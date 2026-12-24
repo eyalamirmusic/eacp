@@ -118,7 +118,11 @@ endif ()
 # the main thread, which ThreadlessTests-Web.cpp covers instead; a mutex or a
 # condition variable has nothing to exclude or wake.
 if (EACP_HAS_THREADS)
-    list(APPEND core_test_sources MutexTests.cpp ThreadPoolTests.cpp ThreadTests.cpp)
+    list(APPEND core_test_sources
+            MutexTests.cpp
+            ParallelForTests.cpp
+            ThreadPoolTests.cpp
+            ThreadTests.cpp)
 else ()
     list(APPEND core_test_sources ThreadlessTests-Web.cpp)
 endif ()

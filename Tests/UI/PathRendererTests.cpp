@@ -317,6 +317,57 @@ auto tFillBytes = test("PathRenderer/aCanvasFillIsWhatCanvasRasterizes") = []
     }
 };
 
+auto tManyMasks = test("PathRenderer/manyCanvasMasksInAFrameEachHoldTheirOwn") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto star = []<typename PathType>(PathType path, float size)
+    {
+        for (auto i = 0; i < 101; ++i)
+        {
+            auto angle = (float) (i * 50) * 6.2831853f / 101.f;
+            path.lineTo({size * (0.5f + 0.45f * std::cos(angle)),
+                         size * (0.5f + 0.45f * std::sin(angle))});
+        }
+
+        path.close();
+        return path;
+    };
+
+    auto tree = Tree {600.f};
+    tree.host.setPathRenderer(PathRenderer::Canvas);
+
+    for (auto i = 0; i < 48; ++i)
+        tree.add({(float) (i % 8) * 50.f, (float) (i / 8) * 50.f, 48.f, 48.f});
+
+    tree.add({200.f, 300.f, 300.f, 300.f});
+
+    for (auto frame = 0; frame < 3; ++frame)
+    {
+        auto sizeOf = [&](int index)
+        {
+            return index == 48 ? 290.f + (float) frame : 20.f + index * 0.5f + frame;
+        };
+
+        for (auto i = 0; i < tree.shapes.size(); ++i)
+            tree.shapes[i]->shape.setPath(star(GPUWidgets::Path {}, sizeOf(i)));
+
+        tree.render();
+
+        for (auto i = 0; i < tree.shapes.size(); ++i)
+        {
+            const auto& drawn = *tree.shapes[i];
+            auto direct = directFill(drawn,
+                                     star(Canvas::Path {}, sizeOf(i)),
+                                     Canvas::FillRule::nonZero,
+                                     1.f);
+
+            check(hasInk(direct) && sameBytes(atlasMask(tree, drawn), direct));
+        }
+    }
+};
+
 auto tStrokeBytes = test("PathRenderer/aCanvasStrokeIsWhatCanvasStrokes") = []
 {
     if (!hasDevice())

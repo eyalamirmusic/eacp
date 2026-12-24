@@ -9,6 +9,8 @@
 
 namespace eacp::UI
 {
+CanvasMaskBatch::CanvasMaskBatch() = default;
+
 void CanvasMaskBatch::begin()
 {
     masks.clear();
@@ -22,10 +24,17 @@ void CanvasMaskBatch::add(const CanvasMask& mask, int x, int y)
 void CanvasMaskBatch::upload(GPU::Frame& frame, const GPU::Texture& target)
 {
     auto texelBytes = GPU::bytesPerPixel(target.format());
+    auto requests = Vector<Canvas::MaskRequest> {};
 
     for (const auto& placed: masks)
+        requests.add(placed.mask->getRequest());
+
+    auto coverages = rasterizer->rasterize(requests);
+
+    for (auto index = 0; index < masks.size(); ++index)
     {
-        auto coverage = placed.mask->rasterize();
+        const auto& placed = masks[index];
+        const auto& coverage = coverages[index];
         const auto* bytes = &coverage.pixels;
 
         if (texelBytes > 1)

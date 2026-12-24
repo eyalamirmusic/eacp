@@ -14,8 +14,8 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
 
 nano_add_executable(CanvasTests
         SOURCES ColorTests.cpp CoverageTests.cpp CubicTests.cpp FittedTests.cpp
-            GlyphTests.cpp GradientTests.cpp HeldOutTests.cpp
-            RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp TieTests.cpp
+            GlyphTests.cpp GradientTests.cpp HairlineTests.cpp HeldOutTests.cpp
+            ParallelRasterizerTests.cpp RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp TieTests.cpp
         TARGETS eacp-canvas
         GROUP_BY CASE
         PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")

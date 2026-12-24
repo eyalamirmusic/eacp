@@ -87,7 +87,7 @@ std::int64_t columnOf(std::int64_t x)
 }
 } // namespace
 
-std::int64_t coverageCrossingBound(const Vector<Canvas::EdgePiece>& rowPieces)
+std::int64_t coverageCrossingBound(const Canvas::RowPieces& rowPieces)
 {
     struct Extent
     {
@@ -129,7 +129,7 @@ std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int column
            + 3 * ((std::int64_t) columns + 1);
 }
 
-double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces,
+double coverageWorkBound(const Canvas::RowPieces& rowPieces,
                          std::int64_t crossings,
                          int columns)
 {

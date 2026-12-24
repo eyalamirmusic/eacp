@@ -677,7 +677,7 @@ std::unique_ptr<ComputeCanvas::Engine>
 
 // Whether any slab of the row winds inside right of every piece, as a row cut
 // by the top or bottom of the bitmap can.
-bool isInsideRightOfAll(const Vector<EdgePiece>& rowPieces, bool evenOdd)
+bool isInsideRightOfAll(const RowPieces& rowPieces, bool evenOdd)
 {
     auto changes = Vector<std::pair<std::int64_t, int>> {};
 
@@ -792,7 +792,7 @@ struct ComputeCanvas::Batch
         for (auto k = from; k < to; ++k)
         {
             auto row = fill.firstRow + k;
-            const auto& rowPieces = fill.edges->rows[row];
+            auto rowPieces = fill.edges->row(row);
 
             while (pieces.size() % 4 != 0)
                 pieces.add(0);
@@ -1087,7 +1087,9 @@ void ComputeCanvas::coverEdges(
 
     for (auto row = std::max(fromRow, 0); row < std::min(edges.height, toRow); ++row)
     {
-        if (edges.rows[row].empty())
+        auto rowPieces = edges.row(row);
+
+        if (rowPieces.empty())
             continue;
 
         if (fill.lastRow < fill.firstRow)
@@ -1095,7 +1097,7 @@ void ComputeCanvas::coverEdges(
 
         fill.lastRow = row;
 
-        for (const auto& piece: edges.rows[row])
+        for (const auto& piece: rowPieces)
         {
             left = std::min({left, piece.x0, piece.x1});
             right = std::max({right, piece.x0, piece.x1});
@@ -1109,7 +1111,7 @@ void ComputeCanvas::coverEdges(
         auto lastColumn = std::min<std::int64_t>(right / 4096, width - 1);
 
         for (auto row = fill.firstRow; row <= fill.lastRow; ++row)
-            if (isInsideRightOfAll(edges.rows[row], fill.evenOdd))
+            if (isInsideRightOfAll(edges.row(row), fill.evenOdd))
                 lastColumn = width - 1;
 
         fill.firstColumn = (int) (left / 4096);
@@ -1118,7 +1120,7 @@ void ComputeCanvas::coverEdges(
 
     for (auto k = 0; k < fill.rows(); ++k)
     {
-        const auto& rowPieces = edges.rows[fill.firstRow + k];
+        auto rowPieces = edges.row(fill.firstRow + k);
         auto crossings = coverageCrossingBound(rowPieces);
         auto words = coverageScratchWords(rowPieces.size(), crossings, fill.columns);
 

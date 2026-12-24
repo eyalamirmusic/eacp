@@ -3,6 +3,7 @@
 #include "Hairline.h"
 #include "Mask.h"
 #include "Path.h"
+#include "Rasterizer.h"
 
 #include <optional>
 
@@ -68,4 +69,8 @@ std::optional<DeviceStroke> deviceStroke(const Path& path,
                                          const Transform& transform);
 
 Mask strokeCoverage(const DeviceStroke& stroke, int width, int height);
+
+// strokeCoverage up to its buildEdgePieces; a thin stroke's mask is finished.
+UnfinishedMask
+    beginStrokeCoverage(const DeviceStroke& stroke, int width, int height);
 } // namespace eacp::Canvas

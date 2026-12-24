@@ -148,9 +148,13 @@ between shapes of one renderer.
 
 Canvas masks are rasterized once the walk has settled where each one goes, and
 copied into their rects of the atlas (`Frame::copy`) after the walk's compute
-dispatch and before the first pass that samples them. The work is on the
-thread that renders and grows with a mask's area, so a large path that changes
-every frame costs more there than under Compute.
+dispatch and before the first pass that samples them. The rendering thread
+shares that work with up to seven threads of the shared `ThreadPool` and waits
+for it; a frame with little of it does it alone. A large mask is split between
+them too, except that flattening its curves, and the whole of a stroke at most
+one device pixel wide, stay on one thread. The work
+grows with a mask's area and detail, so a large path that changes every frame
+costs more CPU time than under Compute.
 
 `Canvas` changes masks alone:
 
@@ -163,10 +167,11 @@ every frame costs more there than under Compute.
 - `GPUWidgets::Path` holds curves as lines, at the flatness it was built with,
   so curves are not flattened by CoreGraphics' rule.
 - A stroke at most one device pixel wide is stepped a pixel column at a time
-  instead of filled, so it is far cheaper than a wider one. In
-  `PathRendererBench`, a curve across 2000 pixels that changes every frame
-  takes under twice Compute's frame time one pixel wide, and 9 to 20 times it
-  four pixels wide.
+  instead of filled, so it is far less work than a wider one. In
+  `PathRendererBench` on an M4 Max, a curve across 2000 pixels that changes
+  every frame takes about 1.6 times Compute's CPU time and 1.1 times its frame
+  time one pixel wide on one core, and about 3.3 times and 1.8 times four
+  pixels wide on eight.
 
 ## Painting
 

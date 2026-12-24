@@ -1,5 +1,6 @@
 #include "Common.h"
 
+#include <eacp/Core/Threads/ParallelFor.h>
 #include <eacp/Core/Threads/ThreadPool.h>
 
 using namespace nano;
@@ -39,6 +40,22 @@ auto tPoolHasNoThreads = test("Threadless/aPoolHasNoThreads") = []
     check(pool.startedThreadCount() == 0);
     check(pool.realtimeThreadCount() == 0);
     check(!pool.isPoolThread());
+};
+
+auto tParallelForRunsInline = test("Threadless/parallelForRunsInOrderInline") = []
+{
+    auto order = Vector<int> {};
+    auto body = [&order](int index, int participant)
+    {
+        order.add(index);
+        check(participant == 0);
+    };
+
+    parallelFor(3, body);
+
+    check(parallelParticipantCount(3) == 1);
+    check(order == Vector<int> {0, 1, 2});
+    check(ThreadPool::shared().isIdle());
 };
 
 auto tOnePerTurn = test("Threadless/poolWorkRunsOneTaskPerLoopTurn") = []

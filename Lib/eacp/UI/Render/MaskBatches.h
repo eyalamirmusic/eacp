@@ -10,15 +10,22 @@ namespace eacp::GPU
 class Frame;
 }
 
+namespace eacp::Canvas
+{
+class ParallelRasterizer;
+}
+
 namespace eacp::UI
 {
 class CanvasMask;
 
-// Rasterizes many CanvasMasks on the CPU and copies each into its own rect of
-// one texture.
+// Rasterizes many CanvasMasks on the CPU's cores and copies each into its own
+// rect of one texture.
 class CanvasMaskBatch
 {
 public:
+    CanvasMaskBatch();
+
     void begin();
 
     // The mask must stay alive and unchanged until upload().
@@ -36,6 +43,7 @@ private:
     };
 
     Vector<Placed> masks;
+    Pimpl<Canvas::ParallelRasterizer> rasterizer;
     Vector<std::uint8_t> texels;
     GPU::StreamingBuffers staging {GPU::BufferUsage::Vertex};
 };

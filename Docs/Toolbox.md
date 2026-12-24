@@ -351,6 +351,10 @@ become U+FFFD, one per maximal subpart) and none failing:
   `ThreadPoolOptions::thread` is each thread's `ThreadOptions`, realtime included;
   without threads it runs its work on the main thread, one task per loop turn
 - `TaskGroup` (`ThreadPool.h`) — a pool's tasks waited on and cancelled together
+- `parallelFor(count, body(index, participant), maxParticipants = 0)`
+  (`ParallelFor.h`) — split short CPU work between the caller and the shared
+  pool, never running main-thread callbacks; `parallelParticipantCount` sizes
+  per-participant scratch
 - `setCurrentThreadName(name)` (`ThreadUtils.h`) — name the calling thread
 - `setCurrentThreadPriority(priority)` (`ThreadUtils.h`) — `Low`, `Normal`,
   `High`; on desktop Linux only drops an inherited realtime policy

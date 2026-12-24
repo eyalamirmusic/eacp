@@ -61,7 +61,7 @@ public:
         area.resize(width + 1, 0);
     }
 
-    void accumulate(const Vector<EdgePiece>& rowPieces, int row)
+    void accumulate(const RowPieces& rowPieces, int row)
     {
         std::fill(cover.begin(), cover.end(), 0);
         std::fill(area.begin(), area.end(), 0);
@@ -153,7 +153,7 @@ private:
         int index;
     };
 
-    void convert(const Vector<EdgePiece>& rowPieces, int row)
+    void convert(const RowPieces& rowPieces, int row)
     {
         auto base = (std::int64_t) row * subpixelScale;
         pieces.clear();
@@ -324,10 +324,10 @@ inline Mask
 
     for (auto row = 0; row < pieces.height; ++row)
     {
-        if (pieces.rows[row].empty())
+        if (pieces.row(row).empty())
             continue;
 
-        accumulator.accumulate(pieces.rows[row], row);
+        accumulator.accumulate(pieces.row(row), row);
         accumulator.write(mask, pieces.height - 1 - row);
     }
 

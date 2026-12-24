@@ -2,6 +2,8 @@
 
 #include "Flatten.h"
 
+#include <eacp/Core/Utils/Pimpl.h>
+
 #include <cstdint>
 
 namespace eacp::Canvas
@@ -16,21 +18,74 @@ std::int64_t snapToSubpixel(double v);
 // row, oriented as its edge runs. Pieces with no height are never made.
 struct EdgePiece
 {
+    // Counted from the bottom.
+    int row() const;
+
     std::int64_t x0 = 0;
     std::int64_t y0 = 0;
     std::int64_t x1 = 0;
     std::int64_t y1 = 0;
 };
 
-// rows[r] holds the pieces of pixel row r counted from the bottom.
+using RowPieces = Span<const EdgePiece>;
+
 struct EdgePieces
 {
+    // The pieces of pixel row r counted from the bottom, in the order the
+    // edges made them.
+    RowPieces row(int r) const;
+
     int width = 0;
     int height = 0;
-    Vector<Vector<EdgePiece>> rows;
+
+    // Row after row; row r is [rowStarts[r], rowStarts[r + 1]).
+    Vector<EdgePiece> pieces;
+    Vector<int> rowStarts;
 };
 
 // Clips each edge to the bitmap (parts left or right of it are moved onto its
 // side), snaps it, and steps it through the rows.
 EdgePieces buildEdgePieces(const Vector<Polygon>& polygons, int width, int height);
+
+// Edge i of a polygon runs from its point i to the next.
+struct EdgePosition
+{
+    int polygon = 0;
+    int edge = 0;
+};
+
+// The edges [first, end), polygon after polygon.
+struct EdgeRange
+{
+    EdgePosition first {};
+    EdgePosition end {};
+};
+
+// buildEdgePieces some edges at a time, reusing its memory. One thread at a time.
+class EdgeStepper
+{
+public:
+    EdgeStepper();
+
+    void clear();
+
+    // Adds the edges' pieces for a width x height bitmap to getPieces().
+    void step(const Vector<Polygon>& polygons,
+              const EdgeRange& edges,
+              int width,
+              int height);
+
+    // In the order the edges made them.
+    const Vector<EdgePiece>& getPieces() const;
+
+    // buildEdgePieces into result, clearing the stepper first.
+    void build(const Vector<Polygon>& polygons,
+               int width,
+               int height,
+               EdgePieces& result);
+
+private:
+    struct Impl;
+    Pimpl<Impl> impl;
+};
 } // namespace eacp::Canvas

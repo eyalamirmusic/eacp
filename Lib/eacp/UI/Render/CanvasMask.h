@@ -2,8 +2,7 @@
 
 #include "../Common.h"
 
-#include <eacp/Canvas/Rasterizer.h>
-#include <eacp/Canvas/Stroke.h>
+#include <eacp/Canvas/ParallelRasterizer.h>
 #include <eacp/GPUWidgets/Path/PathRasterizer.h>
 #include <eacp/GPUWidgets/Path/PathStroker.h>
 
@@ -34,7 +33,8 @@ public:
     // plus one.
     Rect getCoveredBounds() const { return covered; }
 
-    Canvas::Mask rasterize() const;
+    // Refers to this mask's shape.
+    Canvas::MaskRequest getRequest() const;
 
 private:
     void clear();

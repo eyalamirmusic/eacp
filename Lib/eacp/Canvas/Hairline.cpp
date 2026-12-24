@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-#include <vector>
 
 namespace eacp::Canvas
 {
@@ -235,63 +234,89 @@ std::int32_t areaBelow(std::int32_t offset, std::int32_t slope)
            - cornerArea((std::uint32_t) (hairlineOne - low), (std::uint32_t) slope);
 }
 
-struct PixelSum
-{
-    std::int32_t wholeMax = 0;
-    std::int32_t wholeSum = 0;
-    std::int32_t endSum = 0;
-};
-
-class Accumulator
+// Whole columns' values on a mask: each pixel holds the largest until
+// addOverlaps adds a quarter of the others, which are summed in tiles that
+// exist only where values meet.
+class WholeColumns
 {
 public:
-    Accumulator(int widthToUse, int heightToUse)
-        : width(widthToUse)
-        , height(heightToUse)
-        , sums((std::size_t) (widthToUse * heightToUse))
+    explicit WholeColumns(Mask& maskToUse)
+        : width(maskToUse.width)
+        , height(maskToUse.height)
+        , pixels(maskToUse.pixels.data())
     {
     }
 
-    void add(std::int32_t x, std::int32_t y, std::int32_t value, bool wholeColumn)
+    void addWhole(std::int32_t x, std::int32_t y, std::int32_t value)
     {
-        if (value <= 0 || x < 0 || y < 0 || x >= width || y >= height)
-            return;
+        auto row = height - 1 - y;
+        auto& largest = pixels[row * width + x];
+        auto counted = std::min(255, value);
 
-        auto& sum = sums[(std::size_t) (y * width + x)];
+        if (largest != 0 && counted != 0)
+            addOther(x, row, std::min((int) largest, counted));
 
-        if (!wholeColumn)
-        {
-            sum.endSum += value;
-            return;
-        }
-
-        sum.wholeMax = std::max(sum.wholeMax, value);
-        sum.wholeSum += value;
+        largest = (std::uint8_t) std::max((int) largest, counted);
     }
 
-    Mask finish() const
+    void addOverlaps()
     {
-        auto mask = Mask {width, height};
-
-        for (auto y = 0; y < height; ++y)
-        {
-            for (auto x = 0; x < width; ++x)
-            {
-                const auto& sum = sums[(std::size_t) (y * width + x)];
-                auto value =
-                    sum.wholeMax + ((sum.wholeSum - sum.wholeMax) >> 2) + sum.endSum;
-                mask.at(x, height - 1 - y) = (std::uint8_t) std::min(255, value);
-            }
-        }
-
-        return mask;
+        for (auto i = 0; i < tileStarts.size(); ++i)
+            if (tileStarts[i] != noTile)
+                addTile(i % tilesAcross * tileSize,
+                        i / tilesAcross * tileSize,
+                        others.data() + tileStarts[i]);
     }
 
     int width;
     int height;
 
 private:
-    std::vector<PixelSum> sums;
+    static constexpr auto tileSize = 16;
+    static constexpr auto noTile = -1;
+    static constexpr auto saturatedOthers = 4 * 255;
+
+    void addOther(int x, int row, int value)
+    {
+        if (tileStarts.empty())
+        {
+            tilesAcross = (width + tileSize - 1) / tileSize;
+            auto tilesDown = (height + tileSize - 1) / tileSize;
+            tileStarts.resize(tilesAcross * tilesDown, noTile);
+        }
+
+        auto& start = tileStarts[row / tileSize * tilesAcross + x / tileSize];
+
+        if (start == noTile)
+        {
+            start = others.size();
+            others.resize(start + tileSize * tileSize, 0);
+        }
+
+        auto& sum = others[start + row % tileSize * tileSize + x % tileSize];
+        sum = (std::uint16_t) std::min(saturatedOthers, sum + value);
+    }
+
+    void addTile(int left, int top, const std::uint16_t* sums)
+    {
+        auto columns = std::min(tileSize, width - left);
+        auto rows = std::min(tileSize, height - top);
+
+        for (auto row = 0; row < rows; ++row)
+        {
+            auto* target = pixels + (top + row) * width + left;
+            const auto* source = sums + row * tileSize;
+
+            for (auto x = 0; x < columns; ++x)
+                target[x] =
+                    (std::uint8_t) std::min(255, target[x] + (source[x] >> 2));
+        }
+    }
+
+    std::uint8_t* pixels;
+    int tilesAcross = 0;
+    Vector<int> tileStarts;
+    Vector<std::uint16_t> others;
 };
 
 std::size_t pixelClass(std::int32_t pixel, std::int32_t first, std::int32_t last)
@@ -302,7 +327,7 @@ std::size_t pixelClass(std::int32_t pixel, std::int32_t first, std::int32_t last
     return pixel == last ? 2 : 1;
 }
 
-void addRectangle(Accumulator& out, const HairlineRectangle& rectangle)
+void addRectangle(WholeColumns& out, const HairlineRectangle& rectangle)
 {
     for (auto y = rectangle.top; y <= rectangle.bottom; ++y)
     {
@@ -310,55 +335,89 @@ void addRectangle(Accumulator& out, const HairlineRectangle& rectangle)
             rectangle.values[pixelClass(y, rectangle.firstRow, rectangle.lastRow)];
 
         for (auto x = rectangle.left; x <= rectangle.right; ++x)
-            out.add(
+            out.addWhole(
                 x,
                 y,
-                values[pixelClass(x, rectangle.firstColumn, rectangle.lastColumn)],
-                true);
+                values[pixelClass(x, rectangle.firstColumn, rectangle.lastColumn)]);
     }
 }
 
-void addSegment(Accumulator& out,
-                const HairlineSegment& segment,
-                const std::array<std::uint16_t, 257>& widthTable)
+void addWholeColumns(WholeColumns& out,
+                     const HairlineSegment& segment,
+                     const std::array<std::uint16_t, 257>& widthTable)
 {
-    auto minorSize = segment.yMajor != 0 ? out.width : out.height;
+    auto isEndColumn = [&](std::int32_t column)
+    { return column == segment.startColumn || column == segment.endColumn; };
 
-    for (auto column = segment.first; column < segment.last; ++column)
+    auto first = segment.first;
+    auto last = segment.last;
+
+    if (first < last && isEndColumn(first))
+        ++first;
+
+    if (first < last && isEndColumn(last - 1))
+        --last;
+
+    auto yMajor = segment.yMajor != 0;
+    auto minorSize = yMajor ? out.width : out.height;
+    auto below = segment.halfThickness + (segment.slope >> 1);
+    auto above = segment.halfThickness + segment.slope - (segment.slope >> 1);
+
+    for (auto column = first; column < last; ++column)
     {
         auto centre = hairlineCentre(segment, column - segment.first);
-        auto lowest = hairlineLowestRow(segment, centre.fraction);
-        auto highest = hairlineHighestRow(segment, centre.fraction);
-        auto isStart = column == segment.startColumn;
-        auto isEnd = column == segment.endColumn;
-        const auto& end = isStart ? segment.start : segment.end;
+        auto lowest = (centre.fraction - below) >> positionBits;
+        auto highest =
+            ((centre.fraction + above + fractionMask) >> positionBits) - 1;
+        lowest = std::max(lowest, -centre.row);
+        highest = std::min(highest, minorSize - 1 - centre.row);
 
         for (auto row = lowest; row <= highest; ++row)
         {
+            auto profile = hairlineProfile(segment, centre.fraction, row);
+            auto value = widthTable[(std::size_t) profile];
             auto minor = centre.row + row;
 
-            if (minor < 0 || minor >= minorSize)
-                continue;
-
-            auto value = 0;
-
-            if (isStart || isEnd)
-            {
-                auto index = minor - end.firstRow;
-
-                if (index >= 0 && index < (std::int32_t) end.values.size())
-                    value = end.values[(std::size_t) index];
-            }
+            if (yMajor)
+                out.addWhole(minor, column, value);
             else
-                value = widthTable[(std::size_t) hairlineProfile(
-                    segment, centre.fraction, row)];
-
-            if (segment.yMajor != 0)
-                out.add(minor, column, value, !isStart && !isEnd);
-            else
-                out.add(column, minor, value, !isStart && !isEnd);
+                out.addWhole(column, minor, value);
         }
     }
+}
+
+void addEndColumn(Mask& mask,
+                  const HairlineSegment& segment,
+                  std::int32_t column,
+                  const HairlineEndColumn& end)
+{
+    if (column < segment.first || column >= segment.last)
+        return;
+
+    auto yMajor = segment.yMajor != 0;
+    auto minorSize = yMajor ? mask.width : mask.height;
+    auto* pixels = mask.pixels.data();
+
+    for (auto i = 0; i < (int) end.values.size(); ++i)
+    {
+        auto minor = end.firstRow + i;
+
+        if (minor < 0 || minor >= minorSize)
+            continue;
+
+        auto x = yMajor ? minor : column;
+        auto y = yMajor ? column : minor;
+        auto& pixel = pixels[(mask.height - 1 - y) * mask.width + x];
+        pixel = (std::uint8_t) std::min(255, pixel + end.values[(std::size_t) i]);
+    }
+}
+
+void addEndColumns(Mask& mask, const HairlineSegment& segment)
+{
+    addEndColumn(mask, segment, segment.startColumn, segment.start);
+
+    if (segment.endColumn != segment.startColumn)
+        addEndColumn(mask, segment, segment.endColumn, segment.end);
 }
 } // namespace
 
@@ -470,14 +529,20 @@ HairlineStroke hairlineStroke(const Vector<Polyline>& lines,
 
 Mask hairlineCoverage(const HairlineStroke& stroke, int maskWidth, int maskHeight)
 {
-    auto out = Accumulator {maskWidth, maskHeight};
+    auto mask = Mask {maskWidth, maskHeight};
+    auto wholeColumns = WholeColumns {mask};
 
     for (const auto& rectangle: stroke.rectangles)
-        addRectangle(out, rectangle);
+        addRectangle(wholeColumns, rectangle);
 
     for (const auto& segment: stroke.segments)
-        addSegment(out, segment, stroke.widthTable);
+        addWholeColumns(wholeColumns, segment, stroke.widthTable);
 
-    return out.finish();
+    wholeColumns.addOverlaps();
+
+    for (const auto& segment: stroke.segments)
+        addEndColumns(mask, segment);
+
+    return mask;
 }
 } // namespace eacp::Canvas

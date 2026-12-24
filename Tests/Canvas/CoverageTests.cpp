@@ -305,7 +305,7 @@ EdgePieces loosePieces(Random& random)
     auto pieces = EdgePieces {};
     pieces.width = random.get(1, 4);
     pieces.height = 8;
-    pieces.rows.resize(pieces.height);
+    pieces.rowStarts.add(0);
 
     for (auto row = 0; row < pieces.height; ++row)
     {
@@ -336,9 +336,11 @@ EdgePieces loosePieces(Random& random)
                 std::swap(y0, y1);
 
             if (y0 != y1)
-                pieces.rows[row].add(
+                pieces.pieces.add(
                     {along(left, spread), y0, along(left, spread), y1});
         }
+
+        pieces.rowStarts.add(pieces.pieces.size());
     }
 
     return pieces;

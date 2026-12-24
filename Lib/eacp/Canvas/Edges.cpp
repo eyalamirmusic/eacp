@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <tuple>
 
 namespace eacp::Canvas
@@ -36,45 +37,51 @@ bool isBelowSlopeResolution(std::int64_t minor, std::int64_t major)
     return abs(minor) * unit < abs(major);
 }
 
-class EdgeStepper
+int rowOf(std::int64_t y0, std::int64_t y1)
 {
-public:
-    EdgeStepper(int widthToUse, int heightToUse)
-        : width(widthToUse)
-        , height(heightToUse)
-    {
-        pieces.width = width;
-        pieces.height = height;
-        pieces.rows.resize(height);
-    }
+    return (int) floorDiv(std::min(y0, y1), unit);
+}
 
+} // namespace
+
+struct EdgeStepper::Impl
+{
     void addEdge(Point from, Point to);
 
-    EdgePieces pieces;
+    void piecesByRow(EdgePieces& result) const;
 
-private:
     struct ClippedEdge
     {
         double x0, y0, x1, y1;
     };
 
+    struct Cut
+    {
+        std::int64_t alongNumerator, alongDenominator;
+        std::int64_t x, y;
+    };
+
     void walk(SubpixelPoint from, SubpixelPoint to, bool topWasClipped);
-    Points stepAlongMajorAxis(SubpixelPoint start,
-                              SubpixelPoint end,
-                              bool steep,
-                              bool topWasClipped) const;
-    Points addMinorCrossings(const Points& points,
-                             SubpixelPoint start,
-                             SubpixelPoint end,
-                             bool steep) const;
+    Points& stepAlongMajorAxis(SubpixelPoint start,
+                               SubpixelPoint end,
+                               bool steep,
+                               bool topWasClipped);
+    Points& addMinorCrossings(SubpixelPoint start, SubpixelPoint end, bool steep);
     void addWithinCell(SubpixelPoint from, SubpixelPoint to);
     void addPiece(SubpixelPoint from, SubpixelPoint to);
 
-    int width;
-    int height;
+    int width = 0;
+    int height = 0;
+    Vector<EdgePiece> piecesByEdge;
+
+    Vector<ClippedEdge> parts;
+    Vector<ClippedEdge> splitParts;
+    Points majorSteps;
+    Points allSteps;
+    Vector<Cut> cuts;
 };
 
-void EdgeStepper::addEdge(Point from, Point to)
+void EdgeStepper::Impl::addEdge(Point from, Point to)
 {
     auto top = (double) height;
     auto right = (double) width;
@@ -102,25 +109,26 @@ void EdgeStepper::addEdge(Point from, Point to)
 
     auto a = clipY(from);
     auto b = clipY(to);
-    auto parts = Vector<ClippedEdge> {{a.x, a.y, b.x, b.y}};
+    parts.clear();
+    parts.add({a.x, a.y, b.x, b.y});
 
     for (auto bound: {0.0, right})
     {
-        auto split = Vector<ClippedEdge> {};
+        splitParts.clear();
 
         for (const auto& e: parts)
         {
             if ((e.x0 < bound) != (e.x1 < bound) && e.x0 != bound && e.x1 != bound)
             {
                 auto y = e.y0 + (e.y1 - e.y0) * (bound - e.x0) / (e.x1 - e.x0);
-                split.add({e.x0, e.y0, bound, y});
-                split.add({bound, y, e.x1, e.y1});
+                splitParts.add({e.x0, e.y0, bound, y});
+                splitParts.add({bound, y, e.x1, e.y1});
             }
             else
-                split.add(e);
+                splitParts.add(e);
         }
 
-        parts = std::move(split);
+        std::swap(parts, splitParts);
     }
 
     for (auto e: parts)
@@ -139,7 +147,9 @@ void EdgeStepper::addEdge(Point from, Point to)
     }
 }
 
-void EdgeStepper::walk(SubpixelPoint from, SubpixelPoint to, bool topWasClipped)
+void EdgeStepper::Impl::walk(SubpixelPoint from,
+                             SubpixelPoint to,
+                             bool topWasClipped)
 {
     auto dx = to.x - from.x;
     auto dy = to.y - from.y;
@@ -167,8 +177,8 @@ void EdgeStepper::walk(SubpixelPoint from, SubpixelPoint to, bool topWasClipped)
     }
 
     auto upward = from.y <= to.y;
-    auto points = upward ? stepAlongMajorAxis(from, to, steep, topWasClipped)
-                         : stepAlongMajorAxis(to, from, steep, topWasClipped);
+    auto& points = upward ? stepAlongMajorAxis(from, to, steep, topWasClipped)
+                          : stepAlongMajorAxis(to, from, steep, topWasClipped);
 
     if (!upward)
         std::reverse(points.begin(), points.end());
@@ -177,12 +187,14 @@ void EdgeStepper::walk(SubpixelPoint from, SubpixelPoint to, bool topWasClipped)
         addWithinCell(points[i - 1], points[i]);
 }
 
-Points EdgeStepper::stepAlongMajorAxis(SubpixelPoint start,
-                                       SubpixelPoint end,
-                                       bool steep,
-                                       bool topWasClipped) const
+Points& EdgeStepper::Impl::stepAlongMajorAxis(SubpixelPoint start,
+                                              SubpixelPoint end,
+                                              bool steep,
+                                              bool topWasClipped)
 {
-    auto points = Points {start};
+    auto& points = majorSteps;
+    points.clear();
+    points.add(start);
     auto dx = end.x - start.x;
     auto dy = end.y - start.y;
 
@@ -217,18 +229,20 @@ Points EdgeStepper::stepAlongMajorAxis(SubpixelPoint start,
     if (dx == 0 || dy == 0)
         return points;
 
-    return addMinorCrossings(points, start, end, steep);
+    return addMinorCrossings(start, end, steep);
 }
 
-Points EdgeStepper::addMinorCrossings(const Points& points,
-                                      SubpixelPoint start,
-                                      SubpixelPoint end,
-                                      bool steep) const
+Points& EdgeStepper::Impl::addMinorCrossings(SubpixelPoint start,
+                                             SubpixelPoint end,
+                                             bool steep)
 {
+    const auto& points = majorSteps;
+    auto& out = allSteps;
     auto dx = end.x - start.x;
     auto dy = end.y - start.y;
     auto inverseSlope = steep ? (dy * unit) / abs(dx) : (dx * unit) / abs(dy);
-    auto out = Points {points[0]};
+    out.clear();
+    out.add(points[0]);
 
     for (auto i = 1; i < points.size(); ++i)
     {
@@ -262,15 +276,9 @@ Points EdgeStepper::addMinorCrossings(const Points& points,
     return out;
 }
 
-void EdgeStepper::addWithinCell(SubpixelPoint from, SubpixelPoint to)
+void EdgeStepper::Impl::addWithinCell(SubpixelPoint from, SubpixelPoint to)
 {
-    struct Cut
-    {
-        std::int64_t alongNumerator, alongDenominator;
-        std::int64_t x, y;
-    };
-
-    auto cuts = Vector<Cut> {};
+    cuts.clear();
     auto dx = to.x - from.x;
     auto dy = to.y - from.y;
     auto [xLo, xHi] = std::minmax(from.x, to.x);
@@ -315,23 +323,54 @@ void EdgeStepper::addWithinCell(SubpixelPoint from, SubpixelPoint to)
     addPiece(previous, to);
 }
 
-void EdgeStepper::addPiece(SubpixelPoint from, SubpixelPoint to)
+void EdgeStepper::Impl::addPiece(SubpixelPoint from, SubpixelPoint to)
 {
     if (from.y == to.y)
         return;
 
-    auto row = floorDiv(std::min(from.y, to.y), unit);
+    auto row = rowOf(from.y, to.y);
 
     if (row < 0 || row >= height)
         return;
 
     auto right = width * unit;
-    pieces.rows[(int) row].add({std::clamp(from.x, std::int64_t {0}, right),
-                                from.y,
-                                std::clamp(to.x, std::int64_t {0}, right),
-                                to.y});
+    piecesByEdge.add({std::clamp(from.x, std::int64_t {0}, right),
+                      from.y,
+                      std::clamp(to.x, std::int64_t {0}, right),
+                      to.y});
 }
-} // namespace
+
+void EdgeStepper::Impl::piecesByRow(EdgePieces& result) const
+{
+    result.width = width;
+    result.height = height;
+    result.pieces.resize(piecesByEdge.size());
+    result.rowStarts.assign(height + 1, 0);
+
+    auto& starts = result.rowStarts;
+
+    for (const auto& piece: piecesByEdge)
+        ++starts[piece.row()];
+
+    std::partial_sum(starts.begin(), starts.end(), starts.begin());
+
+    // Each row fills from its end, so going backwards keeps the edges' order.
+    for (auto i = piecesByEdge.size() - 1; i >= 0; --i)
+    {
+        const auto& piece = piecesByEdge[i];
+        result.pieces[--starts[piece.row()]] = piece;
+    }
+}
+
+int EdgePiece::row() const
+{
+    return rowOf(y0, y1);
+}
+
+RowPieces EdgePieces::row(int r) const
+{
+    return RowPieces {pieces}.between(rowStarts[r], rowStarts[r + 1]);
+}
 
 std::int64_t snapToSubpixel(double v)
 {
@@ -342,12 +381,52 @@ std::int64_t snapToSubpixel(double v)
 
 EdgePieces buildEdgePieces(const Vector<Polygon>& polygons, int width, int height)
 {
-    auto stepper = EdgeStepper {width, height};
+    auto result = EdgePieces {};
+    EdgeStepper {}.build(polygons, width, height, result);
 
-    for (const auto& polygon: polygons)
-        for (auto i = 0; i < polygon.size(); ++i)
-            stepper.addEdge(polygon[i], polygon[(i + 1) % polygon.size()]);
+    return result;
+}
 
-    return std::move(stepper.pieces);
+EdgeStepper::EdgeStepper() = default;
+
+void EdgeStepper::clear()
+{
+    impl->piecesByEdge.clear();
+}
+
+void EdgeStepper::step(const Vector<Polygon>& polygons,
+                       const EdgeRange& edges,
+                       int width,
+                       int height)
+{
+    impl->width = width;
+    impl->height = height;
+
+    const auto& [first, end] = edges;
+
+    for (auto p = first.polygon; p < polygons.size() && p <= end.polygon; ++p)
+    {
+        const auto& polygon = polygons[p];
+        auto from = p == first.polygon ? first.edge : 0;
+        auto to = p == end.polygon ? end.edge : polygon.size();
+
+        for (auto i = from; i < to; ++i)
+            impl->addEdge(polygon[i], polygon[(i + 1) % polygon.size()]);
+    }
+}
+
+const Vector<EdgePiece>& EdgeStepper::getPieces() const
+{
+    return impl->piecesByEdge;
+}
+
+void EdgeStepper::build(const Vector<Polygon>& polygons,
+                        int width,
+                        int height,
+                        EdgePieces& result)
+{
+    clear();
+    step(polygons, {.end = {.polygon = polygons.size()}}, width, height);
+    impl->piecesByRow(result);
 }
 } // namespace eacp::Canvas

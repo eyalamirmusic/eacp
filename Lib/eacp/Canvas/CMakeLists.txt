@@ -12,6 +12,7 @@ target_sources(eacp-canvas PRIVATE
         Gradient.cpp
         Hairline.cpp
         Mask.cpp
+        ParallelRasterizer.cpp
         Path.cpp
         Rasterizer.cpp
         RectRaster.cpp

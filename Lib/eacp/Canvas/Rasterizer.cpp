@@ -2,7 +2,15 @@
 
 namespace eacp::Canvas
 {
-Mask rasterize(const Path& path, FillRule rule, int width, int height)
+namespace
+{
+struct FlatPath
+{
+    Vector<Polygon> polygons;
+    std::optional<SubpixelBox> box {};
+};
+
+FlatPath flattenOrFindBox(const Path& path)
 {
     auto hasCurves = false;
 
@@ -10,13 +18,35 @@ Mask rasterize(const Path& path, FillRule rule, int width, int height)
         hasCurves =
             hasCurves || element.verb == Verb::quad || element.verb == Verb::cubic;
 
-    auto polygons = flatten(path);
+    auto flat = FlatPath {.polygons = flatten(path)};
 
     if (!hasCurves)
-        if (auto box = findAxisAlignedBox(polygons))
-            return rasterizeBox(*box, width, height);
+        flat.box = findAxisAlignedBox(flat.polygons);
 
-    return accumulateCoverage(buildEdgePieces(polygons, width, height), rule);
+    return flat;
+}
+} // namespace
+
+Mask rasterize(const Path& path, FillRule rule, int width, int height)
+{
+    auto flat = flattenOrFindBox(path);
+
+    if (flat.box)
+        return rasterizeBox(*flat.box, width, height);
+
+    return accumulateCoverage(buildEdgePieces(flat.polygons, width, height), rule);
+}
+
+UnfinishedMask beginRasterize(const Path& path, FillRule rule, int width, int height)
+{
+    auto flat = flattenOrFindBox(path);
+
+    if (flat.box)
+        return {.mask = rasterizeBox(*flat.box, width, height)};
+
+    return {.mask = Mask {width, height},
+            .polygons = std::move(flat.polygons),
+            .rule = rule};
 }
 
 Mask rasterize(const Vector<Polygon>& polygons, FillRule rule, int width, int height)

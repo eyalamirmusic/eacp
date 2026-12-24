@@ -44,7 +44,7 @@ constexpr int coverageUsedWord = 30;
 
 // The pairs of a row's pieces whose x extents meet and whose y extents overlap:
 // only they can cross, so this bounds the crossings the kernel stores.
-std::int64_t coverageCrossingBound(const Vector<Canvas::EdgePiece>& rowPieces);
+std::int64_t coverageCrossingBound(const Canvas::RowPieces& rowPieces);
 
 // Per pixel row, the scratch words of a row of `pieces` edge pieces with at most
 // `crossings` crossings and a window `columns` wide.
@@ -54,7 +54,7 @@ std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int column
 // its loops: its phases, every pair test, every slab boundary a crossing can
 // add, every piece in every slab, every column a run can cross and every
 // column of the window.
-double coverageWorkBound(const Vector<Canvas::EdgePiece>& rowPieces,
+double coverageWorkBound(const Canvas::RowPieces& rowPieces,
                          std::int64_t crossings,
                          int columns);
 
