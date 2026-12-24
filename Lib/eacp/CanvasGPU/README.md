@@ -212,7 +212,11 @@ then takes the largest share of the time.
 Every scratch index must stay inside the row's own words, even in a branch
 whose value is discarded (both operands of `||` are evaluated): D3D12 binds
 the buffers as root descriptors, with no bounds check, and a read outside
-them can remove the device.
+them can remove the device. The same holds in a phase the thread is not in:
+a piece number is clamped to the row's pieces before it indexes `pieces` or
+`scratch`, a row without pieces reads record 0, and `pieces` holds at least
+one `uint4`. The paint kernel's pixel stays inside its rectangle for threads
+past the count.
 
 Where crossings in a slab tie on all of (x sum, x at the bottom, x at the top,
 direction), the kernel keeps them in piece order; `std::sort` may order them

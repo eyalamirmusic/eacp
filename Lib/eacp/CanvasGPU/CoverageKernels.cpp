@@ -493,6 +493,11 @@ void CoverageKernel::define()
     auto coverBase = var(runBase.get() + runWords * n.get());
     auto areaBase = var(coverBase.get() + columns.get() + 1u);
 
+    // Record 0 for a piece the row does not have, which a phase the thread is
+    // not in may still name.
+    auto pieceRecord = [&](const Int& piece)
+    { return select(toUInt(piece) < n.get(), first.get() + toUInt(piece), 0u); };
+
     auto stateAt = var(slot.get() * unsignedInteger(coverageStateWords));
 
     auto load = [&](int word)
@@ -612,8 +617,8 @@ void CoverageKernel::define()
         auto from = var(scratch[runWord(piece, 0u)]);
         auto to = var(scratch[runWord(piece, 1u)]);
         auto sign = var(scratch[runWord(piece, 2u)]);
-        auto pxs = var(pieceXs(first.get() + toUInt(piece)));
-        auto pys = var(pieceYs(first.get() + toUInt(piece), rowBase.get()));
+        auto pxs = var(pieceXs(pieceRecord(piece)));
+        auto pys = var(pieceYs(pieceRecord(piece), rowBase.get()));
         auto xFrom = var(xAt(pxs.get(), pys.get(), from.get()));
         auto xTo = var(xAt(pxs.get(), pys.get(), to.get()));
 
@@ -730,8 +735,8 @@ void CoverageKernel::define()
                          toUInt(i.get()) < n.get(),
                          [&]
                          {
-                             auto pys = var(pieceYs(first.get() + toUInt(i.get()),
-                                                    rowBase.get()));
+                             auto pys =
+                                 var(pieceYs(pieceRecord(i.get()), rowBase.get()));
                              setYs(i.get() * 2, pys.get().x());
                              setYs(i.get() * 2 + 1, pys.get().y());
                              write(scratch,
@@ -774,8 +779,8 @@ void CoverageKernel::define()
                                 {
                                     spent = (int) CoverageCost::pairRejectStep;
 
-                                    auto ai = var(first.get() + toUInt(i.get()));
-                                    auto bi = var(first.get() + toUInt(j.get()));
+                                    auto ai = var(pieceRecord(i.get()));
+                                    auto bi = var(pieceRecord(j.get()));
                                     auto ap = var(pieces.read4(ai.get()));
                                     auto bp = var(pieces.read4(bi.get()));
                                     auto a = ap.get();
@@ -1004,33 +1009,34 @@ void CoverageKernel::define()
                          i.get() < active.get(),
                          [&]
                          {
-                             auto piece = var(activeAt(i.get()));
-                             auto pys = var(pieceYs(
-                                 first.get() + toUInt(piece.get()), rowBase.get()));
+                             auto piece = var(
+                                 max(min(activeAt(i.get()), toInt(n.get()) - 1), 0));
+                             auto pys = var(
+                                 pieceYs(pieceRecord(piece.get()), rowBase.get()));
                              auto top = var(slabTop());
                              auto spans =
                                  min(pys.get().x(), pys.get().y()) <= slabBottom()
                                  && max(pys.get().x(), pys.get().y()) >= top.get();
 
-                             ifThen(
-                                 spans,
-                                 [&]
-                                 {
-                                     spent = (int) CoverageCost::keepStep;
-                                     auto pxs = var(
-                                         pieceXs(first.get() + toUInt(piece.get())));
-                                     writeX(piece.get(), 0u, readX(piece.get(), 2u));
-                                     writeX(piece.get(),
-                                            2u,
-                                            xAt(pxs.get(), pys.get(), top.get()));
-                                     write(scratch,
-                                           pieceWord(piece.get(), 4u),
-                                           slab.get());
-                                     write(scratch,
-                                           at(activeBase, j.get()),
-                                           piece.get());
-                                     j += 1;
-                                 });
+                             ifThen(spans,
+                                    [&]
+                                    {
+                                        spent = (int) CoverageCost::keepStep;
+                                        auto pxs =
+                                            var(pieceXs(pieceRecord(piece.get())));
+                                        writeX(
+                                            piece.get(), 0u, readX(piece.get(), 2u));
+                                        writeX(piece.get(),
+                                               2u,
+                                               xAt(pxs.get(), pys.get(), top.get()));
+                                        write(scratch,
+                                              pieceWord(piece.get(), 4u),
+                                              slab.get());
+                                        write(scratch,
+                                              at(activeBase, j.get()),
+                                              piece.get());
+                                        j += 1;
+                                    });
 
                              i += 1;
                          },
@@ -1042,59 +1048,62 @@ void CoverageKernel::define()
                          });
                  });
 
-            when(addPhase,
-                 [&]
-                 {
-                     auto last = max(toInt(n.get()) - 1, 0);
-                     auto piece = var(
-                         pieces[orderBase.get() + toUInt(min(cursor.get(), last))]);
-                     auto pys = var(
-                         pieceYs(first.get() + toUInt(piece.get()), rowBase.get()));
-                     auto bottom = var(slabBottom());
-                     auto top = var(slabTop());
+            when(
+                addPhase,
+                [&]
+                {
+                    auto last = max(toInt(n.get()) - 1, 0);
+                    auto orderAt =
+                        var(select(n.get() > 0u,
+                                   orderBase.get() + toUInt(min(cursor.get(), last)),
+                                   0u));
+                    auto piece = var(max(min(pieces[orderAt.get()], last), 0));
+                    auto pys = var(pieceYs(pieceRecord(piece.get()), rowBase.get()));
+                    auto bottom = var(slabBottom());
+                    auto top = var(slabTop());
 
-                     ifThen(
-                         toUInt(cursor.get()) < n.get()
-                             && min(pys.get().x(), pys.get().y()) <= bottom.get(),
-                         [&]
-                         {
-                             auto spans =
-                                 max(pys.get().x(), pys.get().y()) >= top.get();
-                             auto isNew = spans
-                                          && scratch[pieceWord(piece.get(), 4u)]
-                                                 != slab.get();
+                    ifThen(
+                        toUInt(cursor.get()) < n.get()
+                            && min(pys.get().x(), pys.get().y()) <= bottom.get(),
+                        [&]
+                        {
+                            auto spans =
+                                max(pys.get().x(), pys.get().y()) >= top.get();
+                            auto isNew =
+                                spans
+                                && scratch[pieceWord(piece.get(), 4u)] != slab.get();
 
-                             ifThen(
-                                 isNew,
-                                 [&]
-                                 {
-                                     spent = (int) CoverageCost::addStep;
-                                     auto pxs = var(
-                                         pieceXs(first.get() + toUInt(piece.get())));
-                                     writeX(piece.get(),
-                                            0u,
-                                            xAt(pxs.get(), pys.get(), bottom.get()));
-                                     writeX(piece.get(),
-                                            2u,
-                                            xAt(pxs.get(), pys.get(), top.get()));
-                                     write(scratch,
-                                           pieceWord(piece.get(), 4u),
-                                           slab.get());
-                                     write(scratch,
-                                           at(activeBase, active.get()),
-                                           piece.get());
-                                     active += 1;
-                                 });
+                            ifThen(isNew,
+                                   [&]
+                                   {
+                                       spent = (int) CoverageCost::addStep;
+                                       auto pxs =
+                                           var(pieceXs(pieceRecord(piece.get())));
+                                       writeX(
+                                           piece.get(),
+                                           0u,
+                                           xAt(pxs.get(), pys.get(), bottom.get()));
+                                       writeX(piece.get(),
+                                              2u,
+                                              xAt(pxs.get(), pys.get(), top.get()));
+                                       write(scratch,
+                                             pieceWord(piece.get(), 4u),
+                                             slab.get());
+                                       write(scratch,
+                                             at(activeBase, active.get()),
+                                             piece.get());
+                                       active += 1;
+                                   });
 
-                             cursor += 1;
-                         },
-                         [&]
-                         {
-                             phase = (int) sortPhase;
-                             i = 1;
-                             sortAt = -1;
-                         });
-                 });
+                            cursor += 1;
+                        },
+                        [&]
+                        {
+                            phase = (int) sortPhase;
+                            i = 1;
+                            sortAt = -1;
+                        });
+                });
 
             // Insertion sort of the active pieces, kept in the last slab's order.
             when(sortPhase,
@@ -1398,10 +1407,11 @@ PaintKernel::PaintKernel()
 
 void PaintKernel::define()
 {
-    auto index = var(threadId() + firstPixel);
+    auto thread = var(threadId() + firstPixel);
+    auto index = var(select(thread.get() < pixelCount, thread.get(), firstPixel));
 
     ifThen(
-        index.get() < pixelCount,
+        thread.get() < pixelCount,
         [&]
         {
             auto x = var(rectLeft + index.get() % rectWidth);

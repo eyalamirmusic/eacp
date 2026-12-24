@@ -187,7 +187,7 @@ public:
         rows = rowsToUse;
         uploaded = uploadedToUse;
 
-        if (pieces.empty())
+        while (pieces.size() < 4)
             pieces.add(0);
 
         if (rows.empty())
@@ -327,9 +327,12 @@ private:
 struct GrowingBuffer
 {
     explicit GrowingBuffer(GPU::Device& device)
-        : buffer(device.makeBuffer(4))
+        : buffer(device.makeBuffer(smallest))
     {
     }
+
+    // A whole uint4, which a kernel may read at index 0.
+    static constexpr std::int64_t smallest = 16;
 
     void reserve(GPU::Device& device, std::int64_t bytes)
     {
@@ -351,7 +354,7 @@ struct GrowingBuffer
     }
 
     GPU::Buffer buffer;
-    std::int64_t capacity = 4;
+    std::int64_t capacity = smallest;
 };
 
 class DeviceEngine final : public ComputeCanvas::Engine
