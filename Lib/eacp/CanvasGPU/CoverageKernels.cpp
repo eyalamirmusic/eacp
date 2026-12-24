@@ -1,5 +1,7 @@
 #include "CoverageKernels.h"
 
+#include <eacp/Canvas/Hairline.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -1400,6 +1402,340 @@ void CoverageKernel::define()
     store(usedWord, grant.get() - fuel.get());
 }
 
+HairlineKernel::HairlineKernel()
+{
+    compile();
+}
+
+void HairlineKernel::define()
+{
+    using namespace HairlineWord;
+
+    constexpr auto one = Canvas::hairlineOne;
+    constexpr auto half = Canvas::hairlinePositionBits / 2;
+    constexpr auto halfMask = (1 << half) - 1;
+    constexpr auto toCoverage = Canvas::hairlinePositionBits - 8;
+
+    auto integer = [&](int value)
+    { return toInt(unsignedInteger((unsigned) value)); };
+
+    // Canvas's cornerArea: floor((run * run + slope) / (2 * slope)) in words.
+    auto cornerArea = function<UInt(UInt, UInt)>(
+        "hairlineCornerArea",
+        [&](UInt run, UInt slope)
+        {
+            auto high = var(run >> 12u);
+            auto low = var(run & 0xFFFu);
+            auto top = var(high.get() * high.get());
+            auto middle = var(2u * high.get() * low.get());
+            auto bottom = var(low.get() * low.get() + slope);
+            auto lowWord = var(bottom.get() + ((middle.get() & 0xFFFFFu) << 12u));
+            auto carry = var(select(lowWord.get() < bottom.get(), 1u, 0u));
+            auto withTop = var(lowWord.get() + ((top.get() & 0xFFu) << 24u));
+            carry += select(withTop.get() < lowWord.get(), 1u, 0u);
+            lowWord = withTop.get();
+            auto highWord =
+                var((middle.get() >> 20u) + (top.get() >> 8u) + carry.get());
+            auto divisor = var(2u * slope);
+            auto quotient = var(highWord.get() / divisor.get());
+            auto rest = var(highWord.get() % divisor.get());
+
+            for (auto shift: {28u, 21u, 14u, 7u, 0u})
+            {
+                auto bits = shift == 28u ? 4u : 7u;
+                auto next = var((rest.get() << bits)
+                                | ((lowWord.get() >> shift) & ((1u << bits) - 1u)));
+                quotient = (quotient.get() << bits) + next.get() / divisor.get();
+                rest = next.get() % divisor.get();
+            }
+
+            return quotient.get();
+        });
+
+    auto areaBelow = [&](const Int& offset, const Int& slope)
+    {
+        auto low = var(offset - (slope >> 1));
+        auto high = var(low.get() + slope);
+        auto area = var(offset);
+
+        ifThen(
+            high.get() <= 0,
+            [&] { area = integer(0); },
+            [&]
+            {
+                ifThen(
+                    low.get() >= one,
+                    [&] { area = integer(one); },
+                    [&]
+                    {
+                        ifThen(
+                            low.get() < 0,
+                            [&]
+                            {
+                                area = toInt(
+                                    cornerArea(toUInt(high.get()), toUInt(slope)));
+                            },
+                            [&]
+                            {
+                                ifThen(high.get() > one,
+                                       [&]
+                                       {
+                                           area = one
+                                                  - toInt(cornerArea(
+                                                      toUInt(one - low.get()),
+                                                      toUInt(slope)));
+                                       });
+                            });
+                    });
+            });
+
+        return area.get();
+    };
+
+    auto item = var(threadId() + firstItem);
+
+    ifThen(
+        item.get() < itemEnd,
+        [&]
+        {
+            auto low = var(0u);
+            auto high = var(recordCount - 1u);
+
+            loop(low.get() < high.get(),
+                 [&]
+                 {
+                     auto middle = var((low.get() + high.get() + 1u) >> 1u);
+                     ifThen(
+                         hairline[prefixBase + middle.get()] <= item.get(),
+                         [&] { low = middle.get(); },
+                         [&] { high = middle.get() - 1u; });
+                 });
+
+            auto record =
+                var(recordBase + low.get() * unsignedInteger(hairlineRecordWords));
+            auto k = var(toInt(item.get() - hairline[prefixBase + low.get()]));
+            auto field = [&](int word)
+            { return hairline[record.get() + (unsigned) word]; };
+            auto signedField = [&](int word) { return toInt(field(word)); };
+            auto unpack = [&](const UInt& base, const UInt& index)
+            {
+                return (hairline[base + (index >> 1u)] >> ((index & 1u) * 16u))
+                       & 0xFFFFu;
+            };
+            auto width = var(toInt(canvasWidth));
+            auto height = var(toInt(canvasHeight));
+
+            // Accumulator::add, into the window's words.
+            auto add =
+                [&](const Int& x, const Int& y, const UInt& value, const Bool& whole)
+            {
+                auto px = var(x);
+                auto py = var(y);
+                auto sx = var(toUInt(px.get()) - sumsLeft);
+                auto sy = var(toUInt(height.get() - 1 - py.get()) - sumsTop);
+
+                ifThen(value != 0u && px.get() >= 0 && py.get() >= 0
+                           && px.get() < width.get() && py.get() < height.get()
+                           && sx.get() < sumsWidth && sy.get() < sumsRows,
+                       [&]
+                       {
+                           auto at = var(sumsBase
+                                         + (sy.get() * sumsWidth + sx.get())
+                                               * unsignedInteger(hairlineSumWords));
+                           ifThen(
+                               whole,
+                               [&]
+                               {
+                                   atomicMax(sums, at.get(), value);
+                                   atomicAdd(sums, at.get() + 1u, value);
+                               },
+                               [&] { atomicAdd(sums, at.get() + 2u, value); });
+                       });
+            };
+
+            ifThen(
+                field(kind) == segmentKind,
+                [&]
+                {
+                    auto column = var(signedField(itemFirst) + k.get());
+                    auto step = var(column.get() - signedField(first));
+
+                    // hairlineCentre.
+                    auto stepFraction_ = var(signedField(stepFraction));
+                    auto stepWhole_ = var(signedField(stepWhole));
+                    auto fractionPart = var(
+                        (step.get() * (stepFraction_.get() >> half)
+                         + ((step.get() * (stepFraction_.get() & halfMask)) >> half))
+                        >> half);
+                    auto rest = var(signedField(centre)
+                                    + step.get() * (stepWhole_.get() & halfMask)
+                                    + fractionPart.get());
+                    auto scaled = var(step.get() * (stepWhole_.get() >> half)
+                                      + (rest.get() >> half));
+                    auto centreRow =
+                        var(signedField(origin) + (scaled.get() >> half));
+                    auto fraction = var(((scaled.get() & halfMask) << half)
+                                        | (rest.get() & halfMask));
+
+                    auto halfThickness_ = var(signedField(halfThickness));
+                    auto slope_ = var(signedField(slope));
+                    auto isLevel = var(field(level) != 0u);
+                    auto lowest = var((fraction.get() - 2 * halfThickness_.get())
+                                      >> Canvas::hairlinePositionBits);
+                    auto highest =
+                        var((fraction.get() + 2 * halfThickness_.get() + (one - 1))
+                            >> Canvas::hairlinePositionBits);
+                    auto isStart = var(column.get() == signedField(startColumn));
+                    auto atEnd =
+                        var(isStart.get() || column.get() == signedField(endColumn));
+                    auto endFirstRow = var(select(
+                        isStart.get(), signedField(startRow), signedField(endRow)));
+                    auto endBase = var(record.get()
+                                       + select(isStart.get(),
+                                                unsignedInteger(startValues),
+                                                unsignedInteger(endValues)));
+                    auto isYMajor = var(field(yMajor) != 0u);
+                    auto minorSize =
+                        var(select(isYMajor.get(), width.get(), height.get()));
+
+                    // hairlineProfile.
+                    auto profile = [&](const Int& row)
+                    {
+                        auto value = var(integer(0));
+                        auto rowStart = var(row * one);
+
+                        ifThen(
+                            isLevel.get(),
+                            [&]
+                            {
+                                auto top = var(fraction.get() + one / 2);
+                                auto upperRow = var(((top.get() + (one - 1))
+                                                     >> Canvas::hairlinePositionBits)
+                                                    - 1);
+                                auto upperArea =
+                                    var(top.get() - upperRow.get() * one);
+                                auto upperValue =
+                                    var(select(upperArea.get() >= one,
+                                               integer(256),
+                                               (upperArea.get() >> toCoverage) + 1));
+                                value = select(row == upperRow.get(),
+                                               upperValue.get(),
+                                               select(row == upperRow.get() - 1,
+                                                      256 - upperValue.get(),
+                                                      integer(0)));
+                            },
+                            [&]
+                            {
+                                auto upper =
+                                    var(fraction.get() + halfThickness_.get()
+                                        - rowStart.get());
+                                auto lower =
+                                    var(fraction.get() - halfThickness_.get()
+                                        - rowStart.get());
+
+                                ifThen(
+                                    slope_.get() == 0,
+                                    [&]
+                                    {
+                                        auto clampedUpper =
+                                            min(max(upper.get(), integer(0)),
+                                                integer(one));
+                                        auto clampedLower =
+                                            min(max(lower.get(), integer(0)),
+                                                integer(one));
+                                        value = (clampedUpper - clampedLower)
+                                                >> toCoverage;
+                                    },
+                                    [&]
+                                    {
+                                        auto upperArea = var(
+                                            areaBelow(upper.get(), slope_.get()));
+                                        auto lowerArea = var(
+                                            areaBelow(lower.get(), slope_.get()));
+                                        value = (upperArea.get() - lowerArea.get())
+                                                >> toCoverage;
+                                    });
+                            });
+
+                        return value.get();
+                    };
+
+                    auto row = var(lowest.get());
+
+                    loop(row.get() <= highest.get(),
+                         [&]
+                         {
+                             auto minor = var(centreRow.get() + row.get());
+
+                             ifThen(
+                                 minor.get() >= 0 && minor.get() < minorSize.get(),
+                                 [&]
+                                 {
+                                     auto value = var(0u);
+
+                                     ifThen(
+                                         atEnd.get(),
+                                         [&]
+                                         {
+                                             auto index = var(minor.get()
+                                                              - endFirstRow.get());
+                                             ifThen(index.get() >= 0
+                                                        && index.get() < 6,
+                                                    [&]
+                                                    {
+                                                        value = unpack(
+                                                            endBase.get(),
+                                                            min(toUInt(index.get()),
+                                                                5u));
+                                                    });
+                                         },
+                                         [&]
+                                         {
+                                             auto p = var(profile(row.get()));
+                                             value = unpack(
+                                                 tableBase,
+                                                 toUInt(min(max(p.get(), integer(0)),
+                                                            integer(256))));
+                                         });
+
+                                     add(select(isYMajor.get(),
+                                                minor.get(),
+                                                column.get()),
+                                         select(isYMajor.get(),
+                                                column.get(),
+                                                minor.get()),
+                                         value.get(),
+                                         !atEnd.get());
+                                 });
+
+                             row += 1;
+                         });
+                },
+                [&]
+                {
+                    auto left_ = var(signedField(left));
+                    auto columns = var(signedField(right) - left_.get() + 1);
+                    auto px = var(left_.get() + k.get() % columns.get());
+                    auto py = var(signedField(itemFirst) + k.get() / columns.get());
+                    auto classOf = [&](const Int& pixel, int firstWord, int lastWord)
+                    {
+                        return select(pixel == signedField(firstWord),
+                                      integer(0),
+                                      select(pixel == signedField(lastWord),
+                                             integer(2),
+                                             integer(1)));
+                    };
+                    auto index =
+                        var(toUInt(classOf(py.get(), firstRow, lastRow) * 3
+                                   + classOf(px.get(), firstColumn, lastColumn)));
+                    add(px.get(),
+                        py.get(),
+                        unpack(record.get() + unsignedInteger(values), index.get()),
+                        unsignedInteger(1u) != 0u);
+                });
+        });
+}
+
 PaintKernel::PaintKernel()
 {
     compile();
@@ -1426,6 +1762,36 @@ void PaintKernel::define()
                                  coverageBase + wy.get() * windowWidth + wx.get(),
                                  0u));
             auto source = var(select(inside.get() != 0u, coverage[at.get()], 0u));
+            auto sumsAt = var(
+                select(resolveSums != 0u || mode == ribbonMode,
+                       sumsBase
+                           + ((y.get() - sumsTop) * sumsWidth + (x.get() - sumsLeft))
+                                 * unsignedInteger(hairlineSumWords),
+                       0u));
+
+            ifThen(resolveSums != 0u,
+                   [&]
+                   {
+                       auto at = sumsAt.get();
+                       auto largest = var(sums.load(at));
+                       auto line =
+                           var(min(largest.get()
+                                       + ((sums.load(at + 1u) - largest.get()) >> 2u)
+                                       + sums.load(at + 2u),
+                                   255u));
+                       auto ribbon = var(min(sums.load(at + 3u), 255u));
+                       auto scaled = var((hairline[tableBase + (ribbon.get() >> 1u)]
+                                          >> ((ribbon.get() & 1u) * 16u))
+                                         & 0xFFFFu);
+                       source = min(line.get() + scaled.get(), 255u);
+
+                       for (auto word = 0u; word < (unsigned) hairlineSumWords;
+                            ++word)
+                           write(sums, at + word, 0u);
+                   });
+
+            ifThen(mode == ribbonMode && source.get() != 0u,
+                   [&] { atomicAdd(sums, sumsAt.get() + 3u, source.get()); });
 
             auto slotPixel = var(clipBase + i);
 

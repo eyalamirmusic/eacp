@@ -290,12 +290,6 @@ concept Strokes = requires(CanvasType canvas, Path path) {
     canvas.stroke(path, StrokeStyle {}, Transform {});
 };
 
-// A canvas whose stroke returns false for a line it does not draw.
-template <typename CanvasType>
-concept StrokesSome = requires(CanvasType canvas, Path path) {
-    { canvas.stroke(path, StrokeStyle {}, Transform {}) } -> std::same_as<bool>;
-};
-
 template <typename CanvasType>
 concept StrokesInColor =
     requires(CanvasType canvas) { canvas.setStrokeColor(0.0, 0.0, 0.0, 1.0); };
@@ -399,12 +393,7 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
         }
         else if (command == "stroke")
         {
-            if constexpr (StrokesSome<CanvasType>)
-            {
-                if (!canvas.stroke(path, strokeState.style, strokeState.transform))
-                    return false;
-            }
-            else if constexpr (Strokes<CanvasType>)
+            if constexpr (Strokes<CanvasType>)
                 canvas.stroke(path, strokeState.style, strokeState.transform);
             else if (auto device = deviceStroke(
                          path, strokeState.style, strokeState.transform))

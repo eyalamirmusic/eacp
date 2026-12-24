@@ -19,10 +19,14 @@ using namespace Canvas;
 // the canvas (rows from the top), whose coverage within the window comes from
 // the kernel's coverage or the uploaded words at `base`. With `gradient`,
 // GradientKernel over that rectangle, its record at word `base` of the
-// gradient records.
+// gradient records. With `hairline`, the hairline kernel's items
+// [first, first + count) of a thin stroke's block at `base` instead, into the
+// window's words of `how`.
 struct ComputeCanvas::PaintCall
 {
     bool gradient = false;
+    bool hairline = false;
+    std::uint32_t records = 0;
     bool uploaded = false;
     ComputeCanvas::Paint how;
     std::uint32_t base = 0;
@@ -92,6 +96,43 @@ void setPaint(Kernel& kernel, const PaintCall& paint, int width, std::int64_t fi
     kernel.blend = paint.how.blend;
     kernel.clipBase = paint.how.clipBase;
     kernel.sourceClipBase = paint.how.sourceClipBase;
+    kernel.resolveSums = paint.how.resolveSums;
+    kernel.sumsBase = paint.how.sumsBase;
+    kernel.sumsLeft = (unsigned) paint.how.sumsLeft;
+    kernel.sumsTop = (unsigned) paint.how.sumsTop;
+    kernel.sumsWidth = (unsigned) paint.how.sumsWidth;
+    kernel.tableBase = paint.how.tableBase;
+}
+
+template <typename Kernel>
+void setHairline(
+    Kernel& kernel, const PaintCall& call, int width, int height, std::int64_t first)
+{
+    auto prefixAt = call.base + (std::uint32_t) hairlineTableWords;
+    kernel.firstItem = (unsigned) first;
+    kernel.itemEnd = (unsigned) (call.first + call.count);
+    kernel.recordCount = call.records;
+    kernel.tableBase = call.base;
+    kernel.prefixBase = prefixAt;
+    kernel.recordBase = prefixAt + ((call.records + 3u) & ~3u);
+    kernel.canvasWidth = (unsigned) width;
+    kernel.canvasHeight = (unsigned) height;
+    kernel.sumsBase = call.how.sumsBase;
+    kernel.sumsLeft = (unsigned) call.how.sumsLeft;
+    kernel.sumsTop = (unsigned) call.how.sumsTop;
+    kernel.sumsWidth = (unsigned) call.how.sumsWidth;
+    kernel.sumsRows = (unsigned) call.how.sumsRows;
+}
+
+// Dispatches of at most PaintKernel::paintPixels threads each.
+template <typename Dispatch>
+void inDispatches(const PaintCall& call, Dispatch&& dispatch)
+{
+    for (auto first = call.first; first < call.first + call.count;
+         first += PaintKernel::paintPixels)
+        dispatch(first,
+                 (int) std::min<std::int64_t>(PaintKernel::paintPixels,
+                                              call.first + call.count - first));
 }
 
 void setGradient(GradientKernel& kernel,
@@ -108,17 +149,6 @@ void setGradient(GradientKernel& kernel,
     kernel.record = call.base;
     kernel.clipBase = call.how.clipBase;
 }
-
-// Dispatches of at most PaintKernel::paintPixels threads each.
-template <typename Dispatch>
-void inDispatches(const PaintCall& call, Dispatch&& dispatch)
-{
-    for (auto first = call.first; first < call.first + call.count;
-         first += PaintKernel::paintPixels)
-        dispatch(first,
-                 (int) std::min<std::int64_t>(PaintKernel::paintPixels,
-                                              call.first + call.count - first));
-}
 } // namespace
 
 struct ComputeCanvas::Engine
@@ -126,14 +156,16 @@ struct ComputeCanvas::Engine
     virtual ~Engine() = default;
 
     // The rows of the next submissions, their state zeroed, the coverage words
-    // they write (kept from earlier submissions when it does not grow) and the
-    // coverage words uploaded from the CPU.
+    // they write (kept from earlier submissions when it does not grow), the
+    // coverage words uploaded from the CPU and thin strokes' blocks (kept when
+    // there are none).
     virtual void upload(const Vector<std::int32_t>& pieces,
                         const Vector<std::uint32_t>& rows,
                         std::int64_t scratchWords,
                         int slots,
                         std::int64_t coverageWords,
-                        const Vector<std::uint32_t>& uploaded) = 0;
+                        const Vector<std::uint32_t>& uploaded,
+                        const Vector<std::uint32_t>& hairline) = 0;
 
     // One submission: the coverage kernel over `items`, then every paint in
     // order; waits for it and returns its seconds, commit to completion.
@@ -146,6 +178,9 @@ struct ComputeCanvas::Engine
     // submissions; kept when there are no records.
     virtual void uploadGradients(const Vector<std::uint32_t>& records,
                                  const Vector<std::uint32_t>& ramps) = 0;
+
+    // Thin strokes' window words, replaced by `words` zeros.
+    virtual void growSums(std::int64_t words) = 0;
 
     // The clip buffer's slots of one word a pixel: grown to `slots`, keeping
     // the slots it had, or one slot read or written.
@@ -174,6 +209,8 @@ public:
         target.resize(width * height, 0u);
         gradientRecords.resize(gradientRecordWords, 0u);
         gradientRamps = gradientDitherWordsOf();
+        sums.resize(hairlineSumWords, 0u);
+        hairline.resize(hairlineTableWords, 0u);
     }
 
     void upload(const Vector<std::int32_t>& piecesToUse,
@@ -181,11 +218,15 @@ public:
                 std::int64_t scratchWords,
                 int slots,
                 std::int64_t coverageWords,
-                const Vector<std::uint32_t>& uploadedToUse) override
+                const Vector<std::uint32_t>& uploadedToUse,
+                const Vector<std::uint32_t>& hairlineToUse) override
     {
         pieces = piecesToUse;
         rows = rowsToUse;
         uploaded = uploadedToUse;
+
+        if (!hairlineToUse.empty())
+            hairline = hairlineToUse;
 
         while (pieces.size() < 4)
             pieces.add(0);
@@ -239,12 +280,29 @@ public:
                 continue;
             }
 
+            if (paint.hairline)
+            {
+                auto bindings = GPU::CpuCompute::Bindings {};
+                bindings.set(hairlineKernel.hairline, constSpanOf(hairline));
+                bindings.set(hairlineKernel.sums, spanOf(sums));
+                inDispatches(paint,
+                             [&](std::int64_t first, int threads)
+                             {
+                                 setHairline(
+                                     hairlineKernel, paint, width, height, first);
+                                 hairlineExecutor.dispatch(bindings, threads);
+                             });
+                continue;
+            }
+
             auto bindings = GPU::CpuCompute::Bindings {};
             bindings.set(paintKernel.coverage,
                          paint.uploaded ? constSpanOf(uploaded)
                                         : constSpanOf(coverage));
             bindings.set(paintKernel.clip, spanOf(clip));
             bindings.set(paintKernel.target, spanOf(target));
+            bindings.set(paintKernel.sums, spanOf(sums));
+            bindings.set(paintKernel.hairline, constSpanOf(hairline));
             inDispatches(paint,
                          [&](std::int64_t first, int threads)
                          {
@@ -266,6 +324,12 @@ public:
 
         gradientRecords = records;
         gradientRamps = ramps;
+    }
+
+    void growSums(std::int64_t words) override
+    {
+        sums.clear();
+        sums.resize((int) std::max<std::int64_t>(words, hairlineSumWords), 0u);
     }
 
     void growClip(int slots) override
@@ -308,11 +372,15 @@ private:
     CoverageKernel coverageKernel;
     PaintKernel paintKernel;
     GradientKernel gradientKernel;
+    HairlineKernel hairlineKernel;
     GPU::CpuCompute::Executor coverageExecutor {coverageKernel};
     GPU::CpuCompute::Executor paintExecutor {paintKernel};
     GPU::CpuCompute::Executor gradientExecutor {gradientKernel};
+    GPU::CpuCompute::Executor hairlineExecutor {hairlineKernel};
     Vector<std::uint32_t> gradientRecords;
     Vector<std::uint32_t> gradientRamps;
+    Vector<std::uint32_t> hairline;
+    Vector<std::uint32_t> sums;
     Vector<std::int32_t> pieces;
     Vector<std::uint32_t> rows;
     Vector<std::int32_t> scratch;
@@ -376,6 +444,8 @@ public:
         , uploaded(device)
         , gradientRecords(device)
         , gradientRamps(device)
+        , hairline(device)
+        , sums(device.makeBuffer(4 * hairlineSumWords))
     {
         auto zeros = Vector<std::uint32_t> {};
         zeros.resize(std::max(width * height, 1), 0u);
@@ -384,9 +454,14 @@ public:
         auto record = Vector<std::uint32_t> {};
         record.resize(gradientRecordWords, 0u);
         uploadGradients(record, gradientDitherWordsOf());
+        auto table = Vector<std::uint32_t> {};
+        table.resize(hairlineTableWords, 0u);
+        hairline.write(device, table);
+        sums.update(table.data(), 4 * hairlineSumWords);
         coverageKernel.prepare(device);
         paintKernel.prepare(device);
         gradientKernel.prepare(device);
+        hairlineKernel.prepare(device);
     }
 
     void upload(const Vector<std::int32_t>& piecesToUse,
@@ -394,11 +469,13 @@ public:
                 std::int64_t scratchWords,
                 int slots,
                 std::int64_t coverageWords,
-                const Vector<std::uint32_t>& uploadedToUse) override
+                const Vector<std::uint32_t>& uploadedToUse,
+                const Vector<std::uint32_t>& hairlineToUse) override
     {
         pieces.write(device, piecesToUse);
         rows.write(device, rowsToUse);
         uploaded.write(device, uploadedToUse);
+        hairline.write(device, hairlineToUse);
         scratch.reserve(device, 4 * std::max(scratchWords, std::int64_t {1}));
         coverage.reserve(device, 4 * std::max(coverageWords, std::int64_t {1}));
 
@@ -449,10 +526,26 @@ public:
                     continue;
                 }
 
+                if (paint.hairline)
+                {
+                    hairlineKernel.hairline = hairline.buffer;
+                    hairlineKernel.sums = sums;
+                    inDispatches(
+                        paint,
+                        [&](std::int64_t first, int threads)
+                        {
+                            setHairline(hairlineKernel, paint, width, height, first);
+                            pass.dispatch(hairlineKernel, threads);
+                        });
+                    continue;
+                }
+
                 paintKernel.coverage =
                     paint.uploaded ? uploaded.buffer : coverage.buffer;
                 paintKernel.clip = clip;
                 paintKernel.target = target;
+                paintKernel.sums = sums;
+                paintKernel.hairline = hairline.buffer;
                 inDispatches(paint,
                              [&](std::int64_t first, int threads)
                              {
@@ -483,6 +576,14 @@ public:
 
         gradientRecords.write(device, records);
         gradientRamps.write(device, ramps);
+    }
+
+    void growSums(std::int64_t words) override
+    {
+        auto zeros = Vector<std::uint32_t> {};
+        zeros.resize((int) std::max<std::int64_t>(words, hairlineSumWords), 0u);
+        sums = device.makeBuffer(4 * zeros.size());
+        sums.update(zeros.data(), 4 * zeros.size());
     }
 
     void growClip(int slots) override
@@ -555,10 +656,13 @@ private:
     GrowingBuffer uploaded;
     GrowingBuffer gradientRecords;
     GrowingBuffer gradientRamps;
+    GrowingBuffer hairline;
+    GPU::Buffer sums;
     Vector<std::int32_t> zeros;
     CoverageKernel coverageKernel;
     PaintKernel paintKernel;
     GradientKernel gradientKernel;
+    HairlineKernel hairlineKernel;
 };
 
 std::unique_ptr<ComputeCanvas::Engine>
@@ -667,6 +771,7 @@ struct ComputeCanvas::Batch
     Vector<PaintCall> paints;
     Vector<std::uint32_t> gradientRecords;
     Vector<std::uint32_t> gradientRamps;
+    Vector<std::uint32_t> hairline;
 
     int slots() const { return rows.size() / coverageRowWords; }
 
@@ -683,6 +788,7 @@ struct ComputeCanvas::Batch
         paints.clear();
         gradientRecords.clear();
         gradientRamps.clear();
+        hairline.clear();
     }
 
     // Rows [from, to) of the fill's band, writing coverage from `base` on.
@@ -777,7 +883,8 @@ std::string ComputeCanvas::deviceName()
 
 bool ComputeCanvas::Paint::paints() const
 {
-    return mode == PaintKernel::paintMode || mode == PaintKernel::colorMode;
+    return mode == PaintKernel::paintMode || mode == PaintKernel::colorMode
+           || mode == PaintKernel::ribbonMode;
 }
 
 const CoverageStatistics& ComputeCanvas::statistics() const
@@ -971,9 +1078,8 @@ bool coverRows(ComputeCanvas::Engine& engine,
 }
 } // namespace
 
-void ComputeCanvas::coverEdges(const EdgePieces& edges,
-                               FillRule rule,
-                               const Paint& how)
+void ComputeCanvas::coverEdges(
+    const EdgePieces& edges, FillRule rule, const Paint& how, int fromRow, int toRow)
 {
     auto planned = std::chrono::steady_clock::now();
     auto fill = Fill {};
@@ -984,7 +1090,7 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges,
     auto left = std::numeric_limits<std::int64_t>::max();
     auto right = std::numeric_limits<std::int64_t>::min();
 
-    for (auto row = 0; row < edges.height; ++row)
+    for (auto row = std::max(fromRow, 0); row < std::min(edges.height, toRow); ++row)
     {
         if (edges.rows[row].empty())
             continue;
@@ -1035,7 +1141,10 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges,
 }
 
 // Coverage worked out on the CPU, uploaded within its nonzero bounds.
-void ComputeCanvas::coverMask(const MaskWindow& window, const Paint& how)
+void ComputeCanvas::coverMask(const MaskWindow& window,
+                              const Paint& how,
+                              int fromRow,
+                              int toRow)
 {
     auto fill = Fill {};
     fill.how = how;
@@ -1045,8 +1154,12 @@ void ComputeCanvas::coverMask(const MaskWindow& window, const Paint& how)
     auto bottom = -1;
     auto leftmost = coverage.width;
     auto rightmost = -1;
+    auto firstY =
+        (int) std::max<std::int64_t>(0, (std::int64_t) height - toRow - window.top);
+    auto endY = (int) std::min<std::int64_t>(
+        coverage.height, (std::int64_t) height - fromRow - window.top);
 
-    for (auto y = 0; y < coverage.height; ++y)
+    for (auto y = firstY; y < endY; ++y)
     {
         const auto* row = coverage.pixels.data() + (std::int64_t) y * coverage.width;
         auto end = row + coverage.width;
@@ -1155,12 +1268,21 @@ void ComputeCanvas::flush() const
 {
     auto& b = *batch;
 
+    // Every thin stroke's words are zero again once its resolve has run.
+    if (!thinPending)
+        sumsUsed = 0;
+
     if (b.paints.empty())
         return;
 
     auto uploadStarted = std::chrono::steady_clock::now();
-    engine->upload(
-        b.pieces, b.rows, b.scratchWords, b.slots(), b.coverageWords, b.uploaded);
+    engine->upload(b.pieces,
+                   b.rows,
+                   b.scratchWords,
+                   b.slots(),
+                   b.coverageWords,
+                   b.uploaded,
+                   b.hairline);
     engine->uploadGradients(b.gradientRecords, b.gradientRamps);
     stats.uploadSeconds += secondsSince(uploadStarted);
 
@@ -1238,6 +1360,7 @@ void ComputeCanvas::runAlone(Fill& fill, const PaintCall& paint)
                            group.scratchWords,
                            group.slots(),
                            fill.windowPixels(),
+                           {},
                            {});
             stats.uploadSeconds += secondsSince(uploadStarted);
 
@@ -1253,7 +1376,7 @@ void ComputeCanvas::runAlone(Fill& fill, const PaintCall& paint)
     else
     {
         auto uploadStarted = std::chrono::steady_clock::now();
-        engine->upload({}, {}, 0, 0, 0, fill.uploaded);
+        engine->upload({}, {}, 0, 0, 0, fill.uploaded, {});
         stats.uploadSeconds += secondsSince(uploadStarted);
     }
 
@@ -1345,7 +1468,7 @@ void ComputeCanvas::fillRect(const Rect& rect)
     drawRect(rect, {});
 }
 
-bool ComputeCanvas::drawStroke(const Path& path,
+void ComputeCanvas::drawStroke(const Path& path,
                                const StrokeStyle& style,
                                const Transform& transform,
                                Paint how)
@@ -1353,20 +1476,491 @@ bool ComputeCanvas::drawStroke(const Path& path,
     auto device = deviceStroke(path, style, transform);
 
     if (!device)
-        return true;
+        return;
 
     if (device->thin)
-        return false;
-
-    drawPath(device->outline, FillRule::nonZero, how);
-    return true;
+        drawThin(*device, how);
+    else
+        drawPath(device->outline, FillRule::nonZero, how);
 }
 
-bool ComputeCanvas::stroke(const Path& path,
+void ComputeCanvas::stroke(const Path& path,
                            const StrokeStyle& style,
                            const Transform& transform)
 {
-    return drawStroke(path, style, transform, {});
+    drawStroke(path, style, transform, {});
+}
+
+namespace
+{
+// The contours of a thin stroke's curve ribbons, each filled on its own, as
+// Canvas::strokeCoverage splits them.
+Vector<Path> ribbonContours(const Path& ribbons)
+{
+    auto contours = Vector<Path> {};
+    auto contour = Path {};
+
+    auto finish = [&]
+    {
+        if (!contour.isEmpty())
+            contours.add(contour);
+
+        contour.clear();
+    };
+
+    for (const auto& element: ribbons.getElements())
+    {
+        const auto& p = element.points;
+
+        switch (element.verb)
+        {
+            case Verb::move:
+                finish();
+                contour.moveTo(p[0]);
+                break;
+            case Verb::line:
+                contour.lineTo(p[0]);
+                break;
+            case Verb::quad:
+                contour.quadTo(p[0], p[1]);
+                break;
+            case Verb::cubic:
+                contour.cubicTo(p[0], p[1], p[2]);
+                break;
+            case Verb::close:
+                contour.close();
+                break;
+        }
+    }
+
+    finish();
+    return contours;
+}
+
+void addPacked(Vector<std::uint32_t>& words, const std::uint16_t* values, int count)
+{
+    for (auto i = 0; i < count; i += 2)
+        words.add((std::uint32_t) values[i]
+                  | (i + 1 < count ? (std::uint32_t) values[i + 1] << 16 : 0u));
+}
+
+Vector<std::uint32_t> tableWords(const HairlineStroke& hairlines)
+{
+    auto words = Vector<std::uint32_t> {};
+    addPacked(words, hairlines.widthTable.data(), (int) hairlines.widthTable.size());
+
+    while (words.size() < hairlineTableWords)
+        words.add(0u);
+
+    return words;
+}
+
+void addSegmentRecord(Vector<std::uint32_t>& records,
+                      const HairlineSegment& segment,
+                      int itemFirst,
+                      int itemLast)
+{
+    auto at = records.size();
+
+    for (auto value: {HairlineWord::segmentKind,
+                      (std::uint32_t) segment.yMajor,
+                      (std::uint32_t) segment.level,
+                      (std::uint32_t) segment.first,
+                      (std::uint32_t) segment.last,
+                      (std::uint32_t) segment.startColumn,
+                      (std::uint32_t) segment.endColumn,
+                      (std::uint32_t) segment.origin,
+                      (std::uint32_t) segment.centre,
+                      (std::uint32_t) segment.stepWhole,
+                      (std::uint32_t) segment.stepFraction,
+                      (std::uint32_t) segment.slope,
+                      (std::uint32_t) segment.halfThickness,
+                      (std::uint32_t) segment.start.firstRow})
+        records.add(value);
+
+    addPacked(records, segment.start.values.data(), 6);
+    records.add((std::uint32_t) segment.end.firstRow);
+    addPacked(records, segment.end.values.data(), 6);
+    records.add((std::uint32_t) itemFirst);
+    records.add((std::uint32_t) itemLast);
+
+    while (records.size() < at + hairlineRecordWords)
+        records.add(0u);
+}
+
+void addRectangleRecord(Vector<std::uint32_t>& records,
+                        const HairlineRectangle& rectangle,
+                        int itemFirst,
+                        int itemLast)
+{
+    auto at = records.size();
+
+    for (auto value: {HairlineWord::rectangleKind,
+                      0u,
+                      0u,
+                      (std::uint32_t) rectangle.firstColumn,
+                      (std::uint32_t) rectangle.lastColumn,
+                      (std::uint32_t) rectangle.firstRow,
+                      (std::uint32_t) rectangle.lastRow,
+                      (std::uint32_t) rectangle.left,
+                      (std::uint32_t) rectangle.top,
+                      (std::uint32_t) rectangle.right,
+                      (std::uint32_t) rectangle.bottom})
+        records.add(value);
+
+    auto values = std::array<std::uint16_t, 9> {};
+
+    for (auto row = 0; row < 3; ++row)
+        for (auto column = 0; column < 3; ++column)
+            values[(std::size_t) (3 * row + column)] =
+                rectangle.values[(std::size_t) row][(std::size_t) column];
+
+    addPacked(records, values.data(), 9);
+
+    while (records.size() < at + HairlineWord::itemFirst)
+        records.add(0u);
+
+    records.add((std::uint32_t) itemFirst);
+    records.add((std::uint32_t) itemLast);
+
+    while (records.size() < at + hairlineRecordWords)
+        records.add(0u);
+}
+
+// Whether an x-major segment's band can reach rows [fromRow, toRow) over its
+// columns [itemFirst, itemLast): its centre moves one way along them.
+bool segmentReaches(const HairlineSegment& segment,
+                    int itemFirst,
+                    int itemLast,
+                    int fromRow,
+                    int toRow)
+{
+    auto a = hairlineCentre(segment, itemFirst - segment.first).row;
+    auto b = hairlineCentre(segment, itemLast - 1 - segment.first).row;
+    return std::min(a, b) - 2 < toRow && std::max(a, b) + 3 >= fromRow;
+}
+} // namespace
+
+// A thin stroke's curve ribbon contour, flattened, and its box when it takes
+// the box route, as Canvas::rasterize fills it.
+struct ComputeCanvas::ThinRibbon
+{
+    Vector<Polygon> polygons;
+    std::optional<SubpixelBox> box;
+};
+
+// Canvas::strokeCoverage of a thin stroke, through the clip as ClipRegion::apply
+// takes it. Its window (rows from the top) holds every pixel its segments,
+// rectangles and ribbons can reach, drawn in bands of rows whose words fit
+// hairlineWords.
+void ComputeCanvas::drawThin(const DeviceStroke& stroke, Paint how)
+{
+    auto started = std::chrono::steady_clock::now();
+    auto hairlines = hairlineStroke(
+        stroke.hairlines, stroke.hairlineWidth, stroke.capExtension, width, height);
+    ++stats.fills;
+
+    auto minX = std::numeric_limits<double>::infinity();
+    auto minY = minX;
+    auto maxX = -minX;
+    auto maxY = -minX;
+
+    auto include = [&](Point p)
+    {
+        if (std::isnan(p.x) || std::isnan(p.y))
+            return;
+
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    };
+
+    for (const auto& line: stroke.hairlines)
+        for (auto point: line)
+            include(point);
+
+    // A ribbon cut by the top or bottom of the canvas can wind inside right of
+    // all its pieces, out to the right edge.
+    auto ribbonsCut = false;
+    auto ribbons = Vector<ThinRibbon> {};
+
+    for (const auto& contour: ribbonContours(stroke.curveRibbons))
+    {
+        auto& ribbon = ribbons.create();
+        ribbon.polygons = flatten(contour);
+        ribbon.box = boxRouteOf(contour, ribbon.polygons);
+
+        for (const auto& polygon: ribbon.polygons)
+            for (auto point: polygon)
+            {
+                include(point);
+                ribbonsCut = ribbonsCut || point.y < 0.0 || point.y > height;
+            }
+    }
+
+    stats.edgeSeconds += secondsSince(started);
+    auto margin = 3.0 + stroke.capExtension;
+
+    if (minX > maxX || width == 0 || height == 0 || maxX + margin < 0.0
+        || minX - margin > width || maxY + margin < 0.0 || minY - margin > height)
+        return;
+
+    auto inRange = [](double value, int last)
+    { return (int) std::clamp(value, 0.0, (double) last); };
+    auto left = inRange(std::floor(minX - margin), width - 1);
+    auto right =
+        ribbonsCut ? width - 1 : inRange(std::ceil(maxX + margin), width - 1);
+    auto bottomRow = inRange(std::floor(minY - margin), height - 1);
+    auto topRow = inRange(std::ceil(maxY + margin), height - 1);
+
+    auto columns = right - left + 1;
+    auto rows = topRow - bottomRow + 1;
+    auto rowWords = (std::int64_t) hairlineSumWords * columns;
+
+    if (rowWords > limits.hairlineWords)
+        throw std::length_error("eacp-canvas-gpu: a thin stroke's row of words "
+                                "exceeds CoverageLimits::hairlineWords");
+
+    auto bandRows =
+        (int) std::min<std::int64_t>(rows, limits.hairlineWords / rowWords);
+
+    // Room for the whole canvas's words when they fit, so that the strokes of
+    // a batch share it.
+    if (rowWords * bandRows > sumsCapacity)
+    {
+        flush();
+        sumsCapacity =
+            std::min(limits.hairlineWords,
+                     std::max(rowWords * bandRows,
+                              (std::int64_t) hairlineSumWords * width * height));
+        engine->growSums(sumsCapacity);
+    }
+
+    how.clipBase = baseOf(clipSlot);
+    how.clipRule = clipRuleFor(false);
+    auto top = height - 1 - topRow;
+
+    for (auto bandTop = top; bandTop < top + rows; bandTop += bandRows)
+        drawThinBand(ribbons,
+                     hairlines,
+                     how,
+                     left,
+                     bandTop,
+                     columns,
+                     std::min(bandRows, top + rows - bandTop));
+}
+
+// One band of a thin stroke's window: its ribbons' coverage added into the
+// ribbon sums, its segments' and rectangles' items, then the resolve.
+void ComputeCanvas::drawThinBand(const Vector<ThinRibbon>& ribbons,
+                                 const HairlineStroke& hairlines,
+                                 Paint how,
+                                 int left,
+                                 int top,
+                                 int columns,
+                                 int rows)
+{
+    auto words = (std::int64_t) hairlineSumWords * columns * rows;
+
+    if (sumsUsed + words > sumsCapacity)
+        flush();
+
+    how.sumsBase = (std::uint32_t) sumsUsed;
+    how.sumsLeft = left;
+    how.sumsTop = top;
+    how.sumsWidth = columns;
+    how.sumsRows = rows;
+    sumsUsed += words;
+    thinPending = true;
+
+    auto fromRow = height - top - rows;
+    auto toRow = height - top;
+    auto ribbon = how;
+    ribbon.mode = PaintKernel::ribbonMode;
+    ribbon.clipRule = PaintKernel::noClip;
+
+    for (const auto& shape: ribbons)
+    {
+        auto started = std::chrono::steady_clock::now();
+
+        if (shape.box)
+        {
+            auto coverage = rasterizeBoxWindow(*shape.box, width, height);
+            stats.edgeSeconds += secondsSince(started);
+            coverMask(coverage, ribbon, fromRow, toRow);
+            continue;
+        }
+
+        auto edges = buildEdgePieces(shape.polygons, width, height);
+        stats.edgeSeconds += secondsSince(started);
+        coverEdges(edges, FillRule::nonZero, ribbon, fromRow, toRow);
+    }
+
+    auto planned = std::chrono::steady_clock::now();
+    auto prefix = Vector<std::uint32_t> {};
+    auto records = Vector<std::uint32_t> {};
+    auto items = std::int64_t {0};
+
+    for (const auto& segment: hairlines.segments)
+    {
+        auto itemFirst = segment.first;
+        auto itemLast = segment.last;
+
+        if (segment.yMajor != 0)
+        {
+            itemFirst = std::max(itemFirst, fromRow);
+            itemLast = std::min(itemLast, toRow);
+        }
+
+        if (itemLast <= itemFirst
+            || (segment.yMajor == 0
+                && !segmentReaches(segment, itemFirst, itemLast, fromRow, toRow)))
+            continue;
+
+        prefix.add((std::uint32_t) items);
+        items += itemLast - itemFirst;
+        addSegmentRecord(records, segment, itemFirst, itemLast);
+    }
+
+    for (const auto& rectangle: hairlines.rectangles)
+    {
+        auto itemFirst = std::max(rectangle.top, fromRow);
+        auto itemLast = std::min(rectangle.bottom + 1, toRow);
+
+        if (itemLast <= itemFirst)
+            continue;
+
+        prefix.add((std::uint32_t) items);
+        items += (std::int64_t) (rectangle.right - rectangle.left + 1)
+                 * (itemLast - itemFirst);
+        addRectangleRecord(records, rectangle, itemFirst, itemLast);
+    }
+
+    auto table = tableWords(hairlines);
+    stats.planSeconds += secondsSince(planned);
+
+    if (items > 0)
+    {
+        require(items < (std::int64_t {1} << 32),
+                "eacp-canvas-gpu: a thin stroke holds too many items");
+        auto block = table;
+
+        for (auto start: prefix)
+            block.add(start);
+
+        while (block.size() % 4 != 0)
+            block.add(0u);
+
+        for (auto word: records)
+            block.add(word);
+
+        auto call = PaintCall {};
+        call.hairline = true;
+        call.records = (std::uint32_t) prefix.size();
+        call.how = how;
+        call.count = items;
+        enqueueHairline(call, block);
+    }
+
+    auto paint = PaintCall {};
+    paint.how = how;
+    paint.how.resolveSums = 1;
+    paint.rectLeft = left;
+    paint.rectTop = top;
+    paint.rectWidth = columns;
+    paint.count = (std::int64_t) columns * rows;
+    enqueueResolve(paint, table);
+    thinPending = false;
+}
+
+// A thin stroke's items join the batch, in units of hairlineItemCost; beyond
+// one submission they run alone, as many as one submission allows at a time.
+void ComputeCanvas::enqueueHairline(PaintCall call,
+                                    const Vector<std::uint32_t>& block)
+{
+    auto cost = limits.hairlineItemCost;
+    auto& b = *batch;
+
+    if (call.count * cost > limits.submissionFuel)
+    {
+        flush();
+        auto uploadStarted = std::chrono::steady_clock::now();
+        engine->upload({}, {}, 0, 0, 0, {}, block);
+        stats.uploadSeconds += secondsSince(uploadStarted);
+        auto perSubmission = std::max<std::int64_t>(limits.submissionFuel / cost, 1);
+        auto total = call.count;
+
+        for (auto first = std::int64_t {0}; first < total; first += perSubmission)
+        {
+            auto part = call;
+            part.base = 0;
+            part.first = first;
+            part.count = std::min(perSubmission, total - first);
+            auto parts = Vector<PaintCall> {};
+            parts.add(part);
+            paintAll(*engine, stats, limits, parts, part.count * cost);
+        }
+
+        ++stats.paints;
+        return;
+    }
+
+    if (b.paints.size() >= batchPaints
+        || b.paintPixels + call.count * cost > limits.submissionFuel)
+        flush();
+
+    call.base = (std::uint32_t) b.hairline.size();
+
+    for (auto word: block)
+        b.hairline.add(word);
+
+    b.paintPixels += call.count * cost;
+    b.paints.add(call);
+}
+
+// A thin stroke's resolve and paint, its width table uploaded with it; beyond
+// one submission in submissions of at most submissionFuel pixels.
+void ComputeCanvas::enqueueResolve(PaintCall paint,
+                                   const Vector<std::uint32_t>& table)
+{
+    auto& b = *batch;
+
+    if (paint.count > limits.submissionFuel)
+    {
+        flush();
+        auto uploadStarted = std::chrono::steady_clock::now();
+        engine->upload({}, {}, 0, 0, 0, {}, table);
+        stats.uploadSeconds += secondsSince(uploadStarted);
+        paint.how.tableBase = 0;
+        auto total = paint.count;
+
+        for (auto first = std::int64_t {0}; first < total;
+             first += limits.submissionFuel)
+        {
+            auto part = paint;
+            part.first = first;
+            part.count = std::min(limits.submissionFuel, total - first);
+            auto parts = Vector<PaintCall> {};
+            parts.add(part);
+            paintAll(*engine, stats, limits, parts, part.count);
+        }
+
+        ++stats.paints;
+        return;
+    }
+
+    if (b.paints.size() >= batchPaints
+        || b.paintPixels + paint.count > limits.submissionFuel)
+        flush();
+
+    paint.how.tableBase = (std::uint32_t) b.hairline.size();
+
+    for (auto word: table)
+        b.hairline.add(word);
+
+    b.paintPixels += paint.count;
+    b.paints.add(paint);
 }
 
 void ComputeCanvas::fillGlyph(const Path& outline,
@@ -1746,11 +2340,11 @@ void ComputeColorCanvas::fillRect(const Rect& rect)
     canvas.drawRect(rect, paint(state.fill));
 }
 
-bool ComputeColorCanvas::stroke(const Path& path,
+void ComputeColorCanvas::stroke(const Path& path,
                                 const StrokeStyle& style,
                                 const Transform& transform)
 {
-    return canvas.drawStroke(path, style, transform, paint(state.stroke));
+    canvas.drawStroke(path, style, transform, paint(state.stroke));
 }
 
 void ComputeColorCanvas::fillGlyph(const Path& outline,

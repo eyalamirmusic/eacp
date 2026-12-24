@@ -24,9 +24,8 @@ the `rgba` and `opaque` formats.
 
 Both canvases stroke as the CPU canvases do when the stroke is a fill: the
 device-space outline of `Canvas::deviceStroke` filled with the non-zero rule.
-A line at most one pixel wide, which the CPU canvases draw a pixel column at a
-time (`DeviceStroke::thin`), is not drawn:
-`stroke` returns false and leaves the canvas as it was.
+A line at most one pixel wide (`DeviceStroke::thin`) is drawn as the CPU
+canvases draw it, a pixel column at a time (Thin strokes, below).
 
 `Backend::device` runs the kernels on `GPU::Device::shared()` (Metal, Vulkan or
 D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
@@ -145,6 +144,37 @@ state readback.
 
 Pixel buffers hold at most `ComputeCanvas::largestPixels` (2^26) pixels, so
 uploads, reads and paint dispatches stay small too.
+
+## Thin strokes
+
+A thin stroke follows `Hairline.h`: `hairlineStroke` builds its segment and
+rectangle records on the CPU, and the kernels give the bytes of
+`hairlineCoverage`.
+
+- The records (24 words each), the per-stroke width table (`floor(v *
+  width)`, 257 values) and a prefix of the items per record are uploaded with
+  the batch. A segment's items are its columns, a rectangle's its pixels.
+- `HairlineKernel`, one thread per item: the thread finds its record by binary
+  search over the prefix, walks the column's rows (at most six) with the
+  integer profile of `Hairline.h` and adds into four words per pixel of the
+  stroke's window: a whole column's `table[value]` by `atomicMax` into the
+  largest and `atomicAdd` into the sum, an end column's value into the end
+  sum.
+- Curved parts are 1-pixel ribbons: each contour is filled by the coverage
+  route of an ordinary fill, its coverage added into a fourth word
+  (`PaintKernel` ribbon mode).
+- `PaintKernel` resolves the words of each pixel, `min(255, largest + ((sum -
+  largest) >> 2) + ends)` plus `table[min(ribbon, 255)]`, clamped to 255, zeroes
+  them, and clips and paints as any fill.
+
+The bounds are those of fills: an item costs `CoverageLimits::hairlineItemCost`
+(16) units of `submissionFuel`, so a stroke of many segments or dashes spreads
+over as many submissions as it needs, and the resolve of a large window is
+split by pixels. The four words per pixel live in one buffer of at most
+`CoverageLimits::hairlineWords` (2^24) words; a stroke whose window needs more
+is drawn in bands of rows, each with only the segments and ribbons reaching
+it, and a window whose single row needs more throws `std::length_error`.
+Strokes share a submission while their items and windows fit.
 
 ## 64-bit arithmetic in 32-bit words
 

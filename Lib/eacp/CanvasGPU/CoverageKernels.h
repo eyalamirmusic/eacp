@@ -84,6 +84,103 @@ struct CoverageKernel final : GPU::ComputeProgram
     EACP_SHADER(pieces, rows, items, state, scratch, coverage)
 };
 
+// A thin stroke's block in the hairline buffer: its width table (257 values,
+// two to a word, the lower index in the low half), each record's first item,
+// then its records of hairlineRecordWords, one per segment or rectangle.
+constexpr int hairlineTableWords = 132;
+constexpr int hairlineRecordWords = 24;
+
+// The words of a record. A segment: Canvas::HairlineSegment's fields, its end
+// columns' first rows and values (two to a word), and the columns
+// [itemFirst, itemLast) it takes items for. A rectangle: its fields, its nine
+// values (row by row, two to a word), and the rows [itemFirst, itemLast).
+namespace HairlineWord
+{
+constexpr int kind = 0;
+constexpr int yMajor = 1;
+constexpr int level = 2;
+constexpr int first = 3;
+constexpr int last = 4;
+constexpr int startColumn = 5;
+constexpr int endColumn = 6;
+constexpr int origin = 7;
+constexpr int centre = 8;
+constexpr int stepWhole = 9;
+constexpr int stepFraction = 10;
+constexpr int slope = 11;
+constexpr int halfThickness = 12;
+constexpr int startRow = 13;
+constexpr int startValues = 14;
+constexpr int endRow = 17;
+constexpr int endValues = 18;
+constexpr int itemFirst = 21;
+constexpr int itemLast = 22;
+
+constexpr int firstColumn = 3;
+constexpr int lastColumn = 4;
+constexpr int firstRow = 5;
+constexpr int lastRow = 6;
+constexpr int left = 7;
+constexpr int top = 8;
+constexpr int right = 9;
+constexpr int bottom = 10;
+constexpr int values = 11;
+
+constexpr unsigned segmentKind = 0;
+constexpr unsigned rectangleKind = 1;
+} // namespace HairlineWord
+
+// Per pixel of a thin stroke's window (rows from the top), the words its
+// passes add up: the largest whole-column value, the sum of whole-column
+// values, the sum of end-column values and the curve ribbons' coverage.
+constexpr int hairlineSumWords = 4;
+
+// hairlineCoverage of eacp-canvas, the per-pixel work: one thread per item, a
+// column of a segment (the rows its band reaches, at most six) or a pixel of
+// a rectangle, found by a binary search over the records' first items. A
+// whole column's value goes to the pixel's largest and sum by atomic max and
+// add, an end column's to its end sum. Items [firstItem, itemEnd) of the
+// block's recordCount records; the window's words start at sumsBase.
+struct HairlineKernel final : GPU::ComputeProgram
+{
+    HairlineKernel();
+
+    void define() override;
+
+    GPU::Uniform<GPU::UIntInputBuffer> hairline;
+    GPU::Uniform<GPU::AtomicBuffer> sums;
+
+    GPU::Uniform<GPU::UInt> firstItem;
+    GPU::Uniform<GPU::UInt> itemEnd;
+    GPU::Uniform<GPU::UInt> recordCount;
+    GPU::Uniform<GPU::UInt> tableBase;
+    GPU::Uniform<GPU::UInt> prefixBase;
+    GPU::Uniform<GPU::UInt> recordBase;
+    GPU::Uniform<GPU::UInt> canvasWidth;
+    GPU::Uniform<GPU::UInt> canvasHeight;
+    GPU::Uniform<GPU::UInt> sumsBase;
+    GPU::Uniform<GPU::UInt> sumsLeft;
+    GPU::Uniform<GPU::UInt> sumsTop;
+    GPU::Uniform<GPU::UInt> sumsWidth;
+    GPU::Uniform<GPU::UInt> sumsRows;
+
+    EACP_SHADER(hairline,
+                sums,
+                firstItem,
+                itemEnd,
+                recordCount,
+                tableBase,
+                prefixBase,
+                recordBase,
+                canvasWidth,
+                canvasHeight,
+                sumsBase,
+                sumsLeft,
+                sumsTop,
+                sumsWidth,
+                sumsRows)
+};
+
 // One thread per pixel of a rectangle of the canvas (rows from the top).
 // Within the window, the coverage is `coverage` from `coverageBase` on, a row of
 // windowWidth words after another; outside it the coverage is zero.
@@ -95,12 +192,17 @@ struct CoverageKernel final : GPU::ComputeProgram
 // paintMode lands it source-over on
 // an alpha target, and colorMode blends `color` (premultiplied RGBA, red in
 // the low byte) by `blend` into an RGBA target where the coverage is not zero.
+// A thin stroke's pixel words (hairlineSumWords each) are those of the window
+// at sumsLeft, sumsTop, sumsWidth wide, from sumsBase on: ribbonMode adds the
+// coverage to the ribbon sum; with `resolveSums` the coverage is instead the
+// stroke's, from its words and the width table at tableBase, which it zeroes.
 struct PaintKernel final : GPU::ComputeProgram
 {
     static constexpr unsigned paintMode = 0;
     static constexpr unsigned clipMode = 1;
     static constexpr unsigned setClipMode = 2;
     static constexpr unsigned colorMode = 3;
+    static constexpr unsigned ribbonMode = 4;
 
     static constexpr unsigned noClip = 0;
     static constexpr unsigned clipToNearest = 1;
@@ -118,6 +220,8 @@ struct PaintKernel final : GPU::ComputeProgram
     GPU::Uniform<GPU::UIntInputBuffer> coverage;
     GPU::Uniform<GPU::UIntOutputBuffer> clip;
     GPU::Uniform<GPU::UIntOutputBuffer> target;
+    GPU::Uniform<GPU::AtomicBuffer> sums;
+    GPU::Uniform<GPU::UIntInputBuffer> hairline;
 
     // One dispatch paints the rectangle's pixels from `firstPixel` on, at most
     // `paintPixels`.
@@ -140,10 +244,18 @@ struct PaintKernel final : GPU::ComputeProgram
     GPU::Uniform<GPU::UInt> blend;
     GPU::Uniform<GPU::UInt> clipBase;
     GPU::Uniform<GPU::UInt> sourceClipBase;
+    GPU::Uniform<GPU::UInt> resolveSums;
+    GPU::Uniform<GPU::UInt> sumsBase;
+    GPU::Uniform<GPU::UInt> sumsLeft;
+    GPU::Uniform<GPU::UInt> sumsTop;
+    GPU::Uniform<GPU::UInt> sumsWidth;
+    GPU::Uniform<GPU::UInt> tableBase;
 
     EACP_SHADER(coverage,
                 clip,
                 target,
+                sums,
+                hairline,
                 firstPixel,
                 pixelCount,
                 canvasWidth,
@@ -160,6 +272,12 @@ struct PaintKernel final : GPU::ComputeProgram
                 color,
                 blend,
                 clipBase,
-                sourceClipBase)
+                sourceClipBase,
+                resolveSums,
+                sumsBase,
+                sumsLeft,
+                sumsTop,
+                sumsWidth,
+                tableBase)
 };
 } // namespace eacp::CanvasGPU

@@ -4,6 +4,7 @@
 #include <eacp/Canvas/ColorCanvas.h>
 #include <eacp/Canvas/Gradient.h>
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,12 +30,17 @@ enum class Backend
 // `submissionFuel`. The rows of one submission share at most `scratchWords`.
 // Clip slots, one word a pixel each, take at most `clipSlotWords` words in all
 // (and at most ComputeCanvas::largestSlotCount slots), though always one.
+// A thin stroke's per-pixel item costs `hairlineItemCost` units of
+// submissionFuel; its window's words (four a pixel) take at most
+// `hairlineWords` at a time, a taller window being drawn in bands of rows.
 struct CoverageLimits
 {
     std::int64_t threadFuel = std::int64_t {1} << 16;
     std::int64_t submissionFuel = std::int64_t {1} << 23;
     std::int64_t scratchWords = std::int64_t {1} << 24;
     std::int64_t clipSlotWords = std::int64_t {1} << 24;
+    std::int64_t hairlineWords = std::int64_t {1} << 24;
+    std::int64_t hairlineItemCost = 16;
 };
 
 // What the submissions of a canvas held and took.
@@ -117,11 +123,11 @@ public:
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
     void fillRect(const Canvas::Rect& rect);
 
-    // CGContextStrokePath as Canvas::AlphaCanvas::stroke draws it, by filling
-    // the device-space outline. A line at most one pixel wide, which the CPU
-    // canvases draw a pixel column at a time (Canvas::DeviceStroke::thin),
-    // is not drawn here: false, and the canvas is left as it was.
-    bool stroke(const Canvas::Path& path,
+    // CGContextStrokePath as Canvas::AlphaCanvas::stroke draws it: by filling
+    // the device-space outline, or for a line at most one pixel wide
+    // (Canvas::DeviceStroke::thin) a pixel column at a time, its curves' ribbons
+    // filled and added.
+    void stroke(const Canvas::Path& path,
                 const Canvas::StrokeStyle& style,
                 const Canvas::Transform& transform = {});
 
@@ -144,7 +150,8 @@ public:
     struct PaintCall;
 
     // How a fill's coverage lands: PaintKernel's mode, clip rule, colour and
-    // blend, and the clip slots it reads and writes (in words).
+    // blend, the clip slots it reads and writes (in words), and for a thin
+    // stroke its window's words and width table.
     struct Paint
     {
         unsigned mode = 0;
@@ -153,8 +160,15 @@ public:
         unsigned blend = 0;
         std::uint32_t clipBase = 0;
         std::uint32_t sourceClipBase = 0;
+        unsigned resolveSums = 0;
+        std::uint32_t sumsBase = 0;
+        int sumsLeft = 0;
+        int sumsTop = 0;
+        int sumsWidth = 0;
+        int sumsRows = 0;
+        std::uint32_t tableBase = 0;
 
-        // Whether it paints the target, rather than the clip.
+        // Whether it lands on its window alone, rather than on the clip.
         bool paints() const;
     };
 
@@ -172,20 +186,38 @@ private:
     };
 
     void drawPath(const Canvas::Path& path, Canvas::FillRule rule, Paint how);
-    bool drawStroke(const Canvas::Path& path,
+    void drawStroke(const Canvas::Path& path,
                     const Canvas::StrokeStyle& style,
                     const Canvas::Transform& transform,
                     Paint how);
+    struct ThinRibbon;
+
+    void drawThin(const Canvas::DeviceStroke& stroke, Paint how);
+    void drawThinBand(const Vector<ThinRibbon>& ribbons,
+                      const Canvas::HairlineStroke& hairlines,
+                      Paint how,
+                      int left,
+                      int top,
+                      int columns,
+                      int rows);
+    void enqueueHairline(PaintCall call, const Vector<std::uint32_t>& block);
+    void enqueueResolve(PaintCall paint, const Vector<std::uint32_t>& table);
     void drawRect(const Canvas::Rect& rect, Paint how);
     void drawGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen,
                    Paint how);
     unsigned clipRuleFor(bool coverageIsBox) const;
+    // Rows from the bottom in [fromRow, toRow) alone.
     void coverEdges(const Canvas::EdgePieces& edges,
                     Canvas::FillRule rule,
-                    const Paint& how);
-    void coverMask(const Canvas::MaskWindow& window, const Paint& how);
+                    const Paint& how,
+                    int fromRow = 0,
+                    int toRow = std::numeric_limits<int>::max());
+    void coverMask(const Canvas::MaskWindow& window,
+                   const Paint& how,
+                   int fromRow = 0,
+                   int toRow = std::numeric_limits<int>::max());
     void enqueue(Fill& fill);
     void runAlone(Fill& fill, const PaintCall& paint);
     PaintCall clipPaintOf(const Fill& fill);
@@ -235,6 +267,14 @@ private:
     // Per slot, the pixels where it is not zero once read back for a gradient,
     // until the slot is written again.
     Vector<std::optional<std::optional<Canvas::PixelBox>>> slotCovered;
+
+    // Thin strokes' window words: those the engine holds, all zero between
+    // strokes, and those handed out since the last submission, kept while a
+    // stroke's words wait for its resolve.
+    std::int64_t sumsCapacity = 0;
+    mutable std::int64_t sumsUsed = 0;
+    bool thinPending = false;
+
     mutable CoverageStatistics stats;
 };
 
@@ -259,9 +299,8 @@ public:
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
     void fillRect(const Canvas::Rect& rect);
 
-    // In the stroke colour, as ComputeCanvas::stroke draws it: false for a
-    // line drawn a segment at a time, which is not drawn.
-    bool stroke(const Canvas::Path& path,
+    // In the stroke colour, as ComputeCanvas::stroke draws it.
+    void stroke(const Canvas::Path& path,
                 const Canvas::StrokeStyle& style,
                 const Canvas::Transform& transform = {});
 
