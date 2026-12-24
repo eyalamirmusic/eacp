@@ -532,7 +532,7 @@ void checkRecorded(const std::string& test,
     checkExpectation(set->scenes, set->records, labelled);
 }
 
-// g2-heldout1, recorded by MakeGradientScenes.py after the rules of 7eed140d;
+// g2-heldout1, recorded by MakeGradientScenes.py after the rules of 9c2ae72a;
 // the rules were refitted afterwards, so it is a fitting set now.
 #define EACP_CANVAS_GRADIENT_FIRST_HELDOUT(registration, name, ...)                 \
     auto registration = nano::test("Canvas/Gradient/HeldOut1/" name) = []           \
@@ -557,7 +557,7 @@ EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
     tFirstTransform, "transform", false, 5, 12, nearTie);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstOpaque, "opaque", false, 3, 1, nearTie);
 
-// g2-heldout2, recorded by MakeGradientScenes.py after the rules of 24141779;
+// g2-heldout2, recorded by MakeGradientScenes.py after the rules of 8255d4fa;
 // the rules were refitted afterwards, so it is a fitting set now.
 #define EACP_CANVAS_GRADIENT_HELDOUT(registration, name, ...)                       \
     auto registration = nano::test("Canvas/Gradient/HeldOut2/" name) = []           \
@@ -578,7 +578,7 @@ EACP_CANVAS_GRADIENT_HELDOUT(tHeldPaint, "paint", false, 5, 1, nearTie);
 EACP_CANVAS_GRADIENT_HELDOUT(tHeldTransform, "transform", false, 3, 2, nearTie);
 EACP_CANVAS_GRADIENT_HELDOUT(tHeldOpaque, "opaque", false, 1, 1, nearTie);
 
-// g2-heldout3, recorded by MakeGradientScenes.py after the rules of 5141cbec;
+// g2-heldout3, recorded by MakeGradientScenes.py after the rules of 22641835;
 // the rules were refitted afterwards, so it is a fitting set now.
 #define EACP_CANVAS_GRADIENT_THIRD_HELDOUT(registration, name, ...)                 \
     auto registration = nano::test("Canvas/Gradient/HeldOut3/" name) = []           \
@@ -610,7 +610,7 @@ EACP_CANVAS_GRADIENT_THIRD_HELDOUT(
     tThirdTransform, "transform", false, 3, 2, nearTie);
 EACP_CANVAS_GRADIENT_THIRD_HELDOUT(tThirdOpaque, "opaque", false, 4, 255, edgeTie);
 
-// g2-heldout4, recorded by MakeGradientScenes.py after the rules of 66faa079 and
+// g2-heldout4, recorded by MakeGradientScenes.py after the rules of d85f1060 and
 // bounded at its first run.
 #define EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(registration, name, ...)                \
     auto registration = nano::test("Canvas/Gradient/HeldOut4/" name) = []           \
