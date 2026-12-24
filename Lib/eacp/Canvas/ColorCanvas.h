@@ -16,7 +16,9 @@ namespace eacp::Canvas
 class ColorCanvas
 {
 public:
-    ColorCanvas(int width, int height);
+    ColorCanvas(int width,
+                int height,
+                BitmapAlpha alphaToUse = BitmapAlpha::premultiplied);
 
     // sRGB, straight alpha; each part clamped to 0 to 1.
     void setFillColor(double red, double green, double blue, double alpha = 1.0);
@@ -69,6 +71,10 @@ public:
     // The clip's coverage of every pixel, 255 where nothing is clipped.
     Mask getClipCoverage() const;
 
+    // The box a gradient's dither tile starts from: the pixels the clip touches,
+    // some perhaps with no coverage.
+    std::optional<PixelBox> getClipPixelBox() const;
+
     double getAlpha() const { return state.globalAlpha; }
     BlendMode getBlendMode() const { return state.mode; }
 
@@ -103,6 +109,7 @@ private:
         const Mask& clipCoverage);
 
     ColorBitmap target;
+    BitmapAlpha bitmapAlpha = BitmapAlpha::premultiplied;
     State state;
     Vector<State> savedStates;
 };

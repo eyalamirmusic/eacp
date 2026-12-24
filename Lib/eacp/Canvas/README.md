@@ -35,7 +35,8 @@ const auto& mask = canvas.getMask();
 | `ParallelRasterizer.h` | `ParallelRasterizer`: many masks at once across cores, with the same pixels as `rasterize` and `strokeCoverage`. |
 | `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |
 | `Clip.h` | `ClipRegion`: the clips so far, and fills' coverage through them. |
-| `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `ColorBitmap`. |
+| `ClipBounds.h` | `ClipExtent`, `pixelsOfRect`, `pixelsOfOutline`: the box of the pixels a clip touches, where a gradient's dither tile starts. |
+| `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `BitmapAlpha`, `ColorBitmap`. |
 | `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `drawLinearGradient`, `drawRadialGradient`, `clip`, `save`/`restore` on an RGBA bitmap. |
 | `Gradient.h` | `GradientStop`, `GradientExtent`; `GradientRamp` (a gradient's colours per cell), `dither`, `LinearField`, `RadialField`, `LinearGradientCells` and `RadialGradientCells`: the pieces of CoreGraphics' gradient shading. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
@@ -186,10 +187,11 @@ a join between an x-stepped and a y-stepped segment; `heldOutTransform`
 ## Colour
 
 `ColorCanvas` draws solid fills into 8-bit premultiplied RGBA in sRGB, as a
-CGBitmapContext with `kCGImageAlphaPremultipliedLast` does; one with
-`kCGImageAlphaNoneSkipLast` comes out byte for byte the same, its fourth byte
-included. Coverage and clips are as above, glyphs included; a glyph's
-smoothing level comes from the fill colour.
+CGBitmapContext with `kCGImageAlphaPremultipliedLast` does, and with
+`BitmapAlpha::ignored` as one with `kCGImageAlphaNoneSkipLast` does, its fourth
+byte included. In normal, copy and clear the two bitmaps come out the same.
+Coverage and clips are as above, glyphs included; a glyph's smoothing level
+comes from the fill colour.
 
 - The colour converts once per fill, in 32-bit floats: each part and the alpha
   (times `setAlpha`'s, in doubles) clamped to 0 to 1, then `A = a * 255`, and
@@ -201,7 +203,82 @@ smoothing level comes from the fill colour.
 - Normal with an opaque source, and copy with any source:
   `(((s * m * 257) >> 8) + ((d * (255 - m) * 257) >> 8) + 2) >> 8`.
 - Clear: `(d * (255 - m) + 127) / 255`.
-- No product exceeds 255 * 255 * 257, so every step fits a 32-bit integer.
+- The Porter-Duff and plus modes, with `q(a, b) = (a * b + 127) / 255`,
+  `mix(a, b, c, e) = (a * b + c * e + 127) / 255` rounded once, `s' = q(s, m)`,
+  and `sa`, `sa'` and `da` the alphas of `s`, `s'` and the destination:
+
+  | `BlendMode` (`CGBlendMode`) | Each channel |
+  |---|---|
+  | `sourceIn` (18) | `q(s, q(da, m)) + q(d, 255 - m)` |
+  | `sourceOut` (19) | `q(s, q(255 - da, m)) + q(d, 255 - m)` |
+  | `sourceAtop` (20) | `mix(s', da, d, 255 - sa')`; `sourceIn` when `sa` is 255 |
+  | `destinationOver` (21) | `mix(s', 255 - da, d, 255)` |
+  | `destinationIn` (22) | `q(d, sa' + 255 - m)` |
+  | `destinationOut` (23) | `q(d, 255 - sa')` |
+  | `destinationAtop` (24) | `mix(s', 255 - da, d, sa' + 255 - m)` |
+  | `exclusiveOr` (25) | `mix(s', 255 - da, d, 255 - sa')`; `sourceOut` when `sa` is 255 |
+  | `plusDarker` (26) | alpha `A = min(sa' + da, 255)`, colours `max(A - (sa' - s') - (da - d), 0)` |
+  | `plusLighter` (27) | `min(s' + d, 255)` |
+
+- The separable modes, for opaque and translucent sources alike, with `s'`,
+  `sa'`, `d` and `da` as above, `/` dropping the fraction: the alpha is
+  `A = sa' + da - q(sa', da)`, each colour
+  `(max(s' * (255 - da) + d * (255 - sa') + B, 0) + 127) / 255`, at most 255.
+  A pixel with `sa'` 0 keeps its bytes. In `B`, `s` and `sa` stand for `s'`
+  and `sa'`:
+
+  | `BlendMode` (`CGBlendMode`) | `B` |
+  |---|---|
+  | `multiply` (1) | `s * d` |
+  | `screen` (2) | `s * da + d * sa - s * d` |
+  | `overlay` (3) | `2 * s * d` when `2 * d <= da`, else `sa * da - 2 * (da - d) * (sa - s)` |
+  | `darken` (4) | `min(s * da, d * sa)` |
+  | `lighten` (5) | `max(s * da, d * sa)` |
+  | `colorDodge` (6) | 0 when `d` is 0, else `d * sa * sa / (sa - s)`; the colour is at most `A`, and is `A` when `s >= sa` |
+  | `colorBurn` (7) | `sa * da` when `d >= da`, else `sa * da - (da - d) * sa * sa / s`; the colour is 0 when `s` is 0 |
+  | `softLight` (8) | `d * sa + w`, `w` being `(2 * s - sa) * d * (da - d) / da` rounded away from 0 |
+  | `hardLight` (9) | `2 * s * d` when `2 * s <= sa + 1`, else as `overlay` |
+  | `difference` (10) | `abs(s * da - d * sa)` |
+  | `exclusion` (11) | `s * da + d * sa - 2 * s * d` |
+
+  Dodge and burn's `B` is not held to 0 to `sa * da`, so with translucent
+  colours they go further than the PDF formulas. A `hardLight` colour can be
+  one above its alpha.
+- The HSL modes, with `s'`, `sa'` and `da` as above and `d` held to at most
+  `da`: the alpha is `A` as above, and each colour is
+  `mix(s', 255 - da, d, 255 - sa') + C`. `C` is worked out from all three
+  channels of `S = q(s', da)` and `D = q(d, sa')`, within the limit
+  `T = q(sa', da)`:
+
+  | `BlendMode` (`CGBlendMode`) | `C` |
+  |---|---|
+  | `hue` (12) | `setLum(setSat(S, sat(D)), D)` |
+  | `saturation` (13) | `setLum(setSat(D, sat(S)), D)` |
+  | `color` (14) | `setLum(S, D)` |
+  | `luminosity` (15) | `setLum(D, S)` |
+
+  - `lum(c) = (77 * r + 151 * g + 28 * b + 128) >> 8`, and `sat(c)` is the
+    highest channel less the lowest.
+  - `ratio(v, n, m) = (v * ((n << 16) / m) + 32768) >> 16`.
+  - `setSat(c, w)` is `ratio(c - lowest, w, sat(c))` in each channel, 0 when
+    `sat(c)` is 0.
+  - `setLum(c, e)` adds `lum(e - c)` to each channel. With `l` the `lum` of
+    the result: if its lowest channel is below 0, each becomes
+    `l + ratio(c - l, l, l - lowest)`; if its highest is above `T`, each
+    becomes `l + ratio(c - l, T - l, highest - l)`.
+
+  `l` can round to one above `T`. Then a channel can end above the limit, and
+  where the sum passes 255 it keeps its low 8 bits, as CoreGraphics' does: in
+  `color`, an opaque (255, 255, 159) over white gives (255, 255, 9).
+- With `BitmapAlpha::ignored` the separable and HSL modes take `da` as 255 and
+  write 255 to the fourth byte. A Porter-Duff or plus mode that reads `da`
+  becomes the one it equals over an opaque destination, applied to the fourth byte too: `sourceIn` copy,
+  `sourceOut` clear, `sourceAtop` normal, `destinationAtop` `destinationIn`,
+  `exclusiveOr` `destinationOut`; `destinationOver` changes nothing, and
+  `plusDarker` takes `da` as 255.
+- In every mode a pixel of zero coverage keeps its bytes: `copy`, `sourceIn`,
+  `destinationIn` and the like clear nothing outside the shape or the clip.
+- No product exceeds 2^25, so every step fits a 32-bit integer.
   Results do not depend on a fill's size or position.
 
 ## Gradients
@@ -260,27 +337,41 @@ covers the clip, with no antialiasing of its own.
   for a radial gradient from a point at the centre of its end circle under a
   CTM with `b = 0`, `(x + 1) >> 1`, and the linear one in rows whose centre
   passes above or below the end circle and when both circles are one point.
-- The tile origin is the top-left corner of the box around the covered clip
-  pixels, `floor(left + 1/256)` and `ceil(top - 1/256)` in the bitmap's
+- The tile origin is the top-left corner of the clip's pixel box,
+  `floor(left + 1/256)` and `ceil(top - 1/256)` in the bitmap's
   y-up space. With neither extent set the box is cut down first to a box
   around a rectangle in user space: for a linear gradient, from start to end
-  along the axis and across it as far as the covered box's corners reach. For
+  along the axis and across it as far as the clip box's corners reach. For
   a radial one, along the line of centres (along x when they meet), around the
   larger circle when one holds the other and from `-r0` to `d + r1`
   otherwise, `max(r0, r1)` either side, each range cut down to the reach of
-  the covered box's corners along and across that line.
+  the clip box's corners along and across that line.
+- The clip's pixel box (`getClipPixelBox`, `ClipBounds.h`) comes from the clip
+  paths, not their coverage: a sliver too thin to cover a pixel still counts.
+  It starts as the bitmap cut to every box clip, in whichever order they were
+  set, sides snapped to 1/256 pixel. Each path clip then cuts it, in order, to
+  the whole pixels around the path's part inside the box so far, that part's
+  points snapped to 1/4096 pixel. Contours are cut to the box's rows, then its
+  sides: each stretch of a contour between those rows counts its first point,
+  moved onto the nearer side when it lies outside, and an edge wholly past a
+  side counts no more than that. A contour left with a single point, or level
+  all along, counts nothing. A gradient draws nothing outside the box, whatever
+  the clip's coverage there.
 - The dithered colour is faded by the global alpha byte (`setAlpha`, converted
   as a colour's alpha) as `(s * A + 127) / 255` on every channel. Normal: faded
   again by the clip coverage the same way, then source-over at full coverage.
-  Copy: `(s * m + d * (255 - m) + 127) / 255`. Clear: as for fills.
+  Copy: `(s * m + d * (255 - m) + 127) / 255`. The other modes: as for fills,
+  except `sourceIn` `mix(s, q(da, m), d, 255 - m)`, `sourceOut`
+  `mix(s, q(255 - da, m), d, 255 - m)`, `destinationOver`
+  `mix(s, q(255 - da, m), d, 255)`, and `sourceAtop` and `exclusiveOr`, which
+  take the first form for every source.
 - Everything per pixel is integer, apart from the fallback above. Lengths and
   coefficients are set up in doubles with correctly rounded steps only (no
   `hypot`), and `eacp-canvas` builds without floating-point contraction in
   every configuration.
 - The set-up is in `planLinearGradient` and `planRadialGradient` (`Gradient.h`):
-  ramp, cells and tile origin from the box of covered clip pixels
-  (`coveredPixels`). `eacp-canvas-gpu`'s gradient kernels start from the same
-  plans and `ColorCanvas`'s `getClipCoverage`, `getAlpha` and `getBlendMode`.
+  ramp, cells and tile origin from the clip's pixel box. `eacp-canvas-gpu`'s
+  gradient kernels start from the same plans and pixel box (`ClipExtent`).
 
 Known differences:
 
@@ -298,7 +389,9 @@ Known differences:
 - Single pixels where `t * N - t / 256` lies very close to a whole number take
   the neighbouring cell, which at t = 0 and t = 1 decides whether the pixel is
   drawn.
-- Path clips carry their coverage differences into the gradient.
+- Path clips carry their coverage differences into the gradient. Under a few
+  nested path clips (6 of 2014 random ones) the dither differs by a level over
+  much of the gradient.
 
 ## Glyphs
 

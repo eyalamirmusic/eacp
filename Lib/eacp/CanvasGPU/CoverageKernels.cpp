@@ -1736,12 +1736,8 @@ void HairlineKernel::define()
         });
 }
 
-PaintKernel::PaintKernel()
-{
-    compile();
-}
-
-void PaintKernel::define()
+void PaintKernelBase::definePixel(
+    const std::function<void(const UInt& pixel, Var<UInt>& source)>& paint)
 {
     auto thread = var(threadId() + firstPixel);
     auto index = var(select(thread.get() < pixelCount, thread.get(), firstPixel));
@@ -1793,6 +1789,29 @@ void PaintKernel::define()
             ifThen(mode == ribbonMode && source.get() != 0u,
                    [&] { atomicAdd(sums, sumsAt.get() + 3u, source.get()); });
 
+            paint(i, source);
+        });
+}
+
+void PaintKernelBase::applyClip(const UInt& pixel, Var<UInt>& source)
+{
+    auto slotPixel = var(clipBase + pixel);
+    ifThen(clipRule == clipToNearest,
+           [&] { source = (source.get() * clip[slotPixel.get()] + 127u) / 255u; });
+    ifThen(clipRule == clipRoundingDown,
+           [&] { source = source.get() * clip[slotPixel.get()] / 255u; });
+}
+
+PaintKernel::PaintKernel()
+{
+    compile();
+}
+
+void PaintKernel::define()
+{
+    definePixel(
+        [&](const UInt& i, Var<UInt>& source)
+        {
             auto slotPixel = var(clipBase + i);
 
             ifThen(mode == setClipMode,
@@ -1807,21 +1826,8 @@ void PaintKernel::define()
                                  / 255u);
                    });
 
-            ifThen(
-                mode == paintMode || mode == colorMode,
-                [&]
-                {
-                    ifThen(clipRule == clipToNearest,
-                           [&]
-                           {
-                               source = (source.get() * clip[slotPixel.get()] + 127u)
-                                        / 255u;
-                           });
-                    ifThen(
-                        clipRule == clipRoundingDown,
-                        [&]
-                        { source = source.get() * clip[slotPixel.get()] / 255u; });
-                });
+            ifThen(mode == paintMode || mode == colorMode,
+                   [&] { applyClip(i, source); });
 
             ifThen(mode == paintMode,
                    [&]
@@ -1833,46 +1839,35 @@ void PaintKernel::define()
                                  + destination * (255u - source.get()) / 255u);
                    });
 
-            // The formulas of Canvas::blend; every product stays below 2^24.
-            ifThen(
-                mode == colorMode && source.get() != 0u,
-                [&]
-                {
-                    auto m = var(source.get());
-                    auto destination = var(target[i]);
-                    auto sourceAlpha = var(color >> 24u);
-                    auto interpolates = var(select(
-                        blend == copyBlend
-                            || (blend == normalBlend && sourceAlpha.get() == 255u),
-                        1u,
-                        0u));
-                    auto scaledAlpha =
-                        var((sourceAlpha.get() * m.get() + 127u) / 255u);
-                    auto result = var(0u);
-
-                    for (auto shift: {0u, 8u, 16u, 24u})
-                    {
-                        auto s = var((color >> shift) & 255u);
-                        auto d = var((destination.get() >> shift) & 255u);
-                        auto interpolated =
-                            var((((s.get() * m.get() * 257u) >> 8u)
-                                 + ((d.get() * (255u - m.get()) * 257u) >> 8u) + 2u)
-                                >> 8u);
-                        auto over = var(
-                            (s.get() * m.get() + 127u) / 255u
-                            + (d.get() * (255u - scaledAlpha.get()) + 127u) / 255u);
-                        auto cleared =
-                            var((d.get() * (255u - m.get()) + 127u) / 255u);
-                        auto channel = var(select(blend == clearBlend,
-                                                  cleared.get(),
-                                                  select(interpolates.get() != 0u,
-                                                         interpolated.get(),
-                                                         over.get())));
-                        result = result.get() | ((channel.get() & 255u) << shift);
-                    }
-
-                    write(target, i, result.get());
-                });
+            ifThen(mode == colorMode && source.get() != 0u,
+                   [&]
+                   {
+                       write(target,
+                             i,
+                             basicBlend({target[i], color, source.get(), blend}));
+                   });
         });
+}
+
+AdvancedPaintKernel::AdvancedPaintKernel()
+{
+    compile();
+}
+
+void AdvancedPaintKernel::define()
+{
+    auto paint = [&](const UInt& i, Var<UInt>& source)
+    {
+        applyClip(i, source);
+        ifThen(source.get() != 0u,
+               [&]
+               {
+                   write(target,
+                         i,
+                         advancedBlend({target[i], color, source.get(), blend}));
+               });
+    };
+
+    definePixel(paint);
 }
 } // namespace eacp::CanvasGPU

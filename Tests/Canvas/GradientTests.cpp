@@ -114,6 +114,69 @@ auto tSampleOf = nano::test("Canvas/Gradient/sampleOf") = []
     check(sampleOf(1.0, 14).place == Place::afterEnd);
 };
 
+Path polygonPath(std::initializer_list<Point> points)
+{
+    auto path = Path {};
+
+    for (const auto& point: points)
+    {
+        if (path.getElements().empty())
+            path.moveTo(point);
+        else
+            path.lineTo(point);
+    }
+
+    path.close();
+    return path;
+}
+
+Path ellipsePath(const Rect& bounds)
+{
+    auto path = Path {};
+    path.addEllipse(bounds);
+    return path;
+}
+
+Path rectPath(const Rect& bounds)
+{
+    auto path = Path {};
+    path.addRect(bounds);
+    return path;
+}
+
+std::optional<PixelBox> clipBoxOf(std::initializer_list<Path> clips)
+{
+    auto canvas = ColorCanvas {64, 64};
+
+    for (const auto& path: clips)
+        canvas.clip(path);
+
+    return canvas.getClipPixelBox();
+}
+
+auto tClipBoxSnaps = nano::test("Canvas/Gradient/clipBoxTakesUncoveredSlivers") = []
+{
+    auto leftOf = [](const Path& path) { return clipBoxOf({path})->left; };
+
+    check(clipBoxOf({}) == PixelBox {0, 0, 64, 64});
+    check(leftOf(ellipsePath({9.0 - 0.00012, 5.3, 42.0, 36.0})) == 9);
+    check(leftOf(ellipsePath({9.0 - 0.000124, 5.3, 42.0, 36.0})) == 8);
+    check(leftOf(rectPath({9.0 - 0.0019, 5.3, 42.0, 36.0})) == 9);
+    check(leftOf(rectPath({9.0 - 0.00196, 5.3, 42.0, 36.0})) == 8);
+};
+
+auto tClipBoxNests = nano::test("Canvas/Gradient/clipBoxCutsPathsToTheBoxSoFar") = []
+{
+    auto rect = rectPath({30.0, 24.24, 34.0, 43.0});
+    auto leaningOut = polygonPath({{0.9, 59.4}, {39.0, 36.7}, {0.9, 30.0}});
+    auto startingInside = polygonPath({{39.0, 36.7}, {0.9, 30.0}, {0.9, 59.4}});
+
+    check(clipBoxOf({rect, leaningOut})->top == 4);
+    check(clipBoxOf({leaningOut, rect})->top == 4);
+    check(clipBoxOf({rect, startingInside})->top == 21);
+    check(!clipBoxOf({rect, rectPath({2.0, 2.0, 8.0, 8.0})}));
+};
+
 auto tLinearCells = nano::test("Canvas/Gradient/linearCellsHorizontal") = []
 {
     using Place = GradientSample::Place;
@@ -551,7 +614,7 @@ EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
     tFirstInside, "radial/inside", false, 4, 4, nearTie);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstApart, "radial/apart");
-EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstClip, "clip", false, 283, 1, clipCoverage);
+EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstClip, "clip", false, 3, 1, clipCoverage);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(tFirstPaint, "paint", false, 13, 3, nearTie);
 EACP_CANVAS_GRADIENT_FIRST_HELDOUT(
     tFirstTransform, "transform", false, 5, 12, nearTie);
@@ -635,4 +698,31 @@ EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthPaint, "paint", false, 11, 158, edgeT
 EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(
     tFourthTransform, "transform", false, 8, 5, nearTie);
 EACP_CANVAS_GRADIENT_FOURTH_HELDOUT(tFourthOpaque, "opaque", false, 2, 14, nearTie);
+
+// g3-clips1, recorded by MakeGradientClipScenes.py: the pixels where the clip's
+// coverage matches.
+void checkClips(const std::string& test,
+                const std::string& group,
+                std::int64_t maxDifferingPixels,
+                int maxDifference)
+{
+    const auto& set = recording("g3-clips1");
+
+    if (!set)
+    {
+        reportSkipped(test,
+                      "no g3-clips1.txt and .bin; set EACP_CANVAS_HELDOUT_DIR");
+        return;
+    }
+
+    checkResult(
+        compareExactCoverage(set->scenes, set->records, group, "gc/", "gccov/"),
+        {group, false, maxDifferingPixels, maxDifference, nearTie});
+}
+
+auto tSingleClips = nano::test("Canvas/Gradient/Clips/single") = []
+{ checkClips("Canvas/Gradient/Clips/single", "gc/single", 14, 9); };
+
+auto tNestedClips = nano::test("Canvas/Gradient/Clips/nested") = []
+{ checkClips("Canvas/Gradient/Clips/nested", "gc/nested", 1, 1); };
 } // namespace GradientTests

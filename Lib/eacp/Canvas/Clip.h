@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ClipBounds.h"
 #include "Rasterizer.h"
 
 #include <optional>
@@ -25,10 +26,15 @@ public:
     // Coverage drawn by the general route, such as a glyph's, through the clip.
     Mask apply(Mask coverage) const;
 
+    // The box of the pixels the clips touch, some perhaps with no coverage: the
+    // whole bitmap with no clip, nothing when they miss each other.
+    std::optional<PixelBox> getPixelBox(int width, int height) const;
+
 private:
     Mask applyMask(Mask coverage, bool coverageIsBox) const;
 
     std::optional<Mask> mask;
     std::optional<Rect> rect;
+    ClipExtent extent;
 };
 } // namespace eacp::Canvas

@@ -1,5 +1,5 @@
 #include "GradientKernels.h"
-#include "CoverageKernels.h"
+#include "BlendKernels.h"
 #include "Elapsed.h"
 
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <span>
 #include <stdexcept>
 
@@ -46,21 +47,6 @@ void putWide(Vector<std::uint32_t>& record, int at, std::int64_t value)
     record[at + 1] = (std::uint32_t) (bits >> 32);
 }
 
-unsigned blendOf(Canvas::BlendMode mode)
-{
-    switch (mode)
-    {
-        case Canvas::BlendMode::copy:
-            return PaintKernel::copyBlend;
-        case Canvas::BlendMode::clear:
-            return PaintKernel::clearBlend;
-        case Canvas::BlendMode::normal:
-            break;
-    }
-
-    return PaintKernel::normalBlend;
-}
-
 void requireInside(const std::optional<Canvas::PixelBox>& box, int width, int height)
 {
     if (box
@@ -68,7 +54,7 @@ void requireInside(const std::optional<Canvas::PixelBox>& box, int width, int he
             || box->bottom > height || box->right <= box->left
             || box->bottom <= box->top))
         throw std::invalid_argument(
-            "eacp-canvas-gpu: a gradient's covered pixels leave the bitmap");
+            "eacp-canvas-gpu: a gradient's clip box leaves the bitmap");
 }
 
 PreparedGradient nothing()
@@ -138,7 +124,7 @@ GradientDraw drawOf(unsigned kind,
     putWord(record, GradientRecord::originColumn, (std::uint32_t) tileOrigin[0]);
     putWord(record, GradientRecord::originRow, (std::uint32_t) tileOrigin[1]);
     putWord(record, GradientRecord::alpha, alpha);
-    putWord(record, GradientRecord::blend, blendOf(paint.mode));
+    putWord(record, GradientRecord::blend, blendNumber(paint.mode));
     return draw;
 }
 
@@ -215,27 +201,6 @@ Vector<std::uint32_t> atLeastOneWord(const Vector<std::uint32_t>& words)
 }
 } // namespace
 
-GradientPaint gradientPaintOf(const Canvas::Mask* clipCoverage,
-                              double globalAlpha,
-                              Canvas::BlendMode mode,
-                              int width,
-                              int height)
-{
-    auto paint = GradientPaint {};
-    paint.globalAlpha = globalAlpha;
-    paint.mode = mode;
-
-    if (clipCoverage != nullptr)
-    {
-        paint.covered = Canvas::coveredPixels(*clipCoverage);
-        paint.clipped = true;
-    }
-    else if (width > 0 && height > 0)
-        paint.covered = Canvas::PixelBox {0, 0, width, height};
-
-    return paint;
-}
-
 PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops,
                                        Canvas::Point start,
                                        Canvas::Point end,
@@ -245,7 +210,7 @@ PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops
                                        int width,
                                        int height)
 {
-    const auto& box = paint.covered;
+    const auto& box = paint.clipBox;
     requireInside(box, width, height);
 
     if (!box || !Canvas::isDrawable(stops))
@@ -304,7 +269,7 @@ PreparedGradient prepareRadialGradient(const Vector<Canvas::GradientStop>& stops
                                        int width,
                                        int height)
 {
-    const auto& box = paint.covered;
+    const auto& box = paint.clipBox;
     requireInside(box, width, height);
 
     if (!box || !Canvas::isDrawable(stops))
@@ -675,12 +640,8 @@ GradientArithmetic GradientKernelBase::defineArithmetic()
     return arithmetic;
 }
 
-GradientKernel::GradientKernel()
-{
-    compile();
-}
-
-void GradientKernel::define()
+void GradientPixelKernel::definePixel(
+    const std::function<UInt(const Pixels& pixels, const UInt& alpha)>& blend)
 {
     auto maths = defineArithmetic();
     auto word = [&](unsigned value) { return unsignedInteger(value); };
@@ -850,56 +811,60 @@ void GradientKernel::define()
 
     auto cx = var(x.get() - field(GradientRecord::originColumn));
     auto cy = var(row.get() - field(GradientRecord::originRow));
-    auto mode = var(field(GradientRecord::columnMode));
+    auto columns = var(field(GradientRecord::columnMode));
     auto constantRows = var((cx.get() >> 2u) + (((cx.get() & 3u) + 1u) >> 1u));
     auto halved = var((cx.get() + 1u) >> 1u);
     auto inHalfRows = var(row.get() >= field(GradientRecord::halfFirstRow)
                           && row.get() <= field(GradientRecord::halfLastRow));
-    auto column = var(select(mode.get() == plainColumns,
-                             cx.get(),
-                             select(mode.get() == halvedColumns && inHalfRows.get(),
-                                    halved.get(),
-                                    constantRows.get())));
+    auto column =
+        var(select(columns.get() == plainColumns,
+                   cx.get(),
+                   select(columns.get() == halvedColumns && inHalfRows.get(),
+                          halved.get(),
+                          constantRows.get())));
     auto tile = var((cy.get() & 15u) * 16u + (column.get() & 15u));
     auto rank = var((ramps[tile.get() >> 2u] >> ((tile.get() & 3u) * 8u)) & 255u);
 
     auto alpha = var(field(GradientRecord::alpha));
-    auto blend = var(field(GradientRecord::blend));
-    auto m = coverage.get();
+    auto mode = var(field(GradientRecord::blend));
     auto destination = var(target[pixel.get()]);
-
-    auto sourceOf = [&](const UInt& level)
-    {
-        auto dithered = (level + 255u - rank.get()) >> 8u;
-        return (dithered * alpha.get() + 127u) / 255u;
-    };
-
-    auto sourceAlpha = var(sourceOf(high.get() >> 16u));
-    auto coveredAlpha = var((sourceAlpha.get() * m + 127u) / 255u);
-    auto result = var(word(0u));
+    auto source = var(word(0u));
 
     for (auto shift: {0u, 8u, 16u, 24u})
     {
         auto words = shift < 16u ? low.get() : high.get();
         auto level = shift % 16u == 0u ? words & 0xffffu : words >> 16u;
-        auto s = var(sourceOf(level));
-        auto d = var((destination.get() >> shift) & 255u);
-        auto copied = var((s.get() * m + d.get() * (255u - m) + 127u) / 255u);
-        auto cleared = var((d.get() * (255u - m) + 127u) / 255u);
-        auto covered = var((s.get() * m + 127u) / 255u);
-        auto over = var(select(
-            coveredAlpha.get() == 255u,
-            covered.get(),
-            covered.get() + (d.get() * (255u - coveredAlpha.get()) + 127u) / 255u));
-        auto channel = var(select(blend.get() == PaintKernel::copyBlend,
-                                  copied.get(),
-                                  select(blend.get() == PaintKernel::clearBlend,
-                                         cleared.get(),
-                                         over.get())));
-        result = result.get() | ((channel.get() & 255u) << shift);
+        auto dithered = var((level + 255u - rank.get()) >> 8u);
+        source = source.get() | (dithered.get() << shift);
     }
 
-    write(target, pixel.get(), result.get());
+    auto pixels =
+        Pixels {destination.get(), source.get(), coverage.get(), mode.get()};
+    write(target, pixel.get(), blend(pixels, alpha.get()));
+}
+
+GradientKernel::GradientKernel()
+{
+    compile();
+}
+
+void GradientKernel::define()
+{
+    auto blend = [&](const Pixels& pixels, const UInt& alpha)
+    { return basicShadingBlend(pixels, alpha); };
+    definePixel(blend);
+}
+
+AdvancedGradientKernel::AdvancedGradientKernel()
+{
+    compile();
+}
+
+void AdvancedGradientKernel::define()
+{
+    auto blend = [&](const Pixels& pixels, const UInt& alpha)
+    { return advancedShadingBlend(pixels, alpha); };
+    definePixel(blend);
 }
 
 GradientArithmeticKernel::GradientArithmeticKernel()
@@ -982,6 +947,11 @@ struct GradientRenderer::Engine
 
 namespace
 {
+bool hasBasicBlend(const GradientDraw& draw)
+{
+    return isBasicBlend((Canvas::BlendMode) draw.record[GradientRecord::blend]);
+}
+
 class GradientExecutorEngine final : public GradientRenderer::Engine
 {
 public:
@@ -991,6 +961,32 @@ public:
                 const Vector<std::uint32_t>& clip,
                 int width) override
     {
+        if (hasBasicBlend(draw))
+            return drawWith(basic, draw, ranges, target, clip, width);
+
+        if (!advanced)
+            advanced = std::make_unique<Painter<AdvancedGradientKernel>>();
+
+        return drawWith(*advanced, draw, ranges, target, clip, width);
+    }
+
+private:
+    template <typename Kernel>
+    struct Painter
+    {
+        Kernel kernel;
+        CpuCompute::Executor executor {kernel};
+    };
+
+    template <typename Kernel>
+    static double drawWith(Painter<Kernel>& painter,
+                           const GradientDraw& draw,
+                           const Vector<GradientRange>& ranges,
+                           Vector<std::uint32_t>& target,
+                           const Vector<std::uint32_t>& clip,
+                           int width)
+    {
+        auto& kernel = painter.kernel;
         auto records = recordOf(draw);
         auto ramps = rampsOf(draw);
         auto clipWords = atLeastOneWord(clip);
@@ -1005,15 +1001,14 @@ public:
         for (const auto& range: ranges)
         {
             setRange(kernel, draw, range, width);
-            executor.dispatch(bindings, (int) range.count);
+            painter.executor.dispatch(bindings, (int) range.count);
         }
 
         return secondsSince(started);
     }
 
-private:
-    GradientKernel kernel;
-    CpuCompute::Executor executor {kernel};
+    Painter<GradientKernel> basic;
+    std::unique_ptr<Painter<AdvancedGradientKernel>> advanced;
 };
 
 class GradientDeviceEngine final : public GradientRenderer::Engine
@@ -1022,7 +1017,7 @@ public:
     GradientDeviceEngine()
         : device(Device::shared())
     {
-        kernel.prepare(device);
+        basic.prepare(device);
     }
 
     double draw(const GradientDraw& draw,
@@ -1030,6 +1025,24 @@ public:
                 Vector<std::uint32_t>& target,
                 const Vector<std::uint32_t>& clip,
                 int width) override
+    {
+        if (hasBasicBlend(draw))
+            return drawWith(basic, draw, ranges, target, clip, width);
+
+        if (!advanced)
+            advanced.emplace().prepare(device);
+
+        return drawWith(*advanced, draw, ranges, target, clip, width);
+    }
+
+private:
+    template <typename Kernel>
+    double drawWith(Kernel& kernel,
+                    const GradientDraw& draw,
+                    const Vector<GradientRange>& ranges,
+                    Vector<std::uint32_t>& target,
+                    const Vector<std::uint32_t>& clip,
+                    int width)
     {
         auto upload = [&](const Vector<std::uint32_t>& words)
         {
@@ -1068,9 +1081,9 @@ public:
         return seconds;
     }
 
-private:
     Device& device;
-    GradientKernel kernel;
+    GradientKernel basic;
+    std::optional<AdvancedGradientKernel> advanced;
 };
 } // namespace
 

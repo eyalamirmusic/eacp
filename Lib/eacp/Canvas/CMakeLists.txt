@@ -3,6 +3,7 @@ add_library(eacp-canvas STATIC)
 target_sources(eacp-canvas PRIVATE
         AlphaCanvas.cpp
         Clip.cpp
+        ClipBounds.cpp
         Color.cpp
         ColorCanvas.cpp
         Coverage.cpp

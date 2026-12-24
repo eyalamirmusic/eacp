@@ -853,26 +853,6 @@ Vector<HalfPlane> boxAround(const Vector<Point>& shape)
 }
 } // namespace
 
-std::optional<PixelBox> coveredPixels(const Mask& coverage)
-{
-    auto box = PixelBox {coverage.width, coverage.height, 0, 0};
-
-    for (auto row = 0; row < coverage.height; ++row)
-        for (auto x = 0; x < coverage.width; ++x)
-            if (coverage.at(x, row) != 0)
-            {
-                box.left = std::min(box.left, x);
-                box.top = std::min(box.top, row);
-                box.right = std::max(box.right, x + 1);
-                box.bottom = std::max(box.bottom, row + 1);
-            }
-
-    if (box.right <= box.left)
-        return std::nullopt;
-
-    return box;
-}
-
 int columnOfConstantRows(int x)
 {
     constexpr int stepWithinFour[] = {0, 1, 1, 2};

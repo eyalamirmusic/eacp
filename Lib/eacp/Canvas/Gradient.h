@@ -264,18 +264,6 @@ private:
     bool touching = false;
 };
 
-// The pixels of a mask other than zero, rows from the top; right and bottom are
-// one past the last.
-struct PixelBox
-{
-    int left = 0;
-    int top = 0;
-    int right = 0;
-    int bottom = 0;
-};
-
-std::optional<PixelBox> coveredPixels(const Mask& coverage);
-
 // The column of the dither tile for column x, counted from the tile origin, of
 // a gradient whose t is constant along rows.
 int columnOfConstantRows(int x);

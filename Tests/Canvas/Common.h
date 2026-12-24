@@ -330,20 +330,42 @@ inline Path strokedPath(const Path& path, const StrokeState& state)
     return transformed(strokeOutline(path, state.style), state.transform);
 }
 
-// CGBlendMode's normal, clear and copy.
+// The BlendMode of a CGBlendMode, 0 to 27.
 inline std::optional<BlendMode> blendModeNamed(int mode)
 {
-    switch (mode)
-    {
-        case 0:
-            return BlendMode::normal;
-        case 16:
-            return BlendMode::clear;
-        case 17:
-            return BlendMode::copy;
-        default:
-            return std::nullopt;
-    }
+    static constexpr BlendMode modes[] = {BlendMode::normal,
+                                          BlendMode::multiply,
+                                          BlendMode::screen,
+                                          BlendMode::overlay,
+                                          BlendMode::darken,
+                                          BlendMode::lighten,
+                                          BlendMode::colorDodge,
+                                          BlendMode::colorBurn,
+                                          BlendMode::softLight,
+                                          BlendMode::hardLight,
+                                          BlendMode::difference,
+                                          BlendMode::exclusion,
+                                          BlendMode::hue,
+                                          BlendMode::saturation,
+                                          BlendMode::color,
+                                          BlendMode::luminosity,
+                                          BlendMode::clear,
+                                          BlendMode::copy,
+                                          BlendMode::sourceIn,
+                                          BlendMode::sourceOut,
+                                          BlendMode::sourceAtop,
+                                          BlendMode::destinationOver,
+                                          BlendMode::destinationIn,
+                                          BlendMode::destinationOut,
+                                          BlendMode::destinationAtop,
+                                          BlendMode::exclusiveOr,
+                                          BlendMode::plusDarker,
+                                          BlendMode::plusLighter};
+
+    if (mode < 0 || mode >= (int) std::size(modes))
+        return std::nullopt;
+
+    return modes[mode];
 }
 
 // Draws a scene's commands on any canvas with AlphaCanvas's calls, and on one
@@ -606,18 +628,26 @@ inline bool isColorFormat(const std::string& format)
 
 // The bitmap an rgba or opaque scene draws, or nullopt when it uses what
 // ColorCanvas lacks.
-inline std::optional<ColorBitmap> replayColor(const Scene& scene,
-                                              const Records& records = {})
+inline std::optional<ColorBitmap>
+    replayColor(const Scene& scene, const Records& records, BitmapAlpha alpha)
 {
     if (!isColorFormat(scene.format))
         return std::nullopt;
 
-    auto canvas = ColorCanvas {scene.width, scene.height};
+    auto canvas = ColorCanvas {scene.width, scene.height, alpha};
 
     if (!replayOn(canvas, scene, records))
         return std::nullopt;
 
     return canvas.getBitmap();
+}
+
+inline std::optional<ColorBitmap> replayColor(const Scene& scene,
+                                              const Records& records = {})
+{
+    auto alpha =
+        scene.format == "opaque" ? BitmapAlpha::ignored : BitmapAlpha::premultiplied;
+    return replayColor(scene, records, alpha);
 }
 
 // A bitmap's bytes as the oracle records them, one per channel.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "BlendKernels.h"
+
 #include <eacp/Canvas/Edges.h>
 #include <eacp/GPU/GPU.h>
 
@@ -191,12 +193,13 @@ struct HairlineKernel final : GPU::ComputeProgram
 // and colorMode first multiply the coverage by the clip by `clipRule`; then
 // paintMode lands it source-over on
 // an alpha target, and colorMode blends `color` (premultiplied RGBA, red in
-// the low byte) by `blend` into an RGBA target where the coverage is not zero.
+// the low byte) by `blend`, a blendNumber, into an RGBA target where the
+// coverage is not zero.
 // A thin stroke's pixel words (hairlineSumWords each) are those of the window
 // at sumsLeft, sumsTop, sumsWidth wide, from sumsBase on: ribbonMode adds the
 // coverage to the ribbon sum; with `resolveSums` the coverage is instead the
 // stroke's, from its words and the width table at tableBase, which it zeroes.
-struct PaintKernel final : GPU::ComputeProgram
+struct PaintKernelBase : BlendKernelBase
 {
     static constexpr unsigned paintMode = 0;
     static constexpr unsigned clipMode = 1;
@@ -207,15 +210,6 @@ struct PaintKernel final : GPU::ComputeProgram
     static constexpr unsigned noClip = 0;
     static constexpr unsigned clipToNearest = 1;
     static constexpr unsigned clipRoundingDown = 2;
-
-    // Canvas::BlendMode's normal, copy and clear.
-    static constexpr unsigned normalBlend = 0;
-    static constexpr unsigned copyBlend = 1;
-    static constexpr unsigned clearBlend = 2;
-
-    PaintKernel();
-
-    void define() override;
 
     GPU::Uniform<GPU::UIntInputBuffer> coverage;
     GPU::Uniform<GPU::UIntOutputBuffer> clip;
@@ -279,5 +273,27 @@ struct PaintKernel final : GPU::ComputeProgram
                 sumsTop,
                 sumsWidth,
                 tableBase)
+
+protected:
+    // The pixel's coverage, before the clip.
+    void definePixel(const std::function<void(const GPU::UInt& pixel,
+                                              GPU::Var<GPU::UInt>& source)>& paint);
+    void applyClip(const GPU::UInt& pixel, GPU::Var<GPU::UInt>& source);
+};
+
+// Every mode, colorMode in the basic blends (isBasicBlend).
+struct PaintKernel final : PaintKernelBase
+{
+    PaintKernel();
+
+    void define() override;
+};
+
+// colorMode alone, in the other blends.
+struct AdvancedPaintKernel final : PaintKernelBase
+{
+    AdvancedPaintKernel();
+
+    void define() override;
 };
 } // namespace eacp::CanvasGPU

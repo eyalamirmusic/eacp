@@ -82,6 +82,34 @@ std::string firstColorDifference(const Scene& scene,
     return {};
 }
 
+bool isBasicMode(BlendMode mode)
+{
+    return mode == BlendMode::normal || mode == BlendMode::copy
+           || mode == BlendMode::clear;
+}
+
+bool blendsBeyondBasic(const Scene& scene)
+{
+    auto isBeyondBasic = [](const Vector<std::string>& words)
+    {
+        return words[0] == "blend"
+               && !isBasicMode(
+                   blendModeNamed(std::stoi(words[1])).value_or(BlendMode::normal));
+    };
+
+    return std::any_of(scene.commands.begin(), scene.commands.end(), isBeyondBasic);
+}
+
+// ColorCanvas's bitmap. The compute canvas keeps the alpha of an opaque scene,
+// which changes what the modes beyond normal, copy and clear draw.
+std::optional<ColorBitmap> expectedColors(const Scene& scene, const Records& records)
+{
+    if (blendsBeyondBasic(scene))
+        return replayColor(scene, records, BitmapAlpha::premultiplied);
+
+    return replayColor(scene, records);
+}
+
 // Every rgba and opaque scene ColorCanvas replays (every `stride`th of them),
 // drawn again on the compute colour canvas: the bytes must be the same.
 Comparison compareColorScenes(const SceneSet& set,
@@ -97,9 +125,12 @@ Comparison compareColorScenes(const SceneSet& set,
         if (!isColorFormat(scene.format) || colorScenes++ % stride != 0)
             continue;
 
-        auto expected = replayColor(scene, set.records);
+        if (scene.width > ComputeCanvas::maxWidth)
+            continue;
 
-        if (!expected || scene.width > ComputeCanvas::maxWidth)
+        auto expected = expectedColors(scene, set.records);
+
+        if (!expected)
             continue;
 
         auto canvas = CanvasGPU::ComputeColorCanvas {
@@ -482,9 +513,19 @@ constexpr auto noColorHeldOut =
 
 // Many overlapping fills of translucent and opaque colours in one batch, where
 // their order matters: normal, copy and clear, global alpha, box, rect and
-// general clips under save and restore, fillRect, both formats.
-Vector<Scene> randomColorScenes(int count, unsigned seed)
+// general clips under save and restore, fillRect, both formats. With `every`,
+// in all 28 blend modes, with thin and wide strokes and gradients.
+enum class RandomBlends
 {
+    basic,
+    every
+};
+
+Vector<Scene> randomColorScenes(int count,
+                                unsigned seed,
+                                RandomBlends blends = RandomBlends::basic)
+{
+    auto isEvery = blends == RandomBlends::every;
     auto random = Random {seed};
     auto scenes = Vector<Scene> {};
     auto text = [](double v) { return Strings::format("{}", v); };
@@ -511,13 +552,71 @@ Vector<Scene> randomColorScenes(int count, unsigned seed)
                     text(snap(random.get(0.0, 0.9) * scene.width)),
                     text(snap(random.get(0.0, 0.9) * scene.height))};
         };
+        auto gradientWords = [&]
+        {
+            auto isLinear = random.get(0, 1) == 0;
+            auto words = Vector<std::string> {isLinear ? "linear" : "radial"};
+            auto addNumber = [&](double v) { words.add(text(v)); };
+
+            if (isLinear)
+            {
+                for (auto end = 0; end < 2; ++end)
+                {
+                    addNumber(x());
+                    addNumber(y());
+                }
+            }
+            else
+            {
+                auto centreX = x();
+                auto centreY = y();
+                addNumber(centreX);
+                addNumber(centreY);
+                addNumber(random.get(0.0, 0.2) * scene.width);
+                addNumber(centreX);
+                addNumber(centreY);
+                addNumber(random.get(0.4, 1.0) * scene.width);
+            }
+
+            words.add(std::to_string(random.get(0, 3)));
+            words.add("3");
+
+            for (auto location: {0.0, random.get(0.1, 0.9), 1.0})
+            {
+                addNumber(location);
+
+                for (auto part = 0; part < 4; ++part)
+                    addNumber(unit());
+            }
+
+            return words;
+        };
         auto depth = 0;
 
         for (auto step = random.get(20, 60); step > 0; --step)
         {
             auto kind = random.get(0, 15);
 
-            if (kind <= 2)
+            if (isEvery && random.get(0, 3) == 0)
+                scene.commands.add({"blend", std::to_string(random.get(0, 27))});
+
+            if (isEvery && kind == 10)
+            {
+                scene.commands.add({"width", text(random.get(0.1, 3.0))});
+                scene.commands.add({"strokecolor",
+                                    text(unit()),
+                                    text(unit()),
+                                    text(unit()),
+                                    text(unit())});
+                scene.commands.add({"m", text(x()), text(y())});
+                scene.commands.add(
+                    {"q", text(x()), text(y()), text(x()), text(y())});
+                scene.commands.add({"l", text(x()), text(y())});
+                scene.commands.add({"stroke"});
+            }
+            else if (isEvery && kind == 11)
+                scene.commands.add(gradientWords());
+            else if (kind <= 2)
                 scene.commands.add({"fillcolor",
                                     text(unit()),
                                     text(unit()),
@@ -590,6 +689,84 @@ auto tExecutorRandomColors = nano::test("Canvas/Compute/executorRandomColors") =
 
 auto tDeviceRandomColors = nano::test("Canvas/Compute/deviceRandomColors") = []
 { checkRandomColors("Canvas/Compute/deviceRandomColors", Backend::device, 200); };
+
+void checkRandomBlends(const std::string& test, Backend backend, int count)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto set =
+        SceneSet {randomColorScenes(count, 20261225u, RandomBlends::every), {}};
+    auto result = compareScenes(set, backend, 1, SceneKind::color);
+    reportComparison(test, backend, result);
+    nano::check(result.scenes == count, "every random scene is drawn");
+    nano::check(result.identical == result.scenes, "every scene is identical");
+}
+
+auto tExecutorRandomBlends = nano::test("Canvas/Compute/executorRandomBlends") = []
+{ checkRandomBlends("Canvas/Compute/executorRandomBlends", Backend::executor, 60); };
+
+auto tDeviceRandomBlends = nano::test("Canvas/Compute/deviceRandomBlends") = []
+{ checkRandomBlends("Canvas/Compute/deviceRandomBlends", Backend::device, 400); };
+
+auto tQuickExecutorRandomBlends =
+    nano::test("Canvas/Compute/quick/executorRandomBlends") = []
+{
+    checkRandomBlends(
+        "Canvas/Compute/quick/executorRandomBlends", Backend::executor, 8);
+};
+
+auto tQuickDeviceRandomBlends =
+    nano::test("Canvas/Compute/quick/deviceRandomBlends") = []
+{
+    checkRandomBlends(
+        "Canvas/Compute/quick/deviceRandomBlends", Backend::device, 40);
+};
+
+// The scenes of the blend recordings in every mode beyond the basic three.
+void checkBlendScenes(const std::string& test, Backend backend, int stride = 1)
+{
+    if (!canRun(test, backend))
+        return;
+
+    for (const auto* name: {"b1-probe2",
+                            "b1-heldout1",
+                            "b2-probe1",
+                            "b2-heldout1",
+                            "b3-probe1",
+                            "b3-heldout1"})
+    {
+        auto file = std::string {name};
+        auto set = loadSet("EACP_CANVAS_HELDOUT_DIR",
+                           EACP_CANVAS_HELDOUT_DIR,
+                           file + ".txt",
+                           file + ".bin");
+        checkSet(test,
+                 backend,
+                 set,
+                 "no " + file + ".txt and " + file
+                     + ".bin; set EACP_CANVAS_HELDOUT_DIR",
+                 stride,
+                 SceneKind::color);
+    }
+}
+
+auto tExecutorBlendScenes = nano::test("Canvas/Compute/executorBlendScenes") = []
+{ checkBlendScenes("Canvas/Compute/executorBlendScenes", Backend::executor); };
+
+auto tDeviceBlendScenes = nano::test("Canvas/Compute/deviceBlendScenes") = []
+{ checkBlendScenes("Canvas/Compute/deviceBlendScenes", Backend::device); };
+
+auto tQuickExecutorBlendScenes =
+    nano::test("Canvas/Compute/quick/executorBlendScenes") = []
+{
+    checkBlendScenes(
+        "Canvas/Compute/quick/executorBlendScenes", Backend::executor, 47);
+};
+
+auto tQuickDeviceBlendScenes =
+    nano::test("Canvas/Compute/quick/deviceBlendScenes") = []
+{ checkBlendScenes("Canvas/Compute/quick/deviceBlendScenes", Backend::device, 11); };
 
 auto tExecutorColorReference =
     nano::test("Canvas/Compute/executorColorReference") = []
@@ -815,6 +992,79 @@ auto tQuickDeviceGradientScenes =
 
 auto tDeviceGradientScenes = nano::test("Canvas/Compute/deviceGradientScenes") = []
 { checkGradientScenes("Canvas/Compute/deviceGradientScenes", Backend::device, 1); };
+
+// The gradient scenes of every recording with gradients in the modes beyond
+// the basic three, and of those under clips: none may be left out.
+void checkBlendGradients(const std::string& test, Backend backend, int stride)
+{
+    if (!canRun(test, backend))
+        return;
+
+    for (const auto* name: {"b1-gradprobe-modes",
+                            "b1-gradprobe-outliers",
+                            "b1-gradprobe-src",
+                            "b1-probe1",
+                            "b1-probe2",
+                            "b1-heldout1",
+                            "b2-probe1",
+                            "b2-heldout1",
+                            "b3-probe1",
+                            "b3-heldout1",
+                            "g3-clips1"})
+    {
+        auto file = std::string {name};
+        auto recording = loadSet("EACP_CANVAS_HELDOUT_DIR",
+                                 EACP_CANVAS_HELDOUT_DIR,
+                                 file + ".txt",
+                                 file + ".bin");
+
+        if (!recording)
+        {
+            reportSkipped(test,
+                          "no " + file + ".txt and " + file
+                              + ".bin; set EACP_CANVAS_HELDOUT_DIR");
+            continue;
+        }
+
+        auto gradients = SceneSet {{}, std::move(recording->records)};
+        auto found = 0;
+
+        for (const auto& scene: recording->scenes)
+            if (drawsGradient(scene) && found++ % stride == 0)
+                gradients.scenes.add(scene);
+
+        auto result = compareScenes(gradients, backend, 1, SceneKind::color);
+        reportComparison(test + " " + file, backend, result);
+        nano::check(found > 0, "the recording has gradient scenes");
+        nano::check(result.scenes == gradients.scenes.size(),
+                    "every gradient scene is drawn");
+        nano::check(result.identical == result.scenes, "every scene is identical");
+    }
+}
+
+auto tExecutorBlendGradients =
+    nano::test("Canvas/Compute/executorBlendGradients") = []
+{
+    checkBlendGradients(
+        "Canvas/Compute/executorBlendGradients", Backend::executor, 1);
+};
+
+auto tDeviceBlendGradients = nano::test("Canvas/Compute/deviceBlendGradients") = []
+{ checkBlendGradients("Canvas/Compute/deviceBlendGradients", Backend::device, 1); };
+
+auto tQuickExecutorBlendGradients =
+    nano::test("Canvas/Compute/quick/executorBlendGradients") = []
+{
+    checkBlendGradients(
+        "Canvas/Compute/quick/executorBlendGradients", Backend::executor, 16);
+};
+
+auto tQuickDeviceBlendGradients =
+    nano::test("Canvas/Compute/quick/deviceBlendGradients") = []
+{
+    checkBlendGradients(
+        "Canvas/Compute/quick/deviceBlendGradients", Backend::device, 4);
+};
 
 constexpr int nestedWidth = 48;
 constexpr int nestedHeight = 40;

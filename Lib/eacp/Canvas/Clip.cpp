@@ -64,10 +64,14 @@ void ClipRegion::intersect(const Path& path, FillRule rule, int width, int heigh
     auto box = boxRouteOf(path, polygons);
     auto isFirst = !mask;
 
+    if (box)
+        extent.addBox(clipBoundsOf(polygons[0]));
+    else
+        extent.addPath(polygons);
+
     if (box && (isFirst || rect))
     {
-        auto bounds = clipBoundsOf(polygons[0]);
-        rect = isFirst ? bounds : intersectClipRects(*rect, bounds);
+        rect = extent.getBoxes();
         mask = rasterizeFillRect(*rect, width, height);
         return;
     }
@@ -81,6 +85,11 @@ void ClipRegion::intersect(const Path& path, FillRule rule, int width, int heigh
         multiply(*mask, coverage);
     else
         mask = std::move(coverage);
+}
+
+std::optional<PixelBox> ClipRegion::getPixelBox(int width, int height) const
+{
+    return extent.getPixelBox(width, height);
 }
 
 Mask ClipRegion::fill(const Path& path, FillRule rule, int width, int height) const

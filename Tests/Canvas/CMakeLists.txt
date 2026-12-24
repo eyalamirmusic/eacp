@@ -13,8 +13,8 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
         "Directory holding held-out recordings, heldout<N>.txt and heldout<N>.bin")
 
 nano_add_executable(CanvasTests
-        SOURCES ColorTests.cpp CoverageTests.cpp CubicTests.cpp FittedTests.cpp
-            GlyphTests.cpp GradientTests.cpp HairlineTests.cpp HeldOutTests.cpp
+        SOURCES BlendTests.cpp ColorTests.cpp CoverageTests.cpp CubicTests.cpp
+            FittedTests.cpp GlyphTests.cpp GradientTests.cpp HairlineTests.cpp HeldOutTests.cpp
             ParallelRasterizerTests.cpp RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp TieTests.cpp
         TARGETS eacp-canvas
         GROUP_BY CASE
@@ -42,11 +42,11 @@ if (TARGET eacp-canvas-gpu)
     # gradient timings run on every push.
     nano_add_executable(CanvasComputeTests
             NO_MAIN
-            SOURCES ComputeTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
+            SOURCES ComputeTests.cpp ComputeBlendTests.cpp ComputeBoundTests.cpp ComputeGradientTests.cpp
                 ComputeThinTests.cpp ComputeTieTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
-            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial)$)"
+            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial)$)"
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
 
     target_compile_definitions(CanvasComputeTests PRIVATE

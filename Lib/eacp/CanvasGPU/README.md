@@ -18,9 +18,10 @@ auto bitmap = colour.getBitmap();
 ```
 
 `ComputeColorCanvas` has `ColorCanvas`'s calls: solid fills of paths, rects
-and glyphs (plain and smoothed), strokes in the stroke colour, normal, copy
-and clear, `setAlpha`, clips, `save` and `restore`; its bitmap is the same for
-the `rgba` and `opaque` formats.
+and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
+all 28 blend modes, `setAlpha`, clips, `save` and `restore`. The bitmap always
+keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear the
+bytes are also those of the `opaque` format.
 
 Both canvases stroke as the CPU canvases do when the stroke is a fill: the
 device-space outline of `Canvas::deviceStroke` filled with the non-zero rule.
@@ -50,6 +51,23 @@ D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
   packed in the `uint` (red in the low byte) and blends by the integer
   formulas of `ColorCanvas`, the colour converted once per fill on the CPU by
   `Canvas::premultiply`, every intermediate below 2^24.
+- `AdvancedPaintKernel` takes the place of `PaintKernel` for a colour fill in
+  any mode but normal, copy and clear, with the same bindings, coverage and
+  clip. A canvas builds its pipeline at the first such fill.
+
+`BlendKernels.h` holds the blends of the paint and gradient kernels:
+`basicBlend` and `advancedBlend`, `Canvas::blend` on packed pixels, and
+`basicShadingBlend` and `advancedShadingBlend`, `Canvas::blendShading`: the
+global alpha first, then `sourceIn`, `sourceOut` and `destinationOver` rounded
+once, `destinationIn` and `destinationAtop` as `advancedBlend` at the coverage,
+and every other mode as `advancedBlend` of the source faded by the coverage. All
+are in 32-bit integers, signed where a mode's terms can go below zero. The
+largest terms are the separable modes' products of three bytes and the soft light change, below 2^25, and the
+HSL modes' ratios with 16 fraction bits, whose product with a channel stays
+below 2^26. Divisions truncate toward zero and right shifts are arithmetic, as
+on the CPU; a divisor that may be zero is raised to one where the quotient is
+not used. `runBlendArithmetic` and `runShadingArithmetic` run one blend per
+thread for the tests.
 
 The clip follows `ClipRegion` on both canvases. While every clip is an
 axis-aligned box the clip is a rect: box and `fillRect` fills are cut against
@@ -262,7 +280,10 @@ line its boundary is flushed along, so a different order changes bytes.
 gradient the kernel refuses.
 
 ```cpp
-auto paint = CanvasGPU::gradientPaintOf(&clipCoverage, alpha, mode, width, height);
+auto paint = CanvasGPU::GradientPaint {.clipBox = canvas.getClipPixelBox(),
+                                       .clipped = true,
+                                       .globalAlpha = alpha,
+                                       .mode = mode};
 auto prepared = CanvasGPU::prepareRadialGradient(
     stops, c0, r0, c1, r1, extent, transform, paint, width, height);
 
@@ -274,13 +295,15 @@ if (prepared.status == CanvasGPU::PreparedGradient::Status::draws)
 with `planLinearGradient` and `planRadialGradient`, as `ColorCanvas` does:
 the ramp, the cells' coefficients, the dither tile's origin. They return a
 `GradientDraw` (a record of `gradientRecordWords` words, the ramp's words, the
-rectangle of pixels the clip covers and the cost of a pixel), or
+rectangle of the clip's pixel box and the cost of a pixel), or
 `drawsNothing` where `ColorCanvas` draws nothing, or `unsupported` with a
-reason. `GradientPaint` holds the clip's covered pixels and whether to read
-the clip's coverage, so a canvas that tracks its clip's box needs no mask on
-the CPU.
+reason. `GradientPaint` holds the clip's pixel box and whether to read the
+clip's coverage, so no mask is needed on the CPU. Pixels of the box without
+coverage stay as they were.
 
-`GradientKernel` runs one thread per pixel of that rectangle with the same
+`GradientKernel` draws normal, copy and clear and `AdvancedGradientKernel` every
+other mode; a canvas or renderer builds the second one's pipeline at the first
+such gradient. Each runs one thread per pixel of that rectangle with the same
 steps for every pixel:
 
 - linear: t times the cell count as `atOrigin + perColumn x + perRow y`, two
@@ -293,8 +316,8 @@ steps for every pixel:
 - the cell, `(p - p / 256N - tolerance) >> bits`, the division by `256N`
   (below 2^30) truncating toward zero in 32 restoring steps; the ramp entry,
   the dither rank of the pixel's tile column (`x`, the constant-row columns,
-  or halved columns over a range of rows), the global alpha, and normal, copy
-  or clear against the clip's coverage, as `blendShading`.
+  or halved columns over a range of rows), the global alpha, and the blend
+  against the clip's coverage, as `blendShading`.
 
 The helpers (`GradientArithmetic`: 64- and 128-bit sums, products, square
 root, quotient, division) are `GPU::ShaderFunction`s that
@@ -313,7 +336,7 @@ linear or 65,536 radial pixels each. `GradientRenderer` runs a draw on the
 executor or the device over a canvas held on the CPU, one command buffer per
 submission.
 
-The kernel refuses, as `unsupported`, what it cannot draw exactly:
+The kernels refuse, as `unsupported`, what it cannot draw exactly:
 
 - ramps of more than `largestGradientCells` (2^22 - 1) cells, checked before
   the ramp is built: a ramp takes `8 (N + 2)` bytes, at most 32 MiB;
@@ -330,10 +353,9 @@ pixel 0 without a clip, the ramp entry is clamped to `0 ... N + 1`, and a
 thread past the range reads the range's first pixel.
 
 On `ComputeColorCanvas` a gradient reads the clip from its slot, at the
-kernel's `clipBase`, with no readback. The dither tile's origin needs the exact
-box of the pixels the clip covers, which the slot's support box only bounds: a
-clip of rectangles gives it on the CPU, a path clip reads the slot's support
-rows back once after each clip change (`clipBoxReads`). A gradient whose
+kernel's `clipBase`, with no readback: the pixel box comes from the clip paths
+on the CPU (`Canvas::ClipExtent`), kept through `save` and `restore`. A
+gradient whose
 pixels cost at most `submissionFuel` joins the batch in draw order, its record
 and ramp appended to the batch's buffers, while the batch has room within the
 paint budget and `2^24` ramp words; a larger one flushes the batch and takes

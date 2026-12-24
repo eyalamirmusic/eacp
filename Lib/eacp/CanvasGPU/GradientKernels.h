@@ -1,10 +1,12 @@
 #pragma once
 
+#include "BlendKernels.h"
 #include "ComputeCanvas.h"
 
 #include <eacp/Canvas/Gradient.h>
 #include <eacp/GPU/GPU.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -24,7 +26,7 @@ constexpr std::int64_t radialPixel = 128;
 // cell, at most 32 MiB. RadialGradientCells has the same bound.
 constexpr int largestGradientCells = (1 << 22) - 1;
 
-// One gradient draw as GradientKernel reads it: `gradientRecordWords` words in
+// One gradient draw as the kernels read it: `gradientRecordWords` words in
 // the records buffer, at a word offset the dispatch names.
 constexpr int gradientRecordWords = 64;
 
@@ -53,8 +55,7 @@ constexpr int columnMode = 5;
 constexpr int halfFirstRow = 6;
 constexpr int halfLastRow = 7;
 
-// The global alpha byte, and PaintKernel's normalBlend, copyBlend or
-// clearBlend.
+// The global alpha byte, and the Canvas::BlendMode's number.
 constexpr int alpha = 8;
 constexpr int blend = 9;
 
@@ -85,9 +86,9 @@ constexpr int coefficients = 22;
 // row by row, the first in the low byte.
 constexpr int gradientDitherWords = 64;
 
-// A gradient ready for GradientKernel: its record (rampBase still to be set to
+// A gradient ready for the kernels: its record (rampBase still to be set to
 // where its ramp lands), its ramp words, the rectangle of pixels it may touch
-// (the clip's covered pixels, rows from the top) and its cost per pixel.
+// (the clip's pixel box, rows from the top) and its cost per pixel.
 struct GradientDraw
 {
     Vector<std::uint32_t> record;
@@ -114,25 +115,16 @@ struct PreparedGradient
     std::string reason;
 };
 
-// The state a gradient is drawn under: the pixels where the clip's coverage is
-// not zero (rows from the top; nothing when it covers none, the whole bitmap
-// without a clip), whether the kernel reads the clip's coverage, the global
-// alpha and the blend mode.
+// The state a gradient is drawn under: the clip's pixel box
+// (Canvas::ColorCanvas::getClipPixelBox), whether the kernel reads the clip's
+// coverage, the global alpha and the blend mode.
 struct GradientPaint
 {
-    std::optional<Canvas::PixelBox> covered;
+    std::optional<Canvas::PixelBox> clipBox;
     bool clipped = false;
     double globalAlpha = 1.0;
     Canvas::BlendMode mode = Canvas::BlendMode::normal;
 };
-
-// The paint of a bitmap `width` by `height` under `clipCoverage`, or with no
-// clip for nullptr.
-GradientPaint gradientPaintOf(const Canvas::Mask* clipCoverage,
-                              double globalAlpha,
-                              Canvas::BlendMode mode,
-                              int width,
-                              int height);
 
 PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops,
                                        Canvas::Point start,
@@ -204,7 +196,7 @@ struct GradientArithmetic
     GPU::ShaderFunction<GPU::UInt2(GPU::UInt2, GPU::UInt)> truncatedDivide;
 };
 
-class GradientKernelBase : public GPU::ComputeProgram
+class GradientKernelBase : public BlendKernelBase
 {
 protected:
     GradientArithmetic defineArithmetic();
@@ -215,12 +207,8 @@ protected:
 // `record` of `records`. Per pixel: the clip's coverage, the ramp cell, the
 // colour, the dither, the global alpha, and the blend onto `target`
 // (premultiplied RGBA, red in the low byte). Fixed work per pixel.
-struct GradientKernel final : GradientKernelBase
+struct GradientPixelKernel : GradientKernelBase
 {
-    GradientKernel();
-
-    void define() override;
-
     GPU::Uniform<GPU::UIntInputBuffer> records;
     GPU::Uniform<GPU::UIntInputBuffer> ramps;
     GPU::Uniform<GPU::UIntInputBuffer> clip;
@@ -249,6 +237,28 @@ struct GradientKernel final : GradientKernelBase
                 rectWidth,
                 record,
                 clipBase)
+
+protected:
+    // `blend`: the target's pixel after the dithered source lands on it through
+    // the global alpha.
+    void definePixel(const std::function<GPU::UInt(const Pixels& pixels,
+                                                   const GPU::UInt& alpha)>& blend);
+};
+
+// The basic blends (isBasicBlend).
+struct GradientKernel final : GradientPixelKernel
+{
+    GradientKernel();
+
+    void define() override;
+};
+
+// Every other blend.
+struct AdvancedGradientKernel final : GradientPixelKernel
+{
+    AdvancedGradientKernel();
+
+    void define() override;
 };
 
 // The arithmetic of GradientArithmetic, one case per thread, for tests: eight
@@ -273,7 +283,7 @@ struct GradientArithmeticKernel final : GradientKernelBase
     EACP_SHADER(operands, results, operation, count)
 };
 
-// Runs GradientKernel on the executor or the device over a canvas's pixels and
+// Runs the gradient kernels on the executor or the device over a canvas's pixels and
 // clip held on the CPU, one submission per planned range: for tests and
 // timings, ahead of drawing on ComputeColorCanvas's own buffers.
 class GradientRenderer

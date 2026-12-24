@@ -83,9 +83,7 @@ struct CoverageStatistics
     int clipSlots = 1;
     int clipSpills = 0;
 
-    // Gradients drawn, and path clips read back to find the pixels they cover.
     int gradients = 0;
-    int clipBoxReads = 0;
 };
 
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
@@ -183,6 +181,7 @@ private:
         int slot = -1;
         std::optional<Vector<std::uint32_t>> words;
         std::optional<Canvas::Rect> rect;
+        Canvas::ClipExtent extent;
     };
 
     void drawPath(const Canvas::Path& path, Canvas::FillRule rule, Paint how);
@@ -222,8 +221,7 @@ private:
     void runAlone(Fill& fill, const PaintCall& paint);
     PaintCall clipPaintOf(const Fill& fill);
     void flush() const;
-    GradientPaint gradientPaint(double globalAlpha, Canvas::BlendMode mode);
-    std::optional<Canvas::PixelBox> clipCovered();
+    GradientPaint gradientPaint(double globalAlpha, Canvas::BlendMode mode) const;
     void drawGradient(const GradientDraw& draw);
     Vector<std::uint32_t> readPixels() const;
     int freeSlot();
@@ -246,6 +244,7 @@ private:
     bool hasClip = false;
     int clipSlot = -1;
     std::optional<Canvas::Rect> clipRect;
+    Canvas::ClipExtent clipExtent;
     Vector<SavedClip> savedClips;
     Vector<int> slotUses;
     int maxSlots = 1;
@@ -263,10 +262,6 @@ private:
     };
 
     Vector<SlotSupport> slotSupport;
-
-    // Per slot, the pixels where it is not zero once read back for a gradient,
-    // until the slot is written again.
-    Vector<std::optional<std::optional<Canvas::PixelBox>>> slotCovered;
 
     // Thin strokes' window words: those the engine holds, all zero between
     // strokes, and those handed out since the last submission, kept while a
@@ -309,9 +304,9 @@ public:
                    Canvas::Point pen);
 
     // CGContextDrawLinearGradient and CGContextDrawRadialGradient as
-    // ColorCanvas draws them, through GradientKernel. A gradient the kernel
-    // refuses (GradientKernels.h, PreparedGradient::unsupported) is not drawn:
-    // false, and the canvas is left as it was.
+    // ColorCanvas draws them. A refused gradient (GradientKernels.h,
+    // PreparedGradient::unsupported) is not drawn: false, and the canvas is
+    // left as it was.
     bool drawLinearGradient(const Vector<Canvas::GradientStop>& stops,
                             Canvas::Point start,
                             Canvas::Point end,

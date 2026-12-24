@@ -17,11 +17,45 @@ struct Rgba8
     bool operator==(const Rgba8&) const = default;
 };
 
+// CGBlendMode's modes.
 enum class BlendMode
 {
     normal,
+    multiply,
+    screen,
+    overlay,
+    darken,
+    lighten,
+    colorDodge,
+    colorBurn,
+    softLight,
+    hardLight,
+    difference,
+    exclusion,
+    hue,
+    saturation,
+    color,
+    luminosity,
     copy,
-    clear
+    clear,
+    sourceIn,
+    sourceOut,
+    sourceAtop,
+    destinationOver,
+    destinationIn,
+    destinationOut,
+    destinationAtop,
+    exclusiveOr,
+    plusDarker,
+    plusLighter
+};
+
+// Whether a bitmap's fourth byte is its alpha (kCGImageAlphaPremultipliedLast)
+// or every pixel counts as opaque (kCGImageAlphaNoneSkipLast).
+enum class BitmapAlpha
+{
+    premultiplied,
+    ignored
 };
 
 // An sRGB colour with straight alpha, each part clamped to 0 to 1, as
@@ -30,12 +64,20 @@ Rgba8 premultiply(double red, double green, double blue, double alpha);
 
 // One pixel after `source` lands on it at `coverage`, 0 to 255, in 32-bit
 // integers.
-Rgba8 blend(Rgba8 destination, Rgba8 source, int coverage, BlendMode mode);
+Rgba8 blend(Rgba8 destination,
+            Rgba8 source,
+            int coverage,
+            BlendMode mode,
+            BitmapAlpha bitmapAlpha = BitmapAlpha::premultiplied);
 
 // One pixel after a shading's dithered `source` lands on it through the global
 // alpha and the clip's coverage, each 0 to 255, in 32-bit integers.
-Rgba8 blendShading(
-    Rgba8 destination, Rgba8 source, int alpha, int coverage, BlendMode mode);
+Rgba8 blendShading(Rgba8 destination,
+                   Rgba8 source,
+                   int alpha,
+                   int coverage,
+                   BlendMode mode,
+                   BitmapAlpha bitmapAlpha = BitmapAlpha::premultiplied);
 
 // 8-bit premultiplied RGBA, rows stored from the top of the bitmap.
 struct ColorBitmap

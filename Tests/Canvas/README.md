@@ -64,9 +64,34 @@ random scenes recorded afterwards. Both come from `Oracle/MakeColorScenes.py`
 `ThirdParty/DejaVu`. Each held-out colour scene `hc/...` has one alpha scene
 `hcov/.../<k>` per fill or glyph; the `exactCoverage` cases compare only the pixels
 where `ColorCanvas`'s coverage matches every one of them, which isolates the
-colour arithmetic. A scene replays `fillcolor`, `alpha` and `blend` 0, 16 and
-17, and `linear` and `radial` gradients; other blend modes, shadows, layers
-and `text` are unsupported.
+colour arithmetic. A scene replays `fillcolor`, `alpha`, `blend` 0 to 27, and
+`linear` and `radial` gradients; shadows, layers and `text` are unsupported.
+
+The blend cases (`Canvas/Blend/...`) cover modes 1 to 15 and 18 to 27, in
+`rgba` and `opaque` scenes. `bytesOfEveryMode`, `limitsOfTheSeparableModes`,
+`limitsOfTheHslModes`, `invisibleInkKeepsTheBytes`, `bytesOfAShading` and
+`uncoveredPixelsKeepTheirBytes` hold recorded bytes and need no recordings.
+`probe` and `heldOut` read `b1-probe2` (seed 5150) and `b1-heldout1` (seed
+86028) from `EACP_CANVAS_HELDOUT_DIR`, written by
+`Oracle/MakeBlendScenes.py probe|heldout`; `separableProbe` and
+`separableHeldOut` read `b2-probe1` (seed 6174) and `b2-heldout1` (seed
+73939), written with the modes `1 11` after the seed; `hslProbe` and
+`hslHeldOut` read `b3-probe1` (seed 8117) and `b3-heldout1` (seed 60417),
+written with `12 15`. The held-out ones were
+recorded after the rules were fixed. The probe has one paint per pixel or scene: full and partial
+coverage, global alpha, rect and ellipse clips, spans, shapes and glyphs. The
+held-out scenes draw one to three overlapping paints. Each compares the pixels
+whose coverage matches the `bpcov/...` or `hbcov/...` scenes, and must be
+exact. `probeGradients`, `heldOutGradients`, `separableProbeGradients`,
+`separableHeldOutGradients`, `hslProbeGradients` and `hslHeldOutGradients` replay the same files' gradients whole, half of
+them under an ellipse clip, within the count measured per mode. The rules of
+modes 18 to 27 were read from `b1-probe1`, a larger probe of the same kinds.
+Those of modes 1 to 11 were read from sweeps of single pixels, among them every
+pair of an opaque source and destination channel, and `b2-probe1` was recorded
+after them. Those of modes 12 to 15 were read from sweeps of random pixels, and
+`b3-probe1` was recorded after them. Saturation stretches a small difference
+between channels, so where a gradient's colour is a level off, that mode's
+result can be many levels off.
 
 The stroke cases (`Canvas/Stroke/...`) replay the `stroke/...` scenes of the
 reference recording and, from `EACP_CANVAS_HELDOUT_DIR`, `s-probe1` to
@@ -104,6 +129,10 @@ changed after each of the three had been studied, so none is held out for the
 current rules; they are bounded at their current results like the probes.
 `g2-heldout4` (seed 161803), recorded after the rules of 3d636b5b and
 bounded at its first run, is the held-out set for the current rules.
+`Canvas/Gradient/Clips/...` replay `g3-clips1`, from
+`Oracle/MakeGradientClipScenes.py` (seed 5150, 800 scenes): gradients under
+one clip or two or three, compared where the clip's coverage matches. It was
+recorded after the clip box rule and bounded at its first run.
 `linear x0 y0 x1 y1 options count stops...` and `radial x0 y0 r0 x1 y1 r1
 options count stops...` draw a gradient, each stop `location red green blue
 alpha`; options 1 extends before the start, 2 after the end. A scene replays
@@ -144,7 +173,27 @@ and `opaque` scenes `ColorCanvas` replays, from `scenes.txt`, `c-fitted2` and
 `ColorCanvas`'s; the `RandomColors` cases draw random scenes of many
 overlapping translucent and opaque fills in one batch, with normal, copy and
 clear, global alpha, box, rect and general clips under `save` and `restore`,
-and `fillRect`. The `NestedClips` cases draw random 48×40 scenes of clips,
+and `fillRect`.
+
+The blend cases cover all 28 modes. The `BlendArithmetic` cases
+(`ComputeBlendTests.cpp`) run `runBlendArithmetic` against `Canvas::blend`: in
+every mode each combination of channels and alphas from 0, 1, 2, 127, 128, 254
+and 255 at six coverages, colours above their alpha included, and random
+premultiplied pixels; the full ones add every pair of opaque channel values
+and every pair of alphas. The `ShadingArithmetic` cases run
+`runShadingArithmetic` against `Canvas::blendShading` on the same edges and
+pixels over global alphas too, the full ones over every global alpha at every
+coverage. The `BlendScenes` cases draw the scenes of
+`b1-probe2`, `b1-heldout1`, `b2-probe1`, `b2-heldout1`, `b3-probe1` and
+`b3-heldout1`, and the `RandomBlends` cases random scenes like those of
+`RandomColors` in every mode, with thin and wide strokes and linear and radial
+gradients. The `BlendGradients` cases draw every scene with a gradient of the
+`b1-gradprobe-`, `b1-`, `b2-`, `b3-` and `g3-clips1` recordings, none left out
+(every 16th in the quick executor case, every 4th in the quick device one). An
+`opaque` scene in a mode beyond normal, copy and clear is compared with a
+`ColorCanvas` that keeps its alpha.
+
+The `NestedClips` cases draw random 48×40 scenes of clips,
 fills, `fillRect`s and colours under `save` nested up to 12 deep, alpha and
 colour, with 1, 2, 3 and the default number of clip slots: every budget must
 match the CPU, the small ones must read saved clips back and the default must
@@ -172,7 +221,9 @@ The gradient cases (`ComputeGradientTests.cpp`) check `GradientKernels.h`.
 division and 128-bit sums from 32-bit limbs. `executorGradients` and
 `deviceGradients` replay every `rgba` and `opaque` scene of the g2-
 recordings in `EACP_CANVAS_HELDOUT_DIR` (`g2-heldout1` to `4`, `g2-probe1` to
-`23`) on `ColorCanvas`, draw each gradient also with `GradientKernel` from the
+`23`) and of `b1-`, `b2-` and `b3-heldout1`, whose gradients are in the modes
+beyond the basic three, on `ColorCanvas`, draw each gradient also with
+`GradientRenderer` from the
 same bitmap, clip, alpha and blend mode, and compare the bytes after every
 gradient; a `[drawn]` line counts the draws by kind, columns, blend mode,
 clip, extent and alpha, and an `[unsupported gradients]` line the refused
@@ -232,7 +283,7 @@ clipped the same way and filled with a linear or a radial gradient, and
 stroke, chart polylines of 600 points, dashed lines, cubics and ellipses;
 replay them with `gheldout2.bin`. On an M4 Max (Metal) the colour page takes
 about 110 ms plain and 125 ms smoothed against 1.6 s on `ColorCanvas`, the
-cards about 140 ms against 4.5 s, the gradient cards about 240 ms against
+cards about 140 ms against 4.5 s, the gradient cards about 35 ms against
 1.3 s, and the thin lines about 250 ms against 670 ms, most of it the curves'
 ribbons.
 

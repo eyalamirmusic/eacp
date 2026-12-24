@@ -20,6 +20,17 @@ struct Mask
     Vector<std::uint8_t> pixels;
 };
 
+// Columns and rows from the top; right and bottom are one past the last.
+struct PixelBox
+{
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+
+    bool operator==(const PixelBox&) const = default;
+};
+
 // a * b / 255, rounded to nearest.
 std::uint8_t multiply255(int a, int b);
 

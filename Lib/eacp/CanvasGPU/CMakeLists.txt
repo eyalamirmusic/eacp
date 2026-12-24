@@ -3,6 +3,7 @@
 add_library(eacp-canvas-gpu STATIC)
 
 target_sources(eacp-canvas-gpu PRIVATE
+        BlendKernels.cpp
         ComputeCanvas.cpp
         CoverageKernels.cpp
         GradientKernels.cpp)

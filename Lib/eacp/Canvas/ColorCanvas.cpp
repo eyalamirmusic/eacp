@@ -4,8 +4,9 @@
 
 namespace eacp::Canvas
 {
-ColorCanvas::ColorCanvas(int width, int height)
+ColorCanvas::ColorCanvas(int width, int height, BitmapAlpha alphaToUse)
     : target(width, height)
+    , bitmapAlpha(alphaToUse)
 {
 }
 
@@ -79,7 +80,7 @@ void ColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
     using Place = GradientSample::Place;
 
     auto coverage = getClipCoverage();
-    auto box = coveredPixels(coverage);
+    auto box = getClipPixelBox();
 
     if (!box)
         return;
@@ -116,7 +117,7 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     using Place = GradientSample::Place;
 
     auto coverage = getClipCoverage();
-    auto box = coveredPixels(coverage);
+    auto box = getClipPixelBox();
 
     if (!box)
         return;
@@ -175,6 +176,11 @@ Mask ColorCanvas::getClipCoverage() const
     return state.clip.apply(Mask {target.width, target.height, 255});
 }
 
+std::optional<PixelBox> ColorCanvas::getClipPixelBox() const
+{
+    return state.clip.getPixelBox(target.width, target.height);
+}
+
 void ColorCanvas::paintShading(
     const std::function<std::optional<Rgba16>(int x, int rowFromTop)>& colourAt,
     const std::function<int(int x, int rowFromTop)>& tileColumn,
@@ -182,9 +188,13 @@ void ColorCanvas::paintShading(
     const Mask& clipCoverage)
 {
     auto alpha = (int) premultiply(1.0, 1.0, 1.0, state.globalAlpha).a;
+    auto box = getClipPixelBox();
 
-    for (auto row = 0; row < target.height; ++row)
-        for (auto x = 0; x < target.width; ++x)
+    if (!box)
+        return;
+
+    for (auto row = box->top; row < box->bottom; ++row)
+        for (auto x = box->left; x < box->right; ++x)
         {
             auto covered = (int) clipCoverage.at(x, row);
 
@@ -198,8 +208,8 @@ void ColorCanvas::paintShading(
 
             auto source = dither(
                 *colour, tileColumn(x - tileOrigin[0], row), row - tileOrigin[1]);
-            target.at(x, row) =
-                blendShading(target.at(x, row), source, alpha, covered, state.mode);
+            target.at(x, row) = blendShading(
+                target.at(x, row), source, alpha, covered, state.mode, bitmapAlpha);
         }
 }
 
@@ -229,6 +239,7 @@ void ColorCanvas::paint(const Mask& coverage, const Ink& ink)
 
     for (auto i = 0; i < target.pixels.size(); ++i)
         if (auto value = coverage.pixels[i]; value != 0)
-            target.pixels[i] = blend(target.pixels[i], source, value, state.mode);
+            target.pixels[i] =
+                blend(target.pixels[i], source, value, state.mode, bitmapAlpha);
 }
 } // namespace eacp::Canvas

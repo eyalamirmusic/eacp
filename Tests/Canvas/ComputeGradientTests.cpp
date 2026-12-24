@@ -498,6 +498,21 @@ bool coversEverything(const Mask& coverage)
                        [](std::uint8_t value) { return value == 255; });
 }
 
+std::string blendName(BlendMode mode)
+{
+    switch (mode)
+    {
+        case BlendMode::normal:
+            return "normal";
+        case BlendMode::copy:
+            return "copy";
+        case BlendMode::clear:
+            return "clear";
+        default:
+            return "other blends";
+    }
+}
+
 struct DrawCounts
 {
     int draws = 0;
@@ -518,7 +533,7 @@ struct DrawCounts
         ++features[std::array {"plain columns",
                                "constant-row columns",
                                "halved columns"}[record[Field::columnMode] % 3]];
-        ++features[std::array {"normal", "copy", "clear"}[record[Field::blend] % 3]];
+        ++features[blendName((BlendMode) record[Field::blend])];
 
         if ((flags & Field::touchingBit) != 0)
             ++features["touching"];
@@ -545,7 +560,7 @@ struct DrawCounts
     }
 };
 
-// ColorCanvas, with every gradient also drawn by GradientKernel from the same
+// ColorCanvas, with every gradient also drawn by GradientRenderer from the same
 // bitmap, clip, alpha and blend, and the bytes compared before the scene goes
 // on.
 class GradientCheckingCanvas
@@ -661,12 +676,11 @@ private:
     void check(Prepare&& prepare, DrawOnCpu&& drawOnCpu)
     {
         auto coverage = canvas.getClipCoverage();
-        auto paint = CanvasGPU::gradientPaintOf(
-            coversEverything(coverage) ? nullptr : &coverage,
-            canvas.getAlpha(),
-            canvas.getBlendMode(),
-            width(),
-            height());
+        auto paint =
+            CanvasGPU::GradientPaint {.clipBox = canvas.getClipPixelBox(),
+                                      .clipped = !coversEverything(coverage),
+                                      .globalAlpha = canvas.getAlpha(),
+                                      .mode = canvas.getBlendMode()};
         auto prepared = prepare(paint);
         auto before = packedOf(canvas.getBitmap());
         drawOnCpu();
@@ -730,7 +744,8 @@ struct Recording
     Records records;
 };
 
-// Every g2- recording in EACP_CANVAS_HELDOUT_DIR.
+// Every g2- recording in EACP_CANVAS_HELDOUT_DIR and the held-out ones in every
+// blend mode.
 const Vector<Recording>& gradientRecordings()
 {
     static const auto recordings = []
@@ -749,6 +764,9 @@ const Vector<Recording>& gradientRecordings()
 
         for (auto probe = 1; probe <= 23; ++probe)
             names.add("g2-probe" + std::to_string(probe));
+
+        for (auto set = 1; set <= 3; ++set)
+            names.add("b" + std::to_string(set) + "-heldout1");
 
         for (const auto& name: names)
         {
@@ -774,7 +792,7 @@ void checkGradients(const std::string& test, Backend backend, int stride)
 
     if (recordings.empty())
     {
-        reportSkipped(test, "no g2- recordings; set EACP_CANVAS_HELDOUT_DIR");
+        reportSkipped(test, "no gradient recordings; set EACP_CANVAS_HELDOUT_DIR");
         return;
     }
 
@@ -853,7 +871,7 @@ auto tQuickRefusals = nano::test("Canvas/Compute/quick/gradientRefusals") = []
     using Status = PreparedGradient::Status;
     auto stops =
         Vector<GradientStop> {{0.0, 1.0, 0.0, 0.0, 1.0}, {1.0, 0.0, 0.0, 1.0, 1.0}};
-    auto paint = CanvasGPU::gradientPaintOf(nullptr, 1.0, BlendMode::normal, 64, 64);
+    auto paint = CanvasGPU::GradientPaint {.clipBox = PixelBox {0, 0, 64, 64}};
 
     auto longLinear = CanvasGPU::prepareLinearGradient(
         stops, {0.0, 0.0}, {1.0e7, 0.0}, {}, {}, paint, 64, 64);
@@ -866,19 +884,17 @@ auto tQuickRefusals = nano::test("Canvas/Compute/quick/gradientRefusals") = []
                 "a radial gradient over 2^22 cells is refused");
 
     auto widePaint =
-        CanvasGPU::gradientPaintOf(nullptr, 1.0, BlendMode::normal, 1 << 15, 4);
+        CanvasGPU::GradientPaint {.clipBox = PixelBox {0, 0, 1 << 15, 4}};
     auto wideRadial = CanvasGPU::prepareRadialGradient(
         stops, {10.0, 10.0}, 0.0, {10.0, 10.0}, 20.0, {}, {}, widePaint, 1 << 15, 4);
     nano::check(wideRadial.status == Status::unsupported,
                 "a radial gradient on a bitmap 2^15 wide is refused");
 
-    auto clipCoverage = Mask {64, 64};
-    auto emptyClip =
-        CanvasGPU::gradientPaintOf(&clipCoverage, 1.0, BlendMode::normal, 64, 64);
+    auto emptyClip = CanvasGPU::GradientPaint {.clipBox = {}, .clipped = true};
     auto clippedAway = CanvasGPU::prepareLinearGradient(
         stops, {0.0, 0.0}, {64.0, 0.0}, {}, {}, emptyClip, 64, 64);
     nano::check(clippedAway.status == Status::drawsNothing,
-                "a gradient under a clip that covers nothing draws nothing");
+                "a gradient under a clip that touches nothing draws nothing");
 
     auto steepRadial = CanvasGPU::prepareRadialGradient(
         stops, {0.0, 0.0}, 0.0, {0.0, 0.0}, 0.001, {true, true}, {}, paint, 64, 64);
@@ -914,7 +930,7 @@ void timeGradient(const std::string& test, const std::string& kind, bool radial)
     auto extent = GradientExtent {true, true};
     auto cpu = ColorCanvas {width, height};
     auto paint =
-        CanvasGPU::gradientPaintOf(nullptr, 1.0, BlendMode::normal, width, height);
+        CanvasGPU::GradientPaint {.clipBox = PixelBox {0, 0, width, height}};
 
     auto prepare = [&]
     {
