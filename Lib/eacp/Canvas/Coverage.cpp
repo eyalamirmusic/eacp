@@ -2,6 +2,8 @@
 #include "FixedPoint.h"
 
 #include <algorithm>
+#include <bit>
+#include <limits>
 #include <tuple>
 
 namespace eacp::Canvas
@@ -14,17 +16,38 @@ constexpr auto extraBits = 8;
 constexpr auto fineBits = subpixelBits + extraBits;
 constexpr auto finePixel = std::int64_t {1} << fineBits;
 constexpr auto valueShift = 1 + 2 * fineBits - 8;
+constexpr auto columnsPerWord = 32;
+constexpr auto noPiece = -1;
+constexpr auto neverMeasured = -1;
 
-struct FinePiece
+// A gap of two grid units between rounded positions is more than one unit
+// between the exact ones.
+constexpr auto clearGap = std::int64_t {2};
+
+struct RowPiece
 {
     std::int64_t x0, y0, x1, y1;
-    std::int64_t yLo, yHi;
+    std::int64_t xLo, xHi, yLo, yHi;
     int direction;
+
+    int clearOf = noPiece;
+    int measuredSlab = neverMeasured;
+    std::int64_t xBottom = 0;
+    std::int64_t xTop = 0;
+
+    int windingAfter = 0;
+    int runSign = 0;
+    std::int64_t runFrom = 0;
 };
 
-std::int64_t xAt(const FinePiece& p, std::int64_t y)
+bool isVertical(const RowPiece& p)
 {
-    if (y == p.y0)
+    return p.x0 == p.x1;
+}
+
+std::int64_t xAt(const RowPiece& p, std::int64_t y)
+{
+    if (y == p.y0 || isVertical(p))
         return p.x0;
 
     if (y == p.y1)
@@ -33,11 +56,24 @@ std::int64_t xAt(const FinePiece& p, std::int64_t y)
     return p.x0 + roundDiv((p.x1 - p.x0) * (y - p.y0), p.y1 - p.y0);
 }
 
+std::int64_t gapAt(const RowPiece& left, const RowPiece& right, std::int64_t y)
+{
+    return xAt(right, y) - xAt(left, y);
+}
+
 bool isInside(int winding, FillRule rule)
 {
     return rule == FillRule::evenOdd ? (winding & 1) != 0 : winding != 0;
 }
 
+std::uint8_t pixelValue(std::int64_t cover, std::int64_t area)
+{
+    auto value = (cover * 2 * finePixel - area) >> valueShift;
+    return (std::uint8_t) std::clamp(value, std::int64_t {0}, std::int64_t {255});
+}
+
+// Sweeps a pixel row upwards, a slab between piece ends and crossings at a
+// time, keeping the pieces of the slab in order from left to right.
 class RowAccumulator
 {
 public:
@@ -47,17 +83,18 @@ public:
     {
         cover.resize(width + 1, 0);
         area.resize(width + 1, 0);
+        touched.resize(width / columnsPerWord + 1, 0);
     }
 
     void accumulate(const Vector<EdgePiece>& rowPieces, int row);
-    void write(Mask& mask, int rowFromTop) const;
+    void resolve(std::uint8_t* pixels);
 
 private:
-    struct Run
+    struct Slab
     {
-        std::int64_t from = 0;
-        std::int64_t to = 0;
-        int sign = 0;
+        int index = 0;
+        std::int64_t bottom = 0;
+        std::int64_t top = 0;
     };
 
     struct Crossing
@@ -67,10 +104,56 @@ private:
         int index;
     };
 
+    struct PieceKey
+    {
+        std::int64_t position;
+        int index;
+    };
+
+    // The positions in active from first to last.
+    struct PositionRange
+    {
+        bool isEmpty() const { return last < first; }
+        bool contains(int i) const { return first <= i && i <= last; }
+
+        void include(int i)
+        {
+            first = std::min(first, i);
+            last = std::max(last, i);
+        }
+
+        void insertAt(int i)
+        {
+            if (isEmpty())
+                return;
+
+            first += first >= i ? 1 : 0;
+            last += last >= i ? 1 : 0;
+        }
+
+        int first = std::numeric_limits<int>::max();
+        int last = -1;
+    };
+
+    static void sortKeys(Vector<PieceKey>& keys);
+
     void convert(const Vector<EdgePiece>& rowPieces, int row);
-    Vector<std::int64_t> slabBoundaries() const;
-    void extendRun(int index, std::int64_t from, std::int64_t to, int sign);
-    void flushRun(int index);
+    void orderPieces();
+    void findSlabEdges();
+    void addCrossingHeight(const RowPiece& a, const RowPiece& b);
+
+    void sweep();
+    void removeEnded(std::int64_t y);
+    void addStarted();
+    void insertActive(int index);
+    void sortActive();
+    void sortTiedActive();
+    void measure(RowPiece& piece) const;
+    int compare(int a, int b);
+    bool isClearlyLeft(const RowPiece& left, const RowPiece& right) const;
+
+    void updateRuns();
+    void endRun(RowPiece& piece, std::int64_t to);
     void addBoundary(std::int64_t xa,
                      std::int64_t ya,
                      std::int64_t xb,
@@ -82,11 +165,33 @@ private:
 
     int width;
     FillRule rule;
-    Vector<FinePiece> pieces;
-    Vector<Run> runs;
+
+    Vector<RowPiece> pieces;
+    Vector<PieceKey> byLeft;
+    Vector<PieceKey> byStart;
+    Vector<PieceKey> byInnerStart;
+    Vector<std::int64_t> slabEdges;
+
+    Slab slab;
+    Vector<int> active;
+    PositionRange changed;
+    PositionRange unclear;
+    int nextStart = 0;
+    std::int64_t lowestEnd = 0;
+    Vector<Crossing> crossings;
+
     Vector<std::int64_t> cover;
     Vector<std::int64_t> area;
+    Vector<std::uint32_t> touched;
 };
+
+void RowAccumulator::accumulate(const Vector<EdgePiece>& rowPieces, int row)
+{
+    convert(rowPieces, row);
+    orderPieces();
+    findSlabEdges();
+    sweep();
+}
 
 void RowAccumulator::convert(const Vector<EdgePiece>& rowPieces, int row)
 {
@@ -99,144 +204,371 @@ void RowAccumulator::convert(const Vector<EdgePiece>& rowPieces, int row)
         auto y0 = (p.y0 - base) << extraBits;
         auto x1 = p.x1 << extraBits;
         auto y1 = (p.y1 - base) << extraBits;
-        pieces.add(
-            {x0, y0, x1, y1, std::min(y0, y1), std::max(y0, y1), y1 > y0 ? 1 : -1});
+        pieces.add({x0,
+                    y0,
+                    x1,
+                    y1,
+                    std::min(x0, x1),
+                    std::max(x0, x1),
+                    std::min(y0, y1),
+                    std::max(y0, y1),
+                    y1 > y0 ? 1 : -1});
     }
 }
 
-Vector<std::int64_t> RowAccumulator::slabBoundaries() const
+void RowAccumulator::orderPieces()
 {
-    auto ys = Vector<std::int64_t> {};
+    byLeft.clear();
+
+    byInnerStart.clear();
+    byStart.clear();
+
+    for (auto i = 0; i < pieces.size(); ++i)
+        byLeft.add({pieces[i].xLo, i});
+
+    sortKeys(byLeft);
+
+    for (const auto& key: byLeft)
+    {
+        auto start = pieces[key.index].yLo;
+        auto& keys = start == 0 ? byStart : byInnerStart;
+        keys.add({start, key.index});
+    }
+
+    sortKeys(byInnerStart);
+
+    for (const auto& key: byInnerStart)
+        byStart.add(key);
+}
+
+void RowAccumulator::sortKeys(Vector<PieceKey>& keys)
+{
+    auto isBefore = [](const PieceKey& a, const PieceKey& b)
+    { return a.position < b.position; };
+    std::sort(keys.begin(), keys.end(), isBefore);
+}
+
+void RowAccumulator::findSlabEdges()
+{
+    slabEdges.clear();
+    slabEdges.add({0, finePixel});
 
     for (const auto& p: pieces)
     {
-        ys.add(p.y0);
-        ys.add(p.y1);
+        if (p.yLo != 0)
+            slabEdges.add(p.yLo);
+
+        if (p.yHi != finePixel)
+            slabEdges.add(p.yHi);
     }
 
-    for (auto i = 0; i < pieces.size(); ++i)
+    for (auto i = 0; i < byLeft.size(); ++i)
     {
-        const auto& a = pieces[i];
+        const auto& a = pieces[byLeft[i].index];
 
-        for (auto j = i + 1; j < pieces.size(); ++j)
+        for (auto j = i + 1; j < byLeft.size(); ++j)
         {
-            const auto& b = pieces[j];
-            auto lo = std::max(a.yLo, b.yLo);
-            auto hi = std::min(a.yHi, b.yHi);
+            if (byLeft[j].position >= a.xHi)
+                break;
 
-            if (hi <= lo)
-                continue;
-
-            auto dLo = xAt(a, lo) - xAt(b, lo);
-            auto dHi = xAt(a, hi) - xAt(b, hi);
-
-            if (dLo == 0 || dHi == 0 || (dLo < 0) == (dHi < 0))
-                continue;
-
-            auto y = lo + roundDiv(dLo * (hi - lo), dLo - dHi);
-
-            if (lo < y && y < hi)
-                ys.add(y);
+            addCrossingHeight(a, pieces[byLeft[j].index]);
         }
     }
 
-    std::sort(ys.begin(), ys.end());
-    ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
-    return ys;
+    std::sort(slabEdges.begin(), slabEdges.end());
+    slabEdges.erase(std::unique(slabEdges.begin(), slabEdges.end()),
+                    slabEdges.end());
 }
 
-void RowAccumulator::accumulate(const Vector<EdgePiece>& rowPieces, int row)
+void RowAccumulator::addCrossingHeight(const RowPiece& a, const RowPiece& b)
 {
-    std::fill(cover.begin(), cover.end(), 0);
-    std::fill(area.begin(), area.end(), 0);
+    auto lo = std::max(a.yLo, b.yLo);
+    auto hi = std::min(a.yHi, b.yHi);
 
-    if (rowPieces.empty())
+    if (hi <= lo)
         return;
 
-    convert(rowPieces, row);
-    runs.clear();
-    runs.resize(pieces.size(), Run {});
+    auto gapLo = gapAt(a, b, lo);
+    auto gapHi = gapAt(a, b, hi);
 
-    auto ys = slabBoundaries();
-    auto crossings = Vector<Crossing> {};
+    if (gapLo == 0 || gapHi == 0 || (gapLo < 0) == (gapHi < 0))
+        return;
 
-    for (auto s = 1; s < ys.size(); ++s)
+    auto y = lo + roundDiv(gapLo * (hi - lo), gapLo - gapHi);
+
+    if (lo < y && y < hi)
+        slabEdges.add(y);
+}
+
+void RowAccumulator::sweep()
+{
+    active.clear();
+    nextStart = 0;
+    lowestEnd = finePixel;
+    unclear = {};
+
+    for (auto s = 1; s < slabEdges.size(); ++s)
     {
-        auto ya = ys[s - 1];
-        auto yb = ys[s];
-        crossings.clear();
+        slab = {s, slabEdges[s - 1], slabEdges[s]};
+        changed = {};
 
-        for (auto i = 0; i < pieces.size(); ++i)
+        removeEnded(slab.bottom);
+        addStarted();
+        sortActive();
+        updateRuns();
+    }
+
+    removeEnded(slabEdges.back());
+}
+
+void RowAccumulator::removeEnded(std::int64_t y)
+{
+    if (y < lowestEnd)
+        return;
+
+    lowestEnd = finePixel;
+    auto stillUnclear = PositionRange {};
+    auto kept = 0;
+
+    for (auto i = 0; i < active.size(); ++i)
+    {
+        auto index = active[i];
+        auto& piece = pieces[index];
+
+        if (unclear.contains(i))
+            stillUnclear.include(kept);
+
+        if (piece.yHi <= y)
         {
-            const auto& p = pieces[i];
+            endRun(piece, y);
+            changed.include(kept);
+        }
+        else
+        {
+            lowestEnd = std::min(lowestEnd, piece.yHi);
+            active[kept++] = index;
+        }
+    }
 
-            if (p.yLo <= ya && p.yHi >= yb)
+    unclear = stillUnclear;
+    active.resize(kept);
+}
+
+void RowAccumulator::addStarted()
+{
+    for (; nextStart < byStart.size(); ++nextStart)
+    {
+        auto index = byStart[nextStart].index;
+
+        if (pieces[index].yLo > slab.bottom)
+            return;
+
+        insertActive(index);
+        lowestEnd = std::min(lowestEnd, pieces[index].yHi);
+    }
+}
+
+void RowAccumulator::insertActive(int index)
+{
+    auto lo = 0;
+    auto hi = active.size();
+
+    if (hi > 0 && compare(active[hi - 1], index) < 0)
+        lo = hi;
+
+    while (lo < hi)
+    {
+        auto middle = (lo + hi) / 2;
+
+        if (compare(active[middle], index) < 0)
+            lo = middle + 1;
+        else
+            hi = middle;
+    }
+
+    active.insert(lo, index);
+    changed.insertAt(lo);
+    changed.include(lo);
+    unclear.insertAt(lo);
+}
+
+void RowAccumulator::sortActive()
+{
+    auto tied = false;
+    auto first = std::max(1, std::min(unclear.first, changed.first));
+    auto last = std::max(unclear.last, changed.last + 1);
+    unclear = {};
+
+    for (auto i = first; i <= last && i < active.size(); ++i)
+    {
+        auto index = active[i];
+        auto& piece = pieces[index];
+        auto position = i;
+        auto isClear = false;
+
+        while (position > 0)
+        {
+            auto left = active[position - 1];
+
+            if (piece.clearOf == left || isClearlyLeft(pieces[left], piece))
             {
-                auto xa = xAt(p, ya);
-                auto xb = xAt(p, yb);
-                crossings.add({xa + xb, xa, xb, p.direction, i});
+                piece.clearOf = left;
+                isClear = true;
+                break;
             }
+
+            auto order = compare(left, index);
+            tied = tied || order == 0;
+
+            if (order <= 0)
+                break;
+
+            active[position] = left;
+            --position;
         }
 
-        std::sort(crossings.begin(),
-                  crossings.end(),
-                  [](const Crossing& a, const Crossing& b)
-                  {
-                      return std::tie(a.sum, a.xa, a.xb, a.direction)
-                             < std::tie(b.sum, b.xa, b.xb, b.direction);
-                  });
-
-        auto winding = 0;
-
-        for (const auto& c: crossings)
+        if (position != i)
         {
-            auto before = isInside(winding, rule);
-            winding += c.direction;
-            auto after = isInside(winding, rule);
-
-            if (before != after)
-                extendRun(c.index, ya, yb, after ? 1 : -1);
+            active[position] = index;
+            changed.include(position);
+            changed.include(i);
+            unclear.include(position);
+            unclear.include(i);
+            last = std::max(last, i + 1);
         }
+        else if (!isClear)
+            unclear.include(i);
     }
 
-    for (auto i = 0; i < runs.size(); ++i)
-        flushRun(i);
-}
-
-void RowAccumulator::extendRun(int index,
-                               std::int64_t from,
-                               std::int64_t to,
-                               int sign)
-{
-    auto& run = runs[index];
-
-    if (run.sign == sign && run.to == from)
+    if (tied)
     {
-        run.to = to;
-        return;
+        sortTiedActive();
+        unclear = {0, active.size() - 1};
+        changed = unclear;
     }
-
-    flushRun(index);
-    run = {from, to, sign};
 }
 
-void RowAccumulator::flushRun(int index)
+void RowAccumulator::sortTiedActive()
 {
-    auto& run = runs[index];
+    std::sort(active.begin(), active.end());
+    crossings.clear();
 
-    if (run.sign == 0)
+    for (auto index: active)
+    {
+        auto& p = pieces[index];
+        measure(p);
+        crossings.add({p.xBottom + p.xTop, p.xBottom, p.xTop, p.direction, index});
+    }
+
+    auto isBefore = [](const Crossing& a, const Crossing& b)
+    {
+        return std::tie(a.sum, a.xa, a.xb, a.direction)
+               < std::tie(b.sum, b.xa, b.xb, b.direction);
+    };
+    std::sort(crossings.begin(), crossings.end(), isBefore);
+
+    for (auto i = 0; i < active.size(); ++i)
+        active[i] = crossings[i].index;
+}
+
+void RowAccumulator::measure(RowPiece& piece) const
+{
+    if (piece.measuredSlab == slab.index)
         return;
 
-    const auto& p = pieces[index];
-    auto xFrom = xAt(p, run.from);
-    auto xTo = xAt(p, run.to);
+    auto continues = piece.measuredSlab == slab.index - 1;
+    piece.xBottom = continues ? piece.xTop : xAt(piece, slab.bottom);
+    piece.xTop = xAt(piece, slab.top);
+    piece.measuredSlab = slab.index;
+}
 
-    if (run.sign > 0)
-        addBoundary(xFrom, run.from, xTo, run.to);
+// Negative when a comes before b in this slab, 0 when nothing tells them apart.
+int RowAccumulator::compare(int a, int b)
+{
+    auto& p = pieces[a];
+    auto& q = pieces[b];
+
+    if (p.xHi < q.xLo)
+        return -1;
+
+    if (q.xHi < p.xLo)
+        return 1;
+
+    measure(p);
+    measure(q);
+    auto pSum = p.xBottom + p.xTop;
+    auto qSum = q.xBottom + q.xTop;
+
+    if (pSum != qSum)
+        return pSum < qSum ? -1 : 1;
+
+    if (p.xBottom != q.xBottom)
+        return p.xBottom < q.xBottom ? -1 : 1;
+
+    return p.direction - q.direction;
+}
+
+// True only if left needs no more comparing with right from this slab up to
+// where the first of them ends. Vertical pieces that tie cover the same area
+// whichever comes first.
+bool RowAccumulator::isClearlyLeft(const RowPiece& left, const RowPiece& right) const
+{
+    if (left.xHi < right.xLo)
+        return true;
+
+    if (right.xHi < left.xLo)
+        return false;
+
+    if (isVertical(left) && isVertical(right))
+        return left.direction <= right.direction;
+
+    return gapAt(left, right, slab.bottom) >= clearGap
+           && gapAt(left, right, std::min(left.yHi, right.yHi)) >= clearGap;
+}
+
+void RowAccumulator::updateRuns()
+{
+    if (changed.isEmpty())
+        return;
+
+    auto first = changed.first;
+    auto winding = first > 0 ? pieces[active[first - 1]].windingAfter : 0;
+
+    for (auto i = first; i < active.size(); ++i)
+    {
+        auto& piece = pieces[active[i]];
+        auto before = isInside(winding, rule);
+        winding += piece.direction;
+        auto after = isInside(winding, rule);
+        auto sign = (int) after - (int) before;
+
+        if (i > changed.last && piece.windingAfter == winding)
+            return;
+
+        piece.windingAfter = winding;
+
+        if (sign == piece.runSign)
+            continue;
+
+        endRun(piece, slab.bottom);
+        piece.runSign = sign;
+        piece.runFrom = slab.bottom;
+    }
+}
+
+void RowAccumulator::endRun(RowPiece& piece, std::int64_t to)
+{
+    if (piece.runSign == 0)
+        return;
+
+    auto from = piece.runFrom;
+    auto xFrom = xAt(piece, from);
+    auto xTo = xAt(piece, to);
+
+    if (piece.runSign > 0)
+        addBoundary(xFrom, from, xTo, to);
     else
-        addBoundary(xTo, run.to, xFrom, run.from);
-
-    run = {};
+        addBoundary(xTo, to, xFrom, from);
 }
 
 void RowAccumulator::addBoundary(std::int64_t xa,
@@ -285,28 +617,43 @@ void RowAccumulator::addWithinColumn(std::int64_t xu,
     if (column >= width)
         return;
 
-    if (column < 0)
-    {
-        cover[0] += dy;
-        return;
-    }
+    auto x = (int) std::max(column, std::int64_t {0});
+    touched[x / columnsPerWord] |= std::uint32_t {1} << (x % columnsPerWord);
+    cover[x] += dy;
 
-    cover[(int) column] += dy;
-    area[(int) column] += dy * (xu + xv - 2 * column * finePixel);
+    if (column >= 0)
+        area[x] += dy * (xu + xv - 2 * column * finePixel);
 }
 
-void RowAccumulator::write(Mask& mask, int rowFromTop) const
+// Writes the row, whose pixels are 0, and clears the sums for the next one.
+void RowAccumulator::resolve(std::uint8_t* pixels)
 {
     auto cumulative = std::int64_t {0};
+    auto next = 0;
 
-    for (auto x = 0; x < width; ++x)
+    auto fillUpTo = [&](int end)
     {
-        cumulative += cover[x];
-        auto doubledArea = cumulative * 2 * finePixel - area[x];
-        auto value = doubledArea >> valueShift;
-        mask.at(x, rowFromTop) =
-            (std::uint8_t) std::clamp(value, std::int64_t {0}, std::int64_t {255});
+        if (cumulative > 0 && next < end)
+            std::fill(pixels + next, pixels + end, pixelValue(cumulative, 0));
+    };
+
+    for (auto word = 0; word < touched.size(); ++word)
+    {
+        for (auto bits = touched[word]; bits != 0; bits &= bits - 1)
+        {
+            auto x = word * columnsPerWord + std::countr_zero(bits);
+            fillUpTo(x);
+            cumulative += cover[x];
+            pixels[x] = pixelValue(cumulative, area[x]);
+            cover[x] = 0;
+            area[x] = 0;
+            next = x + 1;
+        }
+
+        touched[word] = 0;
     }
+
+    fillUpTo(width);
 }
 } // namespace
 
@@ -320,8 +667,9 @@ Mask accumulateCoverage(const EdgePieces& pieces, FillRule rule)
         if (pieces.rows[row].empty())
             continue;
 
+        auto rowFromTop = pieces.height - 1 - row;
         accumulator.accumulate(pieces.rows[row], row);
-        accumulator.write(mask, pieces.height - 1 - row);
+        accumulator.resolve(mask.pixels.data() + rowFromTop * pieces.width);
     }
 
     return mask;

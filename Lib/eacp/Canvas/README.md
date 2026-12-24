@@ -68,6 +68,12 @@ const auto& mask = canvas.getMask();
   the pieces' crossings with each other and with pixel columns are rounded to
   the nearest grid point, and an area that lands exactly on a multiple of
   1/256 keeps that value.
+- Between two such cuts the pieces go from left to right by the sum of their x
+  at the two cuts, then x at the lower one, then falling before rising.
+  `Coverage.cpp` sweeps the row upwards keeping that order. Two neighbours at
+  least two grid units apart both here and where the first of them ends cannot
+  swap or tie in between, so they are not compared again: a cut only looks at
+  the places where pieces start or end and at neighbours closer than that.
 - A path of one four-corner contour of lines whose sides, snapped, run
   horizontal and vertical (a vertical side may lean less than 1 in 4096)
   fills its bounds by the box route: per axis and pixel an 8-bit length,

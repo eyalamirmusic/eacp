@@ -103,6 +103,13 @@ options count stops...` draw a gradient, each stop `location red green blue
 alpha`; options 1 extends before the start, 2 after the end. A scene replays
 `ctm` for gradients as their transform.
 
+The coverage cases (`Canvas/Coverage/...`) need no recordings. They compare
+`accumulateCoverage`, byte for byte, with `ReferenceCoverage.h`, which tests
+every pair of pieces and sorts every piece in every slab, on random shapes from
+fixed seeds, and print how many rows had crossings or ties.
+`EACP_CANVAS_COVERAGE_SEEDS="first count"` runs other seeds, for a longer run
+split over processes.
+
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists
 them), so two machines or builds compare by their output alone. `--outlines`

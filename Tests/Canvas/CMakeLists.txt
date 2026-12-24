@@ -13,8 +13,8 @@ set(EACP_CANVAS_HELDOUT_DIR "" CACHE PATH
         "Directory holding held-out recordings, heldout<N>.txt and heldout<N>.bin")
 
 nano_add_executable(CanvasTests
-        SOURCES ColorTests.cpp CubicTests.cpp FittedTests.cpp GlyphTests.cpp
-            GradientTests.cpp HeldOutTests.cpp
+        SOURCES ColorTests.cpp CoverageTests.cpp CubicTests.cpp FittedTests.cpp
+            GlyphTests.cpp GradientTests.cpp HeldOutTests.cpp
             RasterizerTests.cpp ReferenceTests.cpp StrokeTests.cpp
         TARGETS eacp-canvas
         GROUP_BY CASE
