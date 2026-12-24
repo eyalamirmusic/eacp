@@ -285,14 +285,30 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     if (!origin)
         return;
 
-    auto colourAt = [&](int x, int row) -> std::optional<Rgba16>
+    auto cells = RadialGradientCells {
+        field, ramp.getCellCount(), target.width, target.height};
+
+    auto sampleAt = [&](int x, int row) -> std::optional<GradientSample>
     {
+        if (!cells.isEmpty())
+            return cells.at(x, row, extent);
+
         auto t = field.at({x + 0.5, target.height - row - 0.5}, extent);
 
         if (!t)
             return std::nullopt;
 
-        auto sample = sampleOf(*t, ramp.getCellCount());
+        return sampleOf(*t, ramp.getCellCount());
+    };
+
+    auto colourAt = [&](int x, int row) -> std::optional<Rgba16>
+    {
+        auto found = sampleAt(x, row);
+
+        if (!found)
+            return std::nullopt;
+
+        auto sample = *found;
 
         if ((sample.place == Place::beforeStart && !extent.beforeStart)
             || (sample.place == Place::afterEnd && !extent.afterEnd))

@@ -168,6 +168,145 @@ auto tRadialT = nano::test("Canvas/Gradient/radialLargestRoot") = []
     check(!ring.growsFromItsCentre());
 };
 
+// The digit method: one root bit per step, with a 64-bit remainder, as a machine
+// with integer arithmetic alone takes the root.
+std::uint64_t rootInSteps(std::uint64_t high, std::uint64_t low)
+{
+    auto remainder = std::uint64_t {0};
+    auto root = std::uint64_t {0};
+
+    for (auto step = 47; step >= 0; --step)
+    {
+        auto shift = 2 * step;
+        auto pair = shift >= 64
+                        ? high >> (shift - 64)
+                        : (low >> shift) | (shift > 0 ? high << (64 - shift) : 0);
+        remainder = (remainder << 2) | (pair & 3u);
+        auto trial = (root << 2) | 1u;
+        root <<= 1;
+
+        if (remainder >= trial)
+        {
+            remainder -= trial;
+            root |= 1u;
+        }
+    }
+
+    return remainder > root ? root + 1 : root;
+}
+
+auto tRoundedRoot = nano::test("Canvas/Gradient/roundedSquareRoot") = []
+{
+    auto state = std::uint64_t {0x9e3779b97f4a7c15ull};
+    auto next = [&]
+    {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        return state;
+    };
+
+    for (auto i = 0; i < 100000; ++i)
+    {
+        auto high = next() >> (32 + i % 32);
+        auto low = next();
+        check(roundedSquareRoot(high, low) == rootInSteps(high, low));
+    }
+
+    for (auto root = std::uint64_t {4}; root < (1ull << 32); root = root * 3 + 1)
+    {
+        auto product = root * root;
+        check(roundedSquareRoot(0, product - 1) == root);
+        check(roundedSquareRoot(0, product) == root);
+        check(roundedSquareRoot(0, product + root) == root);
+        check(roundedSquareRoot(0, product + root + 1) == root + 1);
+    }
+
+    check(roundedSquareRoot(0, 0) == 0);
+    check(roundedSquareRoot(0, 2) == 1);
+    check(roundedSquareRoot(0, 3) == 2);
+    check(roundedSquareRoot(0, 1000 * 1000 + 1000) == 1000);
+    check(roundedSquareRoot(0, 1000 * 1000 + 1001) == 1001);
+
+    auto big = std::uint64_t {(1ull << 40) + 12345};
+    auto lowPart = big * big;
+    auto highPart = std::uint64_t {1} << 16;
+    check(roundedSquareRoot(highPart, lowPart) == big);
+    check(roundedSquareRoot(highPart, lowPart - 1) == big);
+    check(roundedSquareRoot((1ull << 32) - 1, ~0ull) == 1ull << 48);
+};
+
+auto tRoundedQuotient = nano::test("Canvas/Gradient/roundedQuotient") = []
+{
+    check(roundedQuotient(0, 7, 2) == 4);
+    check(roundedQuotient(0, 10, 3) == 3);
+    check(roundedQuotient(0, 11, 3) == 4);
+    check(roundedQuotient(0, 3ull << 46, 2) == 3ull << 45);
+    check(roundedQuotient(0, 3ull << 46, 1) == 1ull << 47);
+    check(roundedQuotient(1, 0, 1ull << 20) == 1ull << 44);
+    check(roundedQuotient(1, 0, 1) == 1ull << 47);
+};
+
+// Where t times the cell count is not within 2^-18 of a whole number, the
+// integer cells are those of RadialField::at and sampleOf.
+auto tRadialCells = nano::test("Canvas/Gradient/radialCellsMatchTheField") = []
+{
+    struct Case
+    {
+        Point startCentre;
+        double startRadius;
+        Point endCentre;
+        double endRadius;
+        Transform transform;
+        GradientExtent extent;
+    };
+
+    auto cases = {
+        Case {{30, 30}, 0, {30, 30}, 25, {}, {}},
+        Case {{20, 30}, 5, {40, 25}, 20, {}, {true, true}},
+        Case {{10, 10}, 30, {50, 40}, 4, {}, {false, true}},
+        Case {{30, 20}, 3, {35, 25}, 30, {0.8, 0.6, -0.6, 0.8, 12, -3}, {}},
+        Case {{20, 20}, 10, {45, 40}, 10, {1.5, 0.2, 0.1, 0.7, 0, 0}, {true, true}},
+        Case {{10, 30}, 2, {50, 30}, 8, {-1, 0, 0, 1, 64, 0}, {true, false}},
+        Case {{22, 32}, 0, {32, 32}, 10, {}, {true, true}},
+        Case {{20, 25}, 20, {32, 34}, 5, {1.2, 0, 0.3, 0.9, 0, 0}, {false, true}},
+        Case {{30, 30}, 12, {30, 30}, 12, {}, {true, true}},
+    };
+
+    auto compared = 0;
+
+    for (const auto& c: cases)
+    {
+        auto field = RadialField {
+            c.startCentre, c.startRadius, c.endCentre, c.endRadius, c.transform};
+        auto cellCount = GradientRamp::cellCountFor(field.length());
+        auto cells = RadialGradientCells {field, cellCount, 64, 64};
+
+        check(!cells.isEmpty());
+
+        for (auto row = 0; row < 64; ++row)
+            for (auto x = 0; x < 64; ++x)
+            {
+                auto t = field.at({x + 0.5, 64 - row - 0.5}, c.extent);
+                auto position = t ? *t * cellCount : 0.0;
+
+                if (t && std::abs(position - std::round(position)) < 1.0 / (1 << 18))
+                    continue;
+
+                auto sample = cells.at(x, row, c.extent);
+                check(t.has_value() == sample.has_value());
+
+                if (!t || !sample)
+                    continue;
+
+                auto expected = sampleOf(*t, cellCount);
+                check(sample->place == expected.place);
+                check(sample->cell == expected.cell);
+                ++compared;
+            }
+    }
+
+    check(compared > 10000);
+};
+
 struct ProbeSet
 {
     Vector<Scene> scenes;

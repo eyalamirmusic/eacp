@@ -38,6 +38,14 @@ struct UnitColour
     float alpha = 1.0f;
 };
 
+// Correctly rounded steps only, so every C library gives the same bits.
+double magnitude(double x, double y)
+{
+    auto xx = x * x;
+    auto yy = y * y;
+    return std::sqrt(xx + yy);
+}
+
 float unitFloat(double value)
 {
     return (float) std::clamp(value, 0.0, 1.0);
@@ -196,8 +204,8 @@ LinearField::LinearField(Point start, Point end, const Transform& transform)
 
     auto origin = transform.apply(start);
     atZero = -(origin.x * perX + origin.y * perY);
-    span = std::hypot(transform.a * dx + transform.c * dy,
-                      transform.b * dx + transform.d * dy);
+    span = magnitude(transform.a * dx + transform.c * dy,
+                     transform.b * dx + transform.d * dy);
 }
 
 namespace
@@ -241,7 +249,7 @@ Vector<Point> linearBoundingShape(Point start,
     if (axis.x == 0.0 && axis.y == 0.0)
         axis.x = 1.0;
 
-    auto length = std::hypot(axis.x, axis.y);
+    auto length = magnitude(axis.x, axis.y);
 
     if (!toUser || area.empty() || !(length > 0.0))
         return {};
@@ -309,12 +317,12 @@ RadialField::RadialField(Point startCentre,
     quadratic = centreStep.x * centreStep.x + centreStep.y * centreStep.y
                 - radiusStep * radiusStep;
 
-    auto distance = std::hypot(centreStep.x, centreStep.y);
+    auto distance = magnitude(centreStep.x, centreStep.y);
     auto direction = distance > 0.0
                          ? Point {centreStep.x / distance, centreStep.y / distance}
                          : Point {1.0, 0.0};
-    auto stretch = std::hypot(transform.a * direction.x + transform.c * direction.y,
-                              transform.b * direction.x + transform.d * direction.y);
+    auto stretch = magnitude(transform.a * direction.x + transform.c * direction.y,
+                             transform.b * direction.x + transform.d * direction.y);
     span = (distance + std::abs(radiusStep)) * stretch;
     empty = !std::isfinite(span);
     fromCentre = centreStep.x == 0.0 && centreStep.y == 0.0 && radius == 0.0;
@@ -367,7 +375,7 @@ std::optional<double> RadialField::at(Point p, GradientExtent extent) const
 bool RadialField::isRowPastEndCircle(double y) const
 {
     auto middle = toDevice.apply(endCentre).y;
-    auto reach = endRadius * std::hypot(toDevice.b, toDevice.d);
+    auto reach = endRadius * magnitude(toDevice.b, toDevice.d);
     return std::abs(y - middle) > reach;
 }
 
@@ -389,7 +397,7 @@ Vector<Point> RadialField::boundingShape() const
     if (quadratic < 0.0)
         return corners;
 
-    auto distance = std::hypot(centreStep.x, centreStep.y);
+    auto distance = magnitude(centreStep.x, centreStep.y);
     auto along = Point {centreStep.x / distance, centreStep.y / distance};
     auto side = Point {-along.y, along.x};
 
@@ -430,5 +438,292 @@ GradientSample LinearGradientCells::at(int x, int rowFromTop) const
 
     auto cell = (int) ((position - tieTolerance) >> cellBits);
     return {Place::inside, std::max(cell, -1)};
+}
+
+namespace
+{
+constexpr auto planeBits = 40;
+constexpr auto valueBits = 24;
+constexpr auto valueOne = std::int64_t {1} << valueBits;
+constexpr auto valueTolerance = valueOne >> 20;
+constexpr auto pixelLimit = 1 << 15;
+constexpr auto cellLimit = 1 << 22;
+constexpr auto quotientLimit = std::int64_t {1} << 47;
+constexpr auto slopeLimit = 64.0;
+constexpr auto originLimit = 2097152.0;
+constexpr auto valueLimit = 4194304.0;
+
+struct Wide
+{
+    std::uint64_t high = 0;
+    std::uint64_t low = 0;
+};
+
+Wide plus(Wide x, Wide y)
+{
+    auto low = x.low + y.low;
+    return {x.high + y.high + (low < x.low ? 1u : 0u), low};
+}
+
+bool isBelow(Wide x, Wide y)
+{
+    return x.high < y.high || (x.high == y.high && x.low < y.low);
+}
+
+Wide minus(Wide x, Wide y)
+{
+    return {x.high - y.high - (x.low < y.low ? 1u : 0u), x.low - y.low};
+}
+
+// The low 64 bits of v >> shift.
+std::uint64_t bitsFrom(Wide v, int shift)
+{
+    if (shift == 0)
+        return v.low;
+
+    if (shift >= 64)
+        return v.high >> (shift - 64);
+
+    return (v.low >> shift) | (v.high << (64 - shift));
+}
+
+std::uint64_t magnitudeOf(std::int64_t v)
+{
+    return v < 0 ? 0 - (std::uint64_t) v : (std::uint64_t) v;
+}
+
+// v^2 for |v| < 2^62, from 32-bit by 32-bit products.
+Wide square(std::int64_t v)
+{
+    auto size = magnitudeOf(v);
+    auto high = size >> 32;
+    auto low = size & 0xffffffffu;
+    auto middle = 2 * high * low;
+    auto bottom = low * low;
+    auto result = Wide {high * high, bottom};
+    return plus(result, {middle >> 32, middle << 32});
+}
+
+struct SignedWide
+{
+    Wide size;
+    bool negative = false;
+};
+
+SignedWide difference(Wide x, Wide y)
+{
+    if (isBelow(x, y))
+        return {minus(y, x), true};
+
+    return {minus(x, y), false};
+}
+
+std::optional<std::int64_t> toPlaneFixed(double value, double limit)
+{
+    if (!(std::abs(value) < limit))
+        return std::nullopt;
+
+    return std::llround(std::ldexp(value, planeBits));
+}
+} // namespace
+
+std::uint64_t roundedSquareRoot(std::uint64_t high, std::uint64_t low)
+{
+    auto value = Wide {high, low};
+    auto estimate = std::sqrt(std::ldexp((double) high, 64) + (double) low);
+    auto root = (std::int64_t) estimate;
+
+    while (root > 0 && isBelow(value, square(root)))
+        --root;
+
+    while (!isBelow(value, square(root + 1)))
+        ++root;
+
+    auto remainder = minus(value, square(root)).low;
+    return remainder > (std::uint64_t) root ? root + 1 : root;
+}
+
+std::uint64_t
+    roundedQuotient(std::uint64_t high, std::uint64_t low, std::uint64_t divisor)
+{
+    auto limit = (std::uint64_t) quotientLimit;
+    auto remainder = bitsFrom({high, low}, 47);
+
+    if (remainder >= divisor)
+        return limit;
+
+    auto quotient = std::uint64_t {0};
+
+    for (auto step = 46; step >= 0; --step)
+    {
+        remainder = (remainder << 1) | (bitsFrom({high, low}, step) & 1u);
+        quotient <<= 1;
+
+        if (remainder >= divisor)
+        {
+            remainder -= divisor;
+            quotient |= 1u;
+        }
+    }
+
+    return 2 * remainder >= divisor ? std::min(quotient + 1, limit) : quotient;
+}
+
+std::int64_t RadialGradientCells::Affine::at(int x, int rowFromTop) const
+{
+    auto sum = perColumn * x + perRow * rowFromTop + atOrigin;
+    auto half = std::int64_t {1} << (planeBits - valueBits - 1);
+    return (sum + half) >> (planeBits - valueBits);
+}
+
+RadialGradientCells::RadialGradientCells(const RadialField& field,
+                                         int cellCount,
+                                         int width,
+                                         int height)
+{
+    if (field.isEmpty() || cellCount <= 0 || cellCount >= cellLimit
+        || width >= pixelLimit || height >= pixelLimit)
+        return;
+
+    const auto& m = field.toUser;
+    auto perColumn = Point {m.a, m.b};
+    auto perRow = Point {-m.c, -m.d};
+    auto origin = m.apply({0.5, height - 0.5});
+    origin = {origin.x - field.centre.x, origin.y - field.centre.y};
+    auto step = field.centreStep;
+    auto r0 = field.radius;
+    auto dr = field.radiusStep;
+
+    auto plane =
+        [&](Point along, double offset, double factor) -> std::optional<Affine>
+    {
+        auto dot = [&](Point p) { return along.x * p.x + along.y * p.y; };
+        auto x = toPlaneFixed(dot(perColumn) * factor, slopeLimit);
+        auto y = toPlaneFixed(dot(perRow) * factor, slopeLimit);
+        auto o = toPlaneFixed((dot(origin) + offset) * factor, originLimit);
+
+        if (!x || !y || !o)
+            return std::nullopt;
+
+        auto affine = Affine {*x, *y, *o};
+        auto bound = (std::int64_t) std::ldexp(valueLimit, valueBits);
+
+        for (auto [cx, cy]: {std::pair {0, 0},
+                             {width - 1, 0},
+                             {0, height - 1},
+                             {width - 1, height - 1}})
+            if (std::abs(affine.at(cx, cy)) >= bound)
+                return std::nullopt;
+
+        return affine;
+    };
+
+    touching = field.quadratic == 0.0;
+    auto b = std::optional<Affine> {};
+    auto wx = std::optional<Affine> {};
+    auto wy = std::optional<Affine> {};
+    auto s = std::optional<Affine> {};
+
+    if (touching)
+    {
+        auto reach = magnitude(step.x, step.y) + std::abs(dr);
+        auto scale = reach > 0.0 ? cellCount / reach : 1.0;
+        b = plane(step, r0 * dr, 2.0 * scale * scale / cellCount);
+        wx = plane({1.0, 0.0}, 0.0, scale);
+        wy = plane({0.0, 1.0}, 0.0, scale);
+        s = plane({0.0, 0.0}, r0, scale);
+    }
+    else
+    {
+        auto scale = cellCount / field.quadratic;
+        auto spread = std::abs(scale);
+        b = plane(step, r0 * dr, scale);
+        wx = plane({dr, 0.0}, r0 * step.x, spread);
+        wy = plane({0.0, dr}, r0 * step.y, spread);
+        s = plane({step.y, -step.x}, 0.0, spread);
+    }
+
+    if (!b || !wx || !wy || !s)
+        return;
+
+    middle = *b;
+    spreadX = *wx;
+    spreadY = *wy;
+    cross = *s;
+
+    if (dr != 0.0)
+    {
+        radiusSign = dr > 0.0 ? 1 : -1;
+        auto limit = std::ldexp(-r0 * cellCount / dr, valueBits);
+        limit = std::clamp(limit, -std::ldexp(1.0, 62), std::ldexp(1.0, 62));
+        radiusLimit =
+            (std::int64_t) (radiusSign > 0 ? std::ceil(limit) : std::floor(limit));
+    }
+
+    cells = cellCount;
+}
+
+std::optional<GradientSample>
+    RadialGradientCells::at(int x, int rowFromTop, GradientExtent extent) const
+{
+    using Place = GradientSample::Place;
+
+    auto sides = difference(
+        plus(square(spreadX.at(x, rowFromTop)), square(spreadY.at(x, rowFromTop))),
+        square(cross.at(x, rowFromTop)));
+    auto b = middle.at(x, rowFromTop);
+    std::int64_t positions[2] = {};
+    auto count = 0;
+
+    if (touching)
+    {
+        auto isZero = sides.size.high == 0 && sides.size.low == 0;
+
+        if (b == 0 && isZero)
+            return std::nullopt;
+
+        auto size = b == 0 ? quotientLimit
+                           : (std::int64_t) roundedQuotient(
+                                 sides.size.high, sides.size.low, magnitudeOf(b));
+        positions[count++] = sides.negative != (b < 0) ? -size : size;
+    }
+    else
+    {
+        if (sides.negative)
+            return std::nullopt;
+
+        auto root =
+            (std::int64_t) roundedSquareRoot(sides.size.high, sides.size.low);
+        positions[count++] = b + root;
+        positions[count++] = b - root;
+    }
+
+    auto end = cells * valueOne;
+    auto endTolerance = cells * valueTolerance;
+
+    for (auto i = 0; i < count; ++i)
+    {
+        auto position = positions[i];
+
+        if (radiusSign * (position - radiusLimit) < 0)
+            continue;
+
+        if (position < -endTolerance && !extent.beforeStart)
+            continue;
+
+        if (position >= end - endTolerance && !extent.afterEnd)
+            continue;
+
+        if (position < -valueTolerance)
+            return GradientSample {Place::beforeStart, -1};
+
+        if (position >= end - valueTolerance)
+            return GradientSample {Place::afterEnd, cells};
+
+        auto cell = (int) ((position - valueTolerance - 1) >> valueBits);
+        return GradientSample {Place::inside, std::max(cell, -1)};
+    }
+
+    return std::nullopt;
 }
 } // namespace eacp::Canvas

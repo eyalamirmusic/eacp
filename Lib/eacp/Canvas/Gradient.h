@@ -154,6 +154,8 @@ private:
     double span = 0.0;
     bool empty = true;
     bool fromCentre = false;
+
+    friend class RadialGradientCells;
 };
 
 // The ramp cell for a t: -1 at t = 0 and below, the cell count at 1 and above.
@@ -176,5 +178,59 @@ private:
     std::int64_t perRow = 0;
     std::int64_t atOrigin = 0;
     int cells = 0;
+};
+
+// floor(sqrt(high * 2^64 + low) + 0.5) for a value below 2^96, exactly: the
+// double square root corrected by integer squares. The 48-step digit method of
+// Canvas/Gradient/roundedSquareRoot gives the same root with integers alone.
+std::uint64_t roundedSquareRoot(std::uint64_t high, std::uint64_t low);
+
+// (high * 2^64 + low) / divisor rounded to nearest, at most 2^47, for a divisor
+// below 2^47, in 47 steps of 64-bit integer arithmetic.
+std::uint64_t
+    roundedQuotient(std::uint64_t high, std::uint64_t low, std::uint64_t divisor);
+
+// The ramp cell under each pixel centre of a radial gradient in integers alone,
+// so that every machine with 32-bit integer arithmetic finds the same cells.
+// t times the cell count is B +- sqrt(Wx^2 + Wy^2 - S^2), or (Wx^2 + Wy^2 - S^2)
+// / B where the circles touch inside (|end centre - start centre| = |end radius -
+// start radius|). Each of B, Wx, Wy and S is affine in the pixel's column and
+// row: coefficients with 40 fractional bits, 64-bit sums, values with 24
+// fractional bits under 2^22, the sum of squares in 96 bits, its square root or
+// the quotient in 48 or 47 steps. Empty for a field whose values leave those
+// ranges in a bitmap `width` by `height`, which then needs RadialField::at
+// instead.
+class RadialGradientCells
+{
+public:
+    RadialGradientCells(const RadialField& field,
+                        int cellCount,
+                        int width,
+                        int height);
+
+    bool isEmpty() const { return cells == 0; }
+
+    // Nothing where no circle of t allowed by `extent` passes through the pixel.
+    std::optional<GradientSample>
+        at(int x, int rowFromTop, GradientExtent extent) const;
+
+    struct Affine
+    {
+        std::int64_t perColumn = 0;
+        std::int64_t perRow = 0;
+        std::int64_t atOrigin = 0;
+
+        std::int64_t at(int x, int rowFromTop) const;
+    };
+
+private:
+    Affine middle;
+    Affine spreadX;
+    Affine spreadY;
+    Affine cross;
+    std::int64_t radiusLimit = 0;
+    int radiusSign = 0;
+    int cells = 0;
+    bool touching = false;
 };
 } // namespace eacp::Canvas

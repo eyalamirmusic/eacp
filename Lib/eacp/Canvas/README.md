@@ -36,7 +36,7 @@ const auto& mask = canvas.getMask();
 | `Clip.h` | `ClipRegion`: the clips so far, and fills' coverage through them. |
 | `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `ColorBitmap`. |
 | `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `drawLinearGradient`, `drawRadialGradient`, `clip`, `save`/`restore` on an RGBA bitmap. |
-| `Gradient.h` | `GradientStop`, `GradientExtent`; `GradientRamp` (a gradient's colours per cell), `dither`, `LinearField`, `RadialField` and `LinearGradientCells`: the pieces of CoreGraphics' gradient shading. |
+| `Gradient.h` | `GradientStop`, `GradientExtent`; `GradientRamp` (a gradient's colours per cell), `dither`, `LinearField`, `RadialField`, `LinearGradientCells` and `RadialGradientCells`: the pieces of CoreGraphics' gradient shading. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
 | `Stroke.h` | `StrokeStyle` (width, `LineCap`, `LineJoin`, miter limit, dashes); `strokeOutline` and `dashPath`, as `CGPathCreateCopyByStrokingPath` and `CGPathCreateCopyByDashingPath` build them; `deviceStroke` and `strokeCoverage`, a stroke as `CGContextStrokePath` draws it. |
 | `Hairline.h` | `hairlineStroke(lines, width, capExtension, w, h)` and `hairlineCoverage(stroke, w, h)`: polylines at most one pixel wide, stepped a pixel column at a time as `CGContextStrokePath` draws them, set up in floating point and drawn with 32-bit integers. |
@@ -220,11 +220,24 @@ covers the clip, with no antialiasing of its own.
   `t * N` is stepped across the bitmap in 64-bit fixed point with 32
   fractional bits, a tie within 2^-20 of a cell boundary going to the lower
   cell.
-- Radial: `t` is the largest root, worked out in doubles in user space, whose
-  circle passes through the pixel centre with a radius of at least 0 and which
-  `extent` allows. `L = (|c1 - c0| + |r1 - r0|) |M u|`, `u` the unit vector
-  from `c0` to `c1`, or `(1, 0)` when the centres meet. Equal circles give
-  every pixel t = +inf or -inf.
+- Radial: `t` is the largest root whose circle passes through the pixel centre
+  with a radius of at least 0 and which `extent` allows. `L = (|c1 - c0| +
+  |r1 - r0|) |M u|`, `u` the unit vector from `c0` to `c1`, or `(1, 0)` when
+  the centres meet. Equal circles give every pixel t = +inf or -inf.
+- The radial root is found in integers (`RadialGradientCells`), so that a
+  machine with 32-bit integer arithmetic alone finds the same cells. With
+  `u = p - c0` in user space, `b = u . (c1 - c0) + r0 (r1 - r0)`,
+  `w = (r1 - r0) u + r0 (c1 - c0)`, `s = u x (c1 - c0)` and
+  `a = |c1 - c0|^2 - (r1 - r0)^2`, the roots are `t = (b +- sqrt(|w|^2 -
+  s^2)) / a`. Scaled by `N / a` (`|N / a|` for `w` and `s`), `b`, `w` and `s`
+  are affine in the pixel's column and row: coefficients in 64-bit fixed point
+  with 40 fractional bits, rounded to 24 fractional bits per pixel. The sum of
+  squares takes 96 bits and its square root, rounded to nearest, 48 bits.
+  Circles touching inside (`a = 0`) take `t N = (|w|^2 - s^2) / b` with
+  `w = u`, `s = r0` scaled by `N / (|c1 - c0| + |r1 - r0|)` and `b` by twice
+  that squared over `N`, a 96-bit by 48-bit quotient. Bitmaps of 2^15 pixels
+  or more on a side, slopes of 64 cells a pixel or more, or values of 2^22
+  cells or more anywhere in the bitmap fall back to the root in doubles.
 - Dither: a channel `v` becomes `(v + 255 - r) >> 8`, `r` from a fixed 16 x 16
   table (a permutation of 0 to 255) at the pixel's column and row, counted from
   the top, from a tile origin. The column is `x` itself, except where t is
@@ -243,8 +256,10 @@ covers the clip, with no antialiasing of its own.
   as a colour's alpha) as `(s * A + 127) / 255` on every channel. Normal: faded
   again by the clip coverage the same way, then source-over at full coverage.
   Copy: `(s * m + d * (255 - m) + 127) / 255`. Clear: as for fills.
-- Everything per pixel is integer except the radial root (a square root in
-  doubles) and the 64-bit linear step.
+- Everything per pixel is integer, apart from the fallback above. Lengths and
+  coefficients are set up in doubles with correctly rounded steps only (no
+  `hypot`), and `eacp-canvas` builds without floating-point contraction in
+  every configuration.
 
 Known differences: where `t * N` lies within about 0.003 above a whole number,
 along oblique linear and radial gradients, CoreGraphics takes the lower cell,
