@@ -20,7 +20,6 @@ constexpr auto maxOffsetDepth = 8;
 constexpr auto reversalTolerance = 1e-9;
 constexpr auto degenerateLength = 1e-4;
 constexpr auto cuspTolerance = 1e-9;
-constexpr auto pi = 3.14159265358979323846;
 
 Point operator+(Point a, Point b)
 {
@@ -391,19 +390,46 @@ private:
             return;
         }
 
-        auto angle = std::atan2(cross(from, to), dot(from, to));
-        arc(centre, leftOf(from), leftOf(to), angle > 0.0 ? angle - 2 * pi : angle);
+        auto turn = halfTurn(cross(from, to), dot(from, to));
+        auto clockwise =
+            turn.sine > 0.0
+            || (turn.sine == 0.0 && !std::signbit(turn.sine) && dot(from, to) < 0.0);
+        auto tangent = clockwise ? -(1.0 + turn.cosine) / turn.sine
+                                 : turn.sine / (1.0 + turn.cosine);
+        arc(centre, leftOf(from), leftOf(to), tangent);
     }
 
     // From centre + from * halfWidth to centre + to * halfWidth, for unit vectors.
     void arc(Point centre, Point from, Point to)
     {
-        arc(centre, from, to, std::atan2(cross(from, to), dot(from, to)));
+        auto turn = halfTurn(cross(from, to), dot(from, to));
+        arc(centre, from, to, turn.sine / (1.0 + turn.cosine));
     }
 
-    void arc(Point centre, Point from, Point to, double angle)
+    struct HalfTurn
     {
-        auto k = 4.0 / 3.0 * std::tan(angle / 4) * halfWidth;
+        double sine, cosine;
+    };
+
+    // The sine and cosine of half of atan2(s, c), from square roots alone: unlike
+    // atan2 and tan, every C library rounds them alike.
+    static HalfTurn halfTurn(double s, double c)
+    {
+        auto r = std::sqrt(s * s + c * c);
+
+        if (r == 0.0)
+            return {0.0, 1.0};
+
+        auto cosine = std::sqrt((r + c) / (2.0 * r));
+        auto sine = c > 0.0 ? std::abs(s) / (2.0 * r * cosine)
+                            : std::sqrt((r - c) / (2.0 * r));
+        return {std::copysign(sine, s), cosine};
+    }
+
+    // `tangent` is tan of a quarter of the arc's signed angle.
+    void arc(Point centre, Point from, Point to, double tangent)
+    {
+        auto k = 4.0 / 3.0 * tangent * halfWidth;
         auto p0 = centre + from * halfWidth;
         auto p3 = centre + to * halfWidth;
         out.cubicTo(p0 + leftOf(from) * k, p3 - leftOf(to) * k, p3);

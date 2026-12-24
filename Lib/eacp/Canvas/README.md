@@ -113,9 +113,11 @@ CoreGraphics strokes wider lines. The outline is the one
   line to the next offset start, through the vertex when either segment is
   shorter than half the width. The outer side is a miter while
   `limit^2 (1 + cos turn) >= 2`, else a bevel; a round join is one cubic
-  arc, `4/3 tan(angle / 4)` long. With `s = width * sin(turn / 2)`, a join
-  with `s < 0.1` emits nothing and one with `s < sqrt(0.05)` is a bevel. A
-  turn of 180 degrees is a round arc on the second side only.
+  arc, `4/3 tan(angle / 4)` long, the tangent taken from the half angle's
+  sine and cosine by square roots rather than from `atan2` and `tan`. With
+  `s = width * sin(turn / 2)`, a join with `s < 0.1` emits nothing and one
+  with `s < sqrt(0.05)` is a bevel. A turn of 180 degrees is a round arc on
+  the second side only.
 - Caps: butt, square (half the width on), round (two quarter arcs). A
   subpath of no length draws a dot facing `(1, 1) / sqrt(2)`, or the
   direction of a segment shorter than 1e-4, which is dropped; butt dots draw
@@ -155,8 +157,8 @@ dashing, in device space, without joins:
 `hairlineStroke` does all the floating point, once per stroke, with basic
 operations and `sqrt` only, so it gives the same result on every compiler;
 so do dashing and the curves' one-pixel outlines before it, which measure
-lengths with `sqrt` and use no trigonometry (only round joins and caps of
-wider strokes call `atan2` and `tan`).
+lengths with `sqrt` and use no trigonometry; neither do the round joins and
+caps of wider strokes.
 It describes each segment by integers: stepping axis, columns, the centre in
 the first column and its step per column in fixed point with 24 fractional
 bits, slope and half thickness, and the values of its two end columns. A
