@@ -59,7 +59,7 @@ double cross(Point a, Point b)
 
 double length(Point a)
 {
-    return std::hypot(a.x, a.y);
+    return std::sqrt(a.x * a.x + a.y * a.y);
 }
 
 Point unit(Point a)

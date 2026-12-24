@@ -144,7 +144,10 @@ dashing, in device space, without joins:
   the lines'.
 
 `hairlineStroke` does all the floating point, once per stroke, with basic
-operations and `sqrt` only, so it gives the same result on every compiler.
+operations and `sqrt` only, so it gives the same result on every compiler;
+so do dashing and the curves' one-pixel outlines before it, which measure
+lengths with `sqrt` and use no trigonometry (only round joins and caps of
+wider strokes call `atan2` and `tan`).
 It describes each segment by integers: stepping axis, columns, the centre in
 the first column and its step per column in fixed point with 24 fractional
 bits, slope and half thickness, and the values of its two end columns. A
