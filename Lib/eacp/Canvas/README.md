@@ -242,16 +242,17 @@ covers the clip, with no antialiasing of its own.
   table (a permutation of 0 to 255) at the pixel's column and row, counted from
   the top, from a tile origin. The column is `x` itself, except where t is
   constant along rows of a linear gradient, `(x >> 2) + {0, 1, 1, 2}[x & 3]`;
-  for a radial gradient from a point at the centre of its end circle,
-  `(x + 1) >> 1`, and the linear one in rows whose centre passes above or
-  below the end circle and when both circles are one point.
+  for a radial gradient from a point at the centre of its end circle under a
+  CTM with `b = 0`, `(x + 1) >> 1`, and the linear one in rows whose centre
+  passes above or below the end circle and when both circles are one point.
 - The tile origin is the floor of the top-left corner of the box around the
   covered clip pixels. With neither extent set it is cut down first to a box
   around a rectangle in user space: for a linear gradient, from start to end
-  along the axis and across it as far as the covered box's corners reach; for
-  a radial one, the end circle's box when the centres meet, nothing when one
-  circle holds the other off centre, and otherwise from `-r0` to `d + r1`
-  along the centres and `max(r0, r1)` either side.
+  along the axis and across it as far as the covered box's corners reach. For
+  a radial one, along the line of centres (along x when they meet), around the
+  larger circle when one holds the other and from `-r0` to `d + r1`
+  otherwise, `max(r0, r1)` either side, each range cut down to the reach of
+  the covered box's corners along and across that line.
 - The dithered colour is faded by the global alpha byte (`setAlpha`, converted
   as a colour's alpha) as `(s * A + 127) / 255` on every channel. Normal: faded
   again by the clip coverage the same way, then source-over at full coverage.
@@ -264,11 +265,8 @@ covers the clip, with no antialiasing of its own.
 Known differences: where `t * N` lies within about 0.003 above a whole number,
 along oblique linear and radial gradients, CoreGraphics takes the lower cell,
 which at t = 0 and t = 1 decides whether the pixel is drawn; ramps over about
-500 pixels pick a neighbouring cell on a fraction of a percent of pixels; path
-clips carry their coverage differences into the gradient; the tile origin of
-an unextended gradient between nested circles off centre, or sometimes between
-circles apart, is not always CoreGraphics'; and a gradient from a point at the
-centre of its end circle under a rotation dithers differently.
+500 pixels pick a neighbouring cell on a fraction of a percent of pixels; and
+path clips carry their coverage differences into the gradient.
 
 ## Glyphs
 

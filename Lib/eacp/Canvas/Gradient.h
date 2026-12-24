@@ -137,9 +137,13 @@ public:
     // circle.
     bool isRowPastEndCircle(double y) const;
 
-    // The corners of the shape CoreGraphics bounds an unextended radial gradient
-    // by, in the bitmap; empty when it uses the whole clip instead.
-    Vector<Point> boundingShape() const;
+    // The corners, in the bitmap, of the rectangle CoreGraphics bounds an
+    // unextended radial gradient by: a rectangle in user space along the line
+    // of centres (along x when they meet), around the larger circle when one
+    // holds the other and from -r0 to d + r1 otherwise, max(r0, r1) either
+    // side, cut down to the reach of the corners of `area` (in the bitmap)
+    // along and across that line.
+    Vector<Point> boundingShape(const Vector<Point>& area) const;
 
 private:
     Point centre;

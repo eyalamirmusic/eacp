@@ -278,7 +278,7 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     auto band = Vector<HalfPlane> {};
 
     if (!extent.beforeStart && !extent.afterEnd)
-        band = boxAround(field.boundingShape());
+        band = boxAround(field.boundingShape(cornersOf(*box, target.height)));
 
     auto origin = tileOrigin(*box, band, target.height);
 
@@ -319,7 +319,7 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
 
     auto tileColumn = [&](int x, int row)
     {
-        if (!field.growsFromItsCentre())
+        if (!field.growsFromItsCentre() || transform.b != 0.0)
             return x;
 
         if (field.isSinglePoint()

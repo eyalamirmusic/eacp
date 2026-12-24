@@ -379,34 +379,56 @@ bool RadialField::isRowPastEndCircle(double y) const
     return std::abs(y - middle) > reach;
 }
 
-Vector<Point> RadialField::boundingShape() const
+Vector<Point> RadialField::boundingShape(const Vector<Point>& area) const
 {
     auto across = std::max(radius, endRadius);
-    auto corners = Vector<Point> {};
-    auto addCorner = [&](Point p) { corners.add(toDevice.apply(p)); };
+    auto distance = magnitude(centreStep.x, centreStep.y);
+    auto along = distance > 0.0
+                     ? Point {centreStep.x / distance, centreStep.y / distance}
+                     : Point {1.0, 0.0};
+    auto side = Point {-along.y, along.x};
+    auto low = -radius;
+    auto high = distance + endRadius;
+    auto lowSide = -across;
+    auto highSide = across;
 
-    if (centreStep.x == 0.0 && centreStep.y == 0.0)
+    if (quadratic < 0.0 || distance == 0.0)
     {
-        for (auto [x, y]:
-             {std::pair {-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}})
-            addCorner({centre.x + x * across, centre.y + y * across});
-
-        return corners;
+        auto middle = endRadius > radius ? distance : 0.0;
+        low = middle - across;
+        high = middle + across;
     }
 
-    if (quadratic < 0.0)
-        return corners;
+    auto areaLow = Point {HUGE_VAL, HUGE_VAL};
+    auto areaHigh = Point {-HUGE_VAL, -HUGE_VAL};
 
-    auto distance = magnitude(centreStep.x, centreStep.y);
-    auto along = Point {centreStep.x / distance, centreStep.y / distance};
-    auto side = Point {-along.y, along.x};
+    for (const auto& corner: area)
+    {
+        auto user = toUser.apply(corner);
+        auto offset = Point {user.x - centre.x, user.y - centre.y};
+        auto a = offset.x * along.x + offset.y * along.y;
+        auto s = offset.x * side.x + offset.y * side.y;
+        areaLow = {std::min(areaLow.x, a), std::min(areaLow.y, s)};
+        areaHigh = {std::max(areaHigh.x, a), std::max(areaHigh.y, s)};
+    }
 
-    for (auto [a, s]: {std::pair {-radius, -across},
-                       {distance + endRadius, -across},
-                       {distance + endRadius, across},
-                       {-radius, across}})
-        addCorner({centre.x + a * along.x + s * side.x,
-                   centre.y + a * along.y + s * side.y});
+    if (std::max(low, areaLow.x) <= std::min(high, areaHigh.x)
+        && std::max(lowSide, areaLow.y) <= std::min(highSide, areaHigh.y))
+    {
+        low = std::max(low, areaLow.x);
+        high = std::min(high, areaHigh.x);
+        lowSide = std::max(lowSide, areaLow.y);
+        highSide = std::min(highSide, areaHigh.y);
+    }
+
+    auto corners = Vector<Point> {};
+
+    for (auto [a, s]: {std::pair {low, lowSide},
+                       {high, lowSide},
+                       {high, highSide},
+                       {low, highSide}})
+        corners.add(toDevice.apply({centre.x + a * along.x + s * side.x,
+                                    centre.y + a * along.y + s * side.y}));
 
     return corners;
 }

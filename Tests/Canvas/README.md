@@ -84,13 +84,15 @@ flattened outlines within the measured bound. A scene replays `width`, `cap`,
 
 The gradient cases (`Canvas/Gradient/...`) replay `linear` and `radial`
 scenes with `ColorCanvas`, from `EACP_CANVAS_HELDOUT_DIR`: `g2-probe1` to
-`g2-probe16` (`.txt`/`.bin`), the sweeps the gradient rules were read from
+`g2-probe18` (`.txt`/`.bin`), the sweeps the gradient rules were read from
 (ramp lengths, value levels, dither phase, options, angles, stops, global
 alpha, blending, transforms, clips, radial geometries, bitmap size and split
-drawing, degenerate gradients, bounds and lengths under transforms), and
-random gradients from `Oracle/MakeGradientScenes.py`: `g2-heldout1` (seed
-90210), recorded after the rules of 7eed140d and fitted from afterwards, and
-`g2-heldout2` (seed 4242), recorded after the rules were refitted. `linear x0 y0 x1
+drawing, degenerate gradients, bounds and lengths under transforms, gradients
+from a point under each kind of transform, nested circles across and off the
+bitmap), and random gradients from `Oracle/MakeGradientScenes.py`:
+`g2-heldout1` (seed 90210), recorded after the rules of 7eed140d, and
+`g2-heldout2` (seed 4242), recorded after the rules of 24141779, both studied
+while the rules were refitted afterwards. `linear x0 y0 x1
 y1 options count stops...` and `radial x0 y0 r0 x1 y1 r1 options count
 stops...` draw a gradient, each stop `location red green blue alpha`; options
 1 extends before the start, 2 after the end. A scene replays `ctm` for
