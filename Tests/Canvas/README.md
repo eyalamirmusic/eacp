@@ -125,6 +125,11 @@ input"); the compute canvas must draw what eacp-canvas draws for the
 equivalent. `Canvas/BadInput/dashesEnd` dashes and strokes with patterns that
 once ran without end or exhausted memory on a thread of its own, and fails
 when one takes more than 20 s rather than hanging the suite.
+`Canvas/BadInput/hairlineCentreOfAnyColumn` checks a thin line's centre in
+every column against exact 64-bit arithmetic, and `wideThinLines` and
+`Canvas/Compute/executorWideThinLines` and `deviceWideThinLines` (nightly:
+about 2 GB) draw a thin line across 524287 columns and down 524287 rows, to
+their last pixel and the same on both canvases.
 
 `CanvasReplay scenes.txt records.bin ...` prints, per scene, an FNV-1a hash of
 the replayed pixels and how many differ from the recording (`--diff` lists

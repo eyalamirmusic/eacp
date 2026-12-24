@@ -307,4 +307,41 @@ inline const BadGlyph badGlyphs[] = {
     {"pen/inf", 17.0, 2048.0, {8.0, INFINITY}},
     {"pen/far", 17.0, 2048.0, {1e300, 8.0}},
 };
+
+// A thin line across the widest bitmap of the compute canvas, 524287 pixels,
+// or down the tallest when tall: a step of (4095 + 1/2) / 2^24 pixel per
+// column, the largest low half there is, overflowed 32 bits in the last 120
+// or so columns before the centre was split.
+struct WideThinLine
+{
+    int width = 0;
+    int height = 0;
+    eacp::Canvas::Path path;
+};
+
+constexpr auto wideThinLength = 524287;
+constexpr auto wideThinSlope = 4095.5 / 16777216.0;
+
+inline WideThinLine wideThinLine(bool tall)
+{
+    auto line = WideThinLine {};
+    auto length = (double) wideThinLength;
+    auto rise = -0.25 + length * wideThinSlope;
+    line.width = tall ? 128 : wideThinLength;
+    line.height = tall ? wideThinLength : 128;
+    using eacp::Canvas::Point;
+    line.path.moveTo(tall ? Point {-0.25, 0.0} : Point {0.0, -0.25});
+    line.path.lineTo(tall ? Point {rise, length} : Point {length, rise});
+    return line;
+}
+
+// Whether the far end of the line, the last column or the top row, is drawn.
+inline bool reachesItsEnd(const eacp::Canvas::Mask& mask, bool tall)
+{
+    for (auto i = 0; i < (tall ? mask.width : mask.height); ++i)
+        if ((tall ? mask.at(i, 0) : mask.at(mask.width - 1, i)) != 0)
+            return true;
+
+    return false;
+}
 } // namespace CanvasBadInputScenes

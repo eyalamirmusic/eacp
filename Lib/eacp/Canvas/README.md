@@ -170,6 +170,10 @@ and inner pixels. `hairlineCoverage` then works per pixel with 32-bit integer
 operations alone, so the same values can be computed on a GPU: the column's
 centre from 12-bit halves of the step, the band's area from the slope by long
 division a few bits at a time, and the combination of columns with shifts.
+The column's centre alone is taken in 64 bits here, exact for any number of
+columns; `eacp-canvas-gpu` keeps it in 32 bits from 12-bit halves of the step
+and of the first centre, exact up to `ComputeCanvas::largestWidth` columns,
+its widest and tallest bitmap, so the two agree on every bitmap both draw.
 
 The column profile is a level or two off CoreGraphics' near the peak and in
 the tails; joins between an x-stepped and a y-stepped segment, the start of a

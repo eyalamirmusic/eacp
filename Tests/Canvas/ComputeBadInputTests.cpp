@@ -85,6 +85,42 @@ void checkBadInput(const std::string& test, Backend backend)
     }
 }
 
+void checkWideThinLines(const std::string& test, Backend backend)
+{
+    if (backend == Backend::device)
+    {
+        if (!ComputeCanvas::hasDevice())
+        {
+            reportSkipped(test, "no GPU adapter");
+            return;
+        }
+
+        CanvasComputeCommon::requireAdapter();
+    }
+
+    for (auto tall: {false, true})
+    {
+        auto line = wideThinLine(tall);
+        auto name = std::string {tall ? "a line down " : "a line across "}
+                    + std::to_string(wideThinLength) + " pixels";
+        auto expected = AlphaCanvas {line.width, line.height};
+        expected.stroke(line.path, Canvas::StrokeStyle {}, {});
+
+        auto canvas = ComputeCanvas {line.width, line.height, backend};
+        canvas.stroke(line.path, Canvas::StrokeStyle {}, {});
+        auto mask = canvas.getMask();
+        nano::check(reachesItsEnd(mask, tall), name + " is drawn to its end");
+        nano::check(mask.pixels == expected.getMask().pixels,
+                    name + " draws what the CPU draws");
+    }
+}
+
+auto tExecutorWideThin = nano::test("Canvas/Compute/executorWideThinLines") = []
+{ checkWideThinLines("Canvas/Compute/executorWideThinLines", Backend::executor); };
+
+auto tDeviceWideThin = nano::test("Canvas/Compute/deviceWideThinLines") = []
+{ checkWideThinLines("Canvas/Compute/deviceWideThinLines", Backend::device); };
+
 auto tExecutorBadInput = nano::test("Canvas/Compute/executorBadInput") = []
 { checkBadInput("Canvas/Compute/executorBadInput", Backend::executor); };
 

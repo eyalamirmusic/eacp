@@ -359,4 +359,92 @@ auto tParts = nano::test("Canvas/BadInput/parts") = []
     nano::check(nanLine.segments.empty() && nanLine.rectangles.empty(),
                 "a NaN hairline has no segments");
 };
+
+// HairlineKernel's centre: 32 bits, the step and the first centre in 12-bit
+// halves.
+HairlineCentre kernelCentre(const HairlineSegment& segment, std::int32_t k)
+{
+    constexpr auto half = hairlinePositionBits / 2;
+    constexpr auto halfMask = (1 << half) - 1;
+    auto fractionPart = (k * (segment.stepFraction >> half)
+                         + ((k * (segment.stepFraction & halfMask)) >> half))
+                        >> half;
+    auto rest = (segment.centre & halfMask) + k * (segment.stepWhole & halfMask)
+                + fractionPart;
+    auto scaled =
+        (segment.centre >> half) + k * (segment.stepWhole >> half) + (rest >> half);
+    return {segment.origin + (scaled >> half),
+            ((scaled & halfMask) << half) | (rest & halfMask)};
+}
+
+HairlineCentre exactCentre(const HairlineSegment& segment, std::int64_t k)
+{
+    auto position = segment.centre + k * segment.stepWhole
+                    + k * segment.stepFraction / hairlineOne;
+    auto rows = position >= 0 ? position / hairlineOne
+                              : -((hairlineOne - 1 - position) / hairlineOne);
+    return {(std::int32_t) (segment.origin + rows),
+            (std::int32_t) (position - rows * hairlineOne)};
+}
+
+bool sameCentre(HairlineCentre a, HairlineCentre b)
+{
+    return a.row == b.row && a.fraction == b.fraction;
+}
+
+auto tHairlineCentre = nano::test("Canvas/BadInput/hairlineCentreOfAnyColumn") = []
+{
+    constexpr auto one = hairlineOne;
+    constexpr auto largestStep = 524286;
+    auto extremes = Vector<HairlineSegment> {};
+
+    for (auto centre: {0, one / 2, one - 1, one})
+        for (auto whole: {0, 4095, one - 1, one, -one, -1, -4097})
+            for (auto fraction: {0, 4095, one - 1})
+            {
+                auto segment = HairlineSegment {};
+                segment.origin = 100;
+                segment.centre = centre;
+                segment.stepWhole = whole;
+                segment.stepFraction = fraction;
+                extremes.add(segment);
+            }
+
+    auto failures = 0;
+
+    for (const auto& segment: extremes)
+        for (auto k: {0, 1, 32767, 520000, 524100, largestStep})
+        {
+            auto exact = exactCentre(segment, k);
+            auto same = sameCentre(hairlineCentre(segment, k), exact)
+                        && sameCentre(kernelCentre(segment, k), exact);
+            failures += same ? 0 : 1;
+        }
+
+    nano::check(failures == 0,
+                Strings::format("{} centres differ from the exact one", failures));
+
+    auto far = HairlineSegment {};
+    far.centre = one - 1;
+    far.stepWhole = one - 1;
+    far.stepFraction = one - 1;
+    auto centre = hairlineCentre(far, 1 << 29);
+    nano::check(sameCentre(centre, exactCentre(far, 1 << 29)),
+                "column 2^29 is exact on the CPU");
+    nano::check(hairlineCentre(far, 2147483647).row == 1 << 30,
+                "a row past 2^30 is clamped");
+};
+
+auto tWideThinLines = nano::test("Canvas/BadInput/wideThinLines") = []
+{
+    for (auto tall: {false, true})
+    {
+        auto line = wideThinLine(tall);
+        auto canvas = AlphaCanvas {line.width, line.height};
+        canvas.stroke(line.path, StrokeStyle {}, {});
+        nano::check(reachesItsEnd(canvas.getMask(), tall),
+                    tall ? "a line down 524287 rows is drawn to its end"
+                         : "a line across 524287 columns is drawn to its end");
+    }
+};
 } // namespace BadInputTests
