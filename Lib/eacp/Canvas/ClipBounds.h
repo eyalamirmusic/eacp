@@ -31,6 +31,9 @@ public:
     // The whole bitmap with no clip, nullopt when the clips miss each other.
     std::optional<PixelBox> getPixelBox(int width, int height) const;
 
+    // The same within `area` of a canvas `height` high.
+    std::optional<PixelBox> getPixelBox(const PixelBox& area, int height) const;
+
 private:
     std::optional<Rect> boxes;
     Vector<Vector<Polygon>> paths;

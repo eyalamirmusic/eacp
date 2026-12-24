@@ -65,7 +65,20 @@ random scenes recorded afterwards. Both come from `Oracle/MakeColorScenes.py`
 `hcov/.../<k>` per fill or glyph; the `exactCoverage` cases compare only the pixels
 where `ColorCanvas`'s coverage matches every one of them, which isolates the
 colour arithmetic. A scene replays `fillcolor`, `alpha`, `blend` 0 to 27, and
-`linear` and `radial` gradients; shadows, layers and `text` are unsupported.
+`linear` and `radial` gradients, and layers (`layer`, `layerrect x y w h`,
+`endlayer`); shadows and `text` are unsupported, as is a `layerrect` under a
+CTM. `ComputeColorCanvas` cases skip scenes with layers.
+
+The layer cases (`Canvas/Layer/...`) also replay `l1-probe1` (every mode,
+seed 40961, exact) and `l1-heldout2` (random nested layers, and gradients in
+layers, seed 418853) from `EACP_CANVAS_HELDOUT_DIR`, both from
+`Oracle/MakeLayerScenes.py`. `heldOut` compares the pixels where the coverage of
+every paint and of every layer landing matches the `lhcov/...` scenes, which
+draw each alone through the same clips and layers. All 28 modes must be exact
+there, at 99% or more of each mode's 92,160 pixels; 2,679 pixels of the
+`lhcov/...` scenes differ, those by more than 2 levels all in smoothed glyphs.
+`heldOutGradients` allows the 2 pixels of 819,200 that differ, by 2 levels at
+most; both differ without the layer too.
 
 The blend cases (`Canvas/Blend/...`) cover modes 1 to 15 and 18 to 27, in
 `rgba` and `opaque` scenes. `bytesOfEveryMode`, `limitsOfTheSeparableModes`,

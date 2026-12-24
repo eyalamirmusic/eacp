@@ -29,6 +29,34 @@ void multiplyRoundingDown(Mask& target, const Mask& other)
     for (auto i = 0; i < target.pixels.size(); ++i)
         target.pixels[i] = (std::uint8_t) (target.pixels[i] * other.pixels[i] / 255);
 }
+
+Mask generalCoverage(Vector<Polygon> polygons,
+                     FillRule rule,
+                     const BitmapPlace& place)
+{
+    if (place.isEmpty())
+        return {place.canvasWidth, place.canvasHeight};
+
+    if (!place.isWholeCanvas())
+    {
+        auto toBitmap = place.toBitmap();
+
+        for (auto& polygon: polygons)
+            for (auto& point: polygon)
+                point = toBitmap.apply(point);
+    }
+
+    return place.onCanvas(accumulateCoverage(
+        buildEdgePieces(polygons, place.width(), place.height()), rule));
+}
+
+bool hasPartialPixels(const Mask& mask)
+{
+    return std::any_of(mask.pixels.begin(),
+                       mask.pixels.end(),
+                       [](std::uint8_t value)
+                       { return value != 0 && value != 255; });
+}
 } // namespace
 
 Rect clipBoundsOf(const Polygon& polygon)
@@ -58,8 +86,59 @@ Rect intersectClipRects(const Rect& a, const Rect& b)
     return {left, bottom, std::max(right - left, 0.0), std::max(top - bottom, 0.0)};
 }
 
-void ClipRegion::intersect(const Path& path, FillRule rule, int width, int height)
+BitmapPlace::BitmapPlace(int width, int height)
+    : BitmapPlace({0, 0, width, height}, width, height)
 {
+}
+
+BitmapPlace::BitmapPlace(const PixelBox& boxToUse, int width, int height)
+    : box(boxToUse)
+    , canvasWidth(width)
+    , canvasHeight(height)
+{
+}
+
+bool BitmapPlace::isWholeCanvas() const
+{
+    return box == PixelBox {0, 0, canvasWidth, canvasHeight};
+}
+
+Transform BitmapPlace::toBitmap() const
+{
+    return {1.0,
+            0.0,
+            0.0,
+            1.0,
+            -(double) box.left,
+            (double) (box.bottom - canvasHeight)};
+}
+
+PixelBox BitmapPlace::toBitmap(const PixelBox& boxOnCanvas) const
+{
+    return {boxOnCanvas.left - box.left,
+            boxOnCanvas.top - box.top,
+            boxOnCanvas.right - box.left,
+            boxOnCanvas.bottom - box.top};
+}
+
+Mask BitmapPlace::onCanvas(Mask coverage) const
+{
+    if (isWholeCanvas())
+        return coverage;
+
+    auto mask = Mask {canvasWidth, canvasHeight};
+
+    for (auto row = 0; row < coverage.height; ++row)
+        for (auto x = 0; x < coverage.width; ++x)
+            mask.at(box.left + x, box.top + row) = coverage.at(x, row);
+
+    return mask;
+}
+
+void ClipRegion::intersect(const Path& path, FillRule rule, const BitmapPlace& place)
+{
+    auto width = place.canvasWidth;
+    auto height = place.canvasHeight;
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
     auto isFirst = !mask;
@@ -76,24 +155,45 @@ void ClipRegion::intersect(const Path& path, FillRule rule, int width, int heigh
         return;
     }
 
-    auto coverage =
-        box ? rasterizeBox(*box, width, height)
-            : accumulateCoverage(buildEdgePieces(polygons, width, height), rule);
+    auto coverage = box ? rasterizeBox(*box, width, height)
+                        : generalCoverage(std::move(polygons), rule, place);
     rect.reset();
 
     if (mask)
         multiply(*mask, coverage);
     else
         mask = std::move(coverage);
+
+    maskIsSoft = (maskIsSoft && !box) || hasPartialPixels(*mask);
 }
 
-std::optional<PixelBox> ClipRegion::getPixelBox(int width, int height) const
+std::optional<PixelBox> ClipRegion::getPixelBox(const BitmapPlace& place) const
 {
-    return extent.getPixelBox(width, height);
+    return extent.getPixelBox(place.box, place.canvasHeight);
 }
 
-Mask ClipRegion::fill(const Path& path, FillRule rule, int width, int height) const
+ClipEdges ClipRegion::getEdgesWithin(const PixelBox& box) const
 {
+    if (!mask)
+        return ClipEdges::hard;
+
+    if (!rect)
+        return maskIsSoft ? ClipEdges::soft : ClipEdges::hard;
+
+    for (auto row = box.top; row < box.bottom; ++row)
+        for (auto x = box.left; x < box.right; ++x)
+            if (mask->at(x, row) != 255)
+                return ClipEdges::soft;
+
+    return ClipEdges::hard;
+}
+
+Mask ClipRegion::fill(const Path& path,
+                      FillRule rule,
+                      const BitmapPlace& place) const
+{
+    auto width = place.canvasWidth;
+    auto height = place.canvasHeight;
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
 
@@ -103,8 +203,7 @@ Mask ClipRegion::fill(const Path& path, FillRule rule, int width, int height) co
     if (box)
         return applyMask(rasterizeBox(*box, width, height), true);
 
-    return applyMask(
-        accumulateCoverage(buildEdgePieces(polygons, width, height), rule), false);
+    return applyMask(generalCoverage(std::move(polygons), rule, place), false);
 }
 
 Mask ClipRegion::fillRect(const Rect& r, int width, int height) const

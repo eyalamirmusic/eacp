@@ -66,13 +66,24 @@ public:
     void save();
     void restore();
 
-    const ColorBitmap& getBitmap() const { return target; }
+    // CGContextBeginTransparencyLayer: saves the state, then draws into a clear
+    // layer with an alpha of 1 and normal blending until endLayer. The layer
+    // covers the clip's pixels, within `rect` grown to whole pixels when given.
+    void beginLayer();
+    void beginLayer(const Rect& rect);
+
+    // CGContextEndTransparencyLayer: restores the state, then draws the layer
+    // through its clip, alpha and blend mode. With no layer open it only restores.
+    void endLayer();
+
+    // The bitmap without the layers still open.
+    const ColorBitmap& getBitmap() const { return base.bitmap; }
 
     // The clip's coverage of every pixel, 255 where nothing is clipped.
     Mask getClipCoverage() const;
 
-    // The box a gradient's dither tile starts from: the pixels the clip touches,
-    // some perhaps with no coverage.
+    // The box a gradient's dither tile starts from: the pixels of the bitmap, or of
+    // the open layer, that the clip touches, some perhaps with no coverage.
     std::optional<PixelBox> getClipPixelBox() const;
 
     double getAlpha() const { return state.globalAlpha; }
@@ -96,6 +107,25 @@ private:
         BlendMode mode = BlendMode::normal;
     };
 
+    // A bitmap holding the pixels of `box` in the canvas.
+    struct Surface
+    {
+        Surface(const PixelBox& boxToUse, BitmapAlpha alphaToUse);
+
+        Rgba8& at(int x, int rowFromTop);
+
+        PixelBox box;
+        ColorBitmap bitmap;
+        BitmapAlpha alpha;
+    };
+
+    // The innermost open layer, or the base bitmap.
+    Surface& getTarget();
+    BitmapPlace getPlace() const;
+
+    void openLayer(const PixelBox& area);
+    void paintLayer(Surface& layer);
+
     void paint(const Mask& coverage, const Ink& ink);
 
     // Paints the clip's coverage with the dithered colour `colourAt` gives each
@@ -108,8 +138,10 @@ private:
         std::array<int, 2> tileOrigin,
         const Mask& clipCoverage);
 
-    ColorBitmap target;
-    BitmapAlpha bitmapAlpha = BitmapAlpha::premultiplied;
+    int width = 0;
+    int height = 0;
+    Surface base;
+    Vector<Surface> layers;
     State state;
     Vector<State> savedStates;
 };

@@ -290,6 +290,124 @@ Rgba8 blendSeparable(Rgba8 destination,
     return result;
 }
 
+int divideHalfToEven(int numerator, int denominator)
+{
+    auto quotient = numerator / denominator;
+    auto twiceRest = 2 * (numerator % denominator);
+    auto isTie = twiceRest == denominator;
+    auto roundsUp = twiceRest > denominator || (isTie && quotient % 2 == 1);
+    return quotient + (roundsUp ? 1 : 0);
+}
+
+int divideHalfDown(int numerator, int denominator)
+{
+    return (2 * numerator + denominator - 1) / (2 * denominator);
+}
+
+int dodgedInLayer(const ChannelPair& pair)
+{
+    if (pair.destination == 0 || pair.source >= pair.sourceAlpha)
+        return dodged(pair);
+
+    return divideHalfToEven(pair.destination * pair.sourceAlpha * pair.sourceAlpha,
+                            pair.sourceAlpha - pair.source);
+}
+
+// Times 255, a result halfway between n and n + 1 goes to n for n of 0, 64 and
+// 128 alone, as it does in CoreGraphics' 32-bit floats.
+int burnedInLayer(const ChannelPair& pair, int apart)
+{
+    auto darkness = pair.destinationAlpha - pair.destination;
+
+    if (darkness <= 0 || pair.source == 0)
+        return apart + burned(pair);
+
+    auto shade = darkness * pair.sourceAlpha * pair.sourceAlpha;
+    auto sum = apart + pair.sourceAlpha * pair.destinationAlpha
+               - divideHalfDown(shade, pair.source);
+    auto shadeIsHalf = 2 * (shade % pair.source) == pair.source;
+    auto roundsDown = sum == full / 2 + 1 || sum == 64 * full + full / 2 + 1
+                      || sum == 128 * full + full / 2 + 1;
+    return shadeIsHalf && roundsDown ? sum - 1 : sum;
+}
+
+int softenedInLayer(const ChannelPair& pair)
+{
+    if (pair.destinationAlpha == 0)
+        return 0;
+
+    auto lightness = 2 * pair.source - pair.sourceAlpha;
+    auto change = pair.destination
+                  - divideHalfToEven(pair.destination * pair.destination,
+                                     pair.destinationAlpha);
+    return pair.destination * pair.sourceAlpha + lightness * change;
+}
+
+int overlappedInLayer(const ChannelPair& pair, BlendMode mode)
+{
+    switch (mode)
+    {
+        case BlendMode::colorDodge:
+            return dodgedInLayer(pair);
+        case BlendMode::softLight:
+            return softenedInLayer(pair);
+        default:
+            return overlapped(pair, mode);
+    }
+}
+
+Rgba8 blendSeparableLayer(Rgba8 destination,
+                          Rgba8 source,
+                          BlendMode mode,
+                          BitmapAlpha bitmapAlpha)
+{
+    if (bitmapAlpha == BitmapAlpha::ignored)
+        destination.a = full;
+
+    if (source.a == 0)
+        return destination;
+
+    auto alpha =
+        source.a + destination.a - multiplyRounding(source.a, destination.a);
+    auto limit = mode == BlendMode::colorDodge ? alpha : full;
+
+    auto blendChannel = [&](int s, int d)
+    {
+        auto apart = s * (full - destination.a) + d * (full - source.a);
+
+        if (mode == BlendMode::multiply)
+            return (apart + 127) / full + multiplyRounding(s, d);
+
+        auto pair = ChannelPair {s, d, source.a, destination.a};
+        auto sum = mode == BlendMode::colorBurn
+                       ? burnedInLayer(pair, apart)
+                       : apart + overlappedInLayer(pair, mode);
+        return std::min((std::max(sum, 0) + 127) / full, limit);
+    };
+
+    auto result = perChannel(destination, source, blendChannel);
+
+    if (mode != BlendMode::multiply && mode != BlendMode::hardLight)
+        result.a = (std::uint8_t) alpha;
+
+    return result;
+}
+
+// s * sourceShare / 255 + d * destinationShare / 255, each term rounded.
+Rgba8 mixRoundingEach(Rgba8 destination,
+                      Rgba8 source,
+                      int sourceShare,
+                      int destinationShare)
+{
+    return perChannel(destination,
+                      source,
+                      [&](int s, int d)
+                      {
+                          return multiplyRounding(s, sourceShare)
+                                 + multiplyRounding(d, destinationShare);
+                      });
+}
+
 bool isHsl(BlendMode mode)
 {
     return mode >= BlendMode::hue && mode <= BlendMode::luminosity;
@@ -557,6 +675,59 @@ Rgba8 blendShading(Rgba8 destination,
             return blend(destination, faded, coverage, mode);
         default:
             return blend(destination, fade(faded, coverage), full, mode);
+    }
+}
+
+Rgba8 blendLayer(Rgba8 destination,
+                 Rgba8 source,
+                 int coverage,
+                 ClipEdges edges,
+                 BlendMode mode,
+                 BitmapAlpha bitmapAlpha)
+{
+    if (coverage == 0)
+        return destination;
+
+    auto covered = fade(source, coverage);
+
+    if (isSeparable(mode))
+        return blendSeparableLayer(destination, covered, mode, bitmapAlpha);
+
+    auto asShading = [&]
+    { return blendShading(destination, source, full, coverage, mode, bitmapAlpha); };
+
+    if (bitmapAlpha == BitmapAlpha::ignored)
+    {
+        auto result = asShading();
+
+        if (edges == ClipEdges::hard
+            && (mode == BlendMode::normal || mode == BlendMode::sourceAtop))
+            result.a = full;
+
+        return result;
+    }
+
+    auto uncovered = full - coverage;
+    auto beyond = full - destination.a;
+
+    switch (mode)
+    {
+        case BlendMode::sourceIn:
+            return mix(destination, covered, destination.a, uncovered);
+        case BlendMode::sourceOut:
+            return mix(destination, covered, beyond, uncovered);
+        case BlendMode::sourceAtop:
+            return mixRoundingEach(
+                destination, covered, destination.a, full - covered.a);
+        case BlendMode::destinationOver:
+            return mixRoundingEach(destination, covered, beyond, full);
+        case BlendMode::destinationAtop:
+            if (edges == ClipEdges::hard)
+                return mixRoundingEach(destination, covered, beyond, covered.a);
+
+            return blend(destination, source, coverage, mode);
+        default:
+            return asShading();
     }
 }
 

@@ -299,6 +299,25 @@ template <typename CanvasType>
 concept StrokesInColor =
     requires(CanvasType canvas) { canvas.setStrokeColor(0.0, 0.0, 0.0, 1.0); };
 
+template <typename CanvasType>
+concept DrawsLayers = requires(CanvasType canvas) {
+    canvas.beginLayer();
+    canvas.beginLayer(Rect {});
+    canvas.endLayer();
+};
+
+inline bool isLayerCommand(const std::string& command)
+{
+    return command == "layer" || command == "layerrect" || command == "endlayer";
+}
+
+inline bool usesLayers(const Scene& scene)
+{
+    return std::any_of(scene.commands.begin(),
+                       scene.commands.end(),
+                       [](const auto& words) { return isLayerCommand(words[0]); });
+}
+
 // The graphics state a scene's stroke commands set, saved and restored with the
 // canvas's own.
 struct StrokeState
@@ -380,6 +399,15 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
     auto savedStrokeStates = Vector<StrokeState> {};
     auto inDevice = [&](const Path& userPath)
     { return transformed(userPath, strokeState.transform); };
+    auto restoreStrokeState = [&]
+    {
+        if (savedStrokeStates.empty())
+            return;
+
+        strokeState = savedStrokeStates.back();
+        savedStrokeStates.erase(savedStrokeStates.end() - 1,
+                                savedStrokeStates.end());
+    };
 
     for (const auto& words: scene.commands)
     {
@@ -481,13 +509,30 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
         else if (command == "restore")
         {
             canvas.restore();
-
-            if (!savedStrokeStates.empty())
+            restoreStrokeState();
+        }
+        else if (isLayerCommand(command))
+        {
+            if constexpr (DrawsLayers<CanvasType>)
             {
-                strokeState = savedStrokeStates.back();
-                savedStrokeStates.erase(savedStrokeStates.end() - 1,
-                                        savedStrokeStates.end());
+                if (command == "endlayer")
+                {
+                    canvas.endLayer();
+                    restoreStrokeState();
+                    continue;
+                }
+
+                if (command == "layer")
+                    canvas.beginLayer();
+                else if (strokeState.transform.isIdentity())
+                    canvas.beginLayer(rect(1));
+                else
+                    return false;
+
+                savedStrokeStates.add(strokeState);
             }
+            else
+                return false;
         }
         else if (command == "strokecolor")
         {

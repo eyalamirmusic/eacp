@@ -79,6 +79,23 @@ Rgba8 blendShading(Rgba8 destination,
                    BlendMode mode,
                    BitmapAlpha bitmapAlpha = BitmapAlpha::premultiplied);
 
+// Whether a clip has whole pixels only where a layer lands, or partial ones too.
+enum class ClipEdges
+{
+    hard,
+    soft
+};
+
+// One pixel after a transparency layer's `source` lands on it through the clip's
+// coverage at a global alpha of 1, in 32-bit integers; at a lower alpha it lands
+// by blendShading.
+Rgba8 blendLayer(Rgba8 destination,
+                 Rgba8 source,
+                 int coverage,
+                 ClipEdges edges,
+                 BlendMode mode,
+                 BitmapAlpha bitmapAlpha = BitmapAlpha::premultiplied);
+
 // 8-bit premultiplied RGBA, rows stored from the top of the bitmap.
 struct ColorBitmap
 {

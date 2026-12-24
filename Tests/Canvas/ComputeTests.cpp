@@ -125,7 +125,7 @@ Comparison compareColorScenes(const SceneSet& set,
         if (!isColorFormat(scene.format) || colorScenes++ % stride != 0)
             continue;
 
-        if (scene.width > ComputeCanvas::maxWidth)
+        if (scene.width > ComputeCanvas::maxWidth || usesLayers(scene))
             continue;
 
         auto expected = expectedColors(scene, set.records);

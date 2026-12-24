@@ -9,7 +9,7 @@ AlphaCanvas::AlphaCanvas(int width, int height)
 
 void AlphaCanvas::fill(const Path& path, FillRule rule)
 {
-    paint(clipRegion.fill(path, rule, target.width, target.height));
+    paint(clipRegion.fill(path, rule, {target.width, target.height}));
 }
 
 void AlphaCanvas::fillRect(const Rect& rect)
@@ -29,7 +29,7 @@ void AlphaCanvas::stroke(const Path& path,
     if (!device->thin)
     {
         paint(clipRegion.fill(
-            device->outline, FillRule::nonZero, target.width, target.height));
+            device->outline, FillRule::nonZero, {target.width, target.height}));
         return;
     }
 
@@ -44,7 +44,7 @@ void AlphaCanvas::fillGlyph(const Path& outline, const GlyphStyle& style, Point 
 
 void AlphaCanvas::clip(const Path& path, FillRule rule)
 {
-    clipRegion.intersect(path, rule, target.width, target.height);
+    clipRegion.intersect(path, rule, {target.width, target.height});
 }
 
 void AlphaCanvas::save()

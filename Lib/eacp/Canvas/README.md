@@ -393,6 +393,41 @@ Known differences:
   nested path clips (6 of 2014 random ones) the dither differs by a level over
   much of the gradient.
 
+## Transparency layers
+
+`ColorCanvas::beginLayer()` starts a transparent bitmap that drawing goes to
+until `endLayer()` composites it as one image. `beginLayer(rect)` limits the
+layer to `rect`, grown to whole pixels. `getBitmap()` leaves out layers still
+open.
+
+- `beginLayer` saves the state, then sets alpha 1, `BlendMode::normal` and no
+  clip. Colours, stroke style and the CTM carry over. `endLayer` restores once
+  and composites with the alpha, mode and clip it then finds, so an unbalanced
+  `save` or `restore` inside changes how the layer lands. With no layer open
+  it is a `restore`.
+- The layer's box is the clip's pixel box within the rect, and holds nothing
+  when box clips share no area at 1/256 pixel. The outer clip's coverage
+  applies once, when compositing. Clips set inside apply inside.
+- Edges are rasterized within the layer's box, and a gradient's dither tile
+  starts at its corner.
+- A layer always has alpha, also over `BitmapAlpha::ignored`.
+- Transparent pixels count: `copy`, `clear`, `sourceIn`, `sourceOut`,
+  `destinationIn` and `destinationAtop` change the destination over the whole
+  box, wherever the clip covers it.
+- Below alpha 1 a layer composites as a shading does. At alpha 1 the separable
+  and some Porter-Duff modes round differently (`blendLayer`), and
+  `destinationAtop`, and the fourth byte with `BitmapAlpha::ignored`, depend
+  on whether the clip has partial pixels (`ClipEdges`).
+
+Known differences from CoreGraphics:
+
+- A rectangle clip drawn as a path with an extra point on a side can count as
+  having partial pixels where CoreGraphics' does not.
+- Where a path clip ends within a fraction of a hundredth of a pixel of
+  another clip's side, the layer's box can hold a row or column that
+  CoreGraphics' does not (118 of 20,000 clips made to nearly touch, landed
+  with the clips off).
+
 ## Glyphs
 
 A glyph is drawn from its outline (taken at `GlyphStyle::outlineEm`, 2048 by

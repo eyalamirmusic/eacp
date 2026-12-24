@@ -671,6 +671,8 @@ private:
         }
         else if (command == "layer")
             CGContextBeginTransparencyLayer(context, nullptr);
+        else if (command == "layerrect")
+            CGContextBeginTransparencyLayerWithRect(context, rect(words), nullptr);
         else if (command == "endlayer")
             CGContextEndTransparencyLayer(context);
         else

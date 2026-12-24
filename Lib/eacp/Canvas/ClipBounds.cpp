@@ -25,6 +25,7 @@ struct Extent
     bool isEmpty() const { return left > right; }
     bool isFlat() const { return bottom == top; }
     bool isPoint() const { return left == right && bottom == top; }
+    bool hasArea() const { return left < right && bottom < top; }
 
     double left = HUGE_VAL;
     double bottom = HUGE_VAL;
@@ -40,6 +41,14 @@ double snapTo(double v, double scale)
 Point snapped(Point p)
 {
     return {snapTo(p.x, outlineScale), snapTo(p.y, outlineScale)};
+}
+
+Extent snappedExtent(const Rect& rect)
+{
+    return {snapTo(rect.x, rectScale),
+            snapTo(rect.y, rectScale),
+            snapTo(rect.x + rect.width, rectScale),
+            snapTo(rect.y + rect.height, rectScale)};
 }
 
 std::optional<PixelBox>
@@ -157,11 +166,8 @@ private:
 
 std::optional<PixelBox> pixelsOfRect(const Rect& rect, int width, int height)
 {
-    auto extent = Extent {snapTo(rect.x, rectScale),
-                          snapTo(rect.y, rectScale),
-                          snapTo(rect.x + rect.width, rectScale),
-                          snapTo(rect.y + rect.height, rectScale)};
-    return pixelsWithin(extent, {0.0, 0.0, (double) width, (double) height}, height);
+    return pixelsWithin(
+        snappedExtent(rect), {0.0, 0.0, (double) width, (double) height}, height);
 }
 
 std::optional<PixelBox>
@@ -191,8 +197,22 @@ void ClipExtent::addPath(const Vector<Polygon>& outline)
 
 std::optional<PixelBox> ClipExtent::getPixelBox(int width, int height) const
 {
-    auto bitmap = Rect {0.0, 0.0, (double) width, (double) height};
-    auto box = pixelsOfRect(boxes.value_or(bitmap), width, height);
+    return getPixelBox({0, 0, width, height}, height);
+}
+
+std::optional<PixelBox> ClipExtent::getPixelBox(const PixelBox& area,
+                                                int height) const
+{
+    auto within = Extent {(double) area.left,
+                          (double) (height - area.bottom),
+                          (double) area.right,
+                          (double) (height - area.top)};
+    auto shared = boxes ? snappedExtent(*boxes) : within;
+
+    if (!shared.hasArea())
+        return std::nullopt;
+
+    auto box = pixelsWithin(shared, within, height);
 
     for (const auto& outline: paths)
     {
