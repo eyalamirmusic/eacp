@@ -132,7 +132,11 @@ and `opaque` scenes `ColorCanvas` replays, from `scenes.txt`, `c-fitted2` and
 `ColorCanvas`'s; the `RandomColors` cases draw random scenes of many
 overlapping translucent and opaque fills in one batch, with normal, copy and
 clear, global alpha, box, rect and general clips under `save` and `restore`,
-and `fillRect`. The `StrokeHeldOut` cases draw `s-heldout2`, alpha and colour;
+and `fillRect`. The `NestedClips` cases draw random 48×40 scenes of clips,
+fills, `fillRect`s and colours under `save` nested up to 12 deep, alpha and
+colour, with 1, 2, 3 and the default number of clip slots: every budget must
+match the CPU, the small ones must read saved clips back and the default must
+not. The `StrokeHeldOut` cases draw `s-heldout2`, alpha and colour;
 strokes in `scenes.txt` are among the reference cases. A scene with a stroke
 at most a pixel wide or a gradient, which the compute canvases do not draw, is
 left out and counted on a `[skipped scenes]` line with the first such scene's
@@ -166,9 +170,10 @@ the adversarial rows with 16 slivers on the executor and 40 on the GPU (in
 place of 48 and 120), 1 and 6 of the wide scenes (in place of 24 and 80), and
 in colour 6 random scenes on the executor and 40 on the GPU (in place of 60
 and 200), every 2nd reference colour scene, every 12th of `c-fitted2` and
-every 8th of `c-heldout2` on the GPU, and every 4th alpha and 2nd colour scene
-of `s-heldout2` on the GPU, and every 16th g2- colour scene on the executor
-and every 4th on the GPU.
+every 8th of `c-heldout2` on the GPU, every 4th alpha and 2nd colour scene
+of `s-heldout2` on the GPU, 6 colour nested-clip scenes on the executor and
+40 on the GPU (in place of 40 alpha and 40 colour, and 200 and 200), and every
+16th g2- colour scene on the executor and every 4th on the GPU.
 The quick set takes about a minute in a debug build on an M4 Max, the full set
 about eleven.
 
@@ -187,9 +192,11 @@ are identical, and prints where the compute canvas spent its time
 and use, and the longest submission. `Oracle/MakeBenchScenes.py gheldout2.txt
 scenes.txt` writes its scenes: mixed shapes at 1080p and 4K, a page of 2,932
 black glyphs plain and smoothed, and a colour page of 2,956 glyphs in five
-colours over a background with translucent panels; replay them with
-`gheldout2.bin`. On an M4 Max (Metal) the colour page takes about 90 ms
-plain and 100 ms smoothed against 1.55 s on `ColorCanvas`.
+colours over a background with translucent panels, and 720 cards each drawn
+as `save`, a rect or rounded-rect clip, a filled rect, a translucent ellipse,
+three glyphs and `restore`; replay them with `gheldout2.bin`. On an M4 Max
+(Metal) the colour page takes about 110 ms plain and 125 ms smoothed against
+1.6 s on `ColorCanvas`, and the cards about 180 ms against 4.5 s.
 
 ## Scene file
 

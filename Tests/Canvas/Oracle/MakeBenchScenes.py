@@ -6,8 +6,9 @@ bench/shapes1080 and bench/shapes4k are mixed shapes at 1080p and 4K;
 bench/page/plain and bench/page/smooth are pages of 13 pt text at 2x (26 px
 glyphs, 50 lines of up to 70) in black, unsmoothed and smoothed;
 bench/colorpage/plain and bench/colorpage/smooth are the same text in five
-colours on a background with translucent panels, in rgba. Replay them with
-gheldout2.bin as the records.
+colours on a background with translucent panels, in rgba; bench/clipcards is
+720 cards, each drawn as save, clip to its rounded or plain rect, fills and
+three glyphs, restore. Replay them with gheldout2.bin as the records.
 """
 import math
 import random
@@ -89,6 +90,41 @@ def colorPage(lines, ids, name, smooth):
     text(lines, r, ids, inks)
 
 
+def clipCards(lines, ids, name):
+    r = random.Random(13)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+    lines.append("fillcolor 0.93 0.94 0.96 1.0")
+    lines.append(f"fillrect 0 0 {WIDTH} {HEIGHT}")
+    lines.append(f"font {FONT} 26")
+    lines.append("smooth 1")
+    lines.append("subpixel 1")
+    columns, rows = 24, 30
+    cardWidth, cardHeight = WIDTH / columns, HEIGHT / rows
+
+    for row in range(rows):
+        for column in range(columns):
+            x = column * cardWidth + 3
+            y = row * cardHeight + 3
+            w, h = cardWidth - 6, cardHeight - 6
+            lines.append("save")
+            if (row + column) % 4 == 0:
+                lines.append(f"rect {x:.2f} {y:.2f} {w:.2f} {h:.2f}")
+            else:
+                lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 8 8")
+            lines.append("clip")
+            lines.append(f"fillcolor {r.random():.3f} {r.random():.3f} {r.random():.3f} 1.0")
+            lines.append(f"fillrect {x - 2:.2f} {y - 2:.2f} {w + 4:.2f} {h + 4:.2f}")
+            lines.append(f"fillcolor {r.random():.3f} {r.random():.3f} {r.random():.3f} 0.5")
+            lines.append(
+                f"ellipse {x + w * 0.4:.2f} {y - h * 0.3:.2f} {w:.2f} {h:.2f}"
+            )
+            lines.append("fill")
+            lines.append("fillcolor 0.05 0.05 0.08 1.0")
+            for k in range(3):
+                lines.append(f"glyph {r.choice(ids)} {x + 4 + 12 * k:.2f} {y + 12:.2f}")
+            lines.append("restore")
+
+
 def shape(lines, rng, w, h, size):
     kind = rng.randint(0, 5)
     cx, cy = rng.uniform(0, w), rng.uniform(0, h)
@@ -150,6 +186,7 @@ def main():
     page(lines, ids, "bench/page/smooth", 1)
     colorPage(lines, ids, "bench/colorpage/plain", 0)
     colorPage(lines, ids, "bench/colorpage/smooth", 1)
+    clipCards(lines, ids, "bench/clipcards")
     open(out, "w").write("\n".join(lines) + "\n")
 
 
