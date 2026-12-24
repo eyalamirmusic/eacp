@@ -232,7 +232,11 @@ elseif (EMSCRIPTEN)
     # PresentTests-Web: a GPUView on the page's canvas, in headless Chrome.
     list(APPEND gpu_test_sources
          PrecompiledTestBlobs-Web.cpp PresentTests-Web.cpp OpenPassFlushTests-Web.cpp
-         AsyncPipelineTests-Web.cpp)
+         AsyncPipelineTests-Web.cpp FrameTimingTests-Web.cpp)
+
+    # It asks WebGPU itself whether the device has timestamp-query.
+    set_source_files_properties(FrameTimingTests-Web.cpp PROPERTIES
+            COMPILE_OPTIONS --use-port=emdawnwebgpu)
 else ()
     list(APPEND gpu_test_sources PrecompiledTestBlobs-Linux.cpp)
 endif ()

@@ -2,6 +2,7 @@
 
 #include "../Device/Device.h"
 #include "../Texture/MipChain.h"
+#include "../Timing/PassTimestamps-Web.h"
 #include "../WebGPU/WebGPUContext.h"
 
 #include <eacp/Core/Utils/Logging.h>
@@ -108,6 +109,16 @@ struct Frame::Native
 
     WebGPUContext& context() const { return getWebGPUContext(*device); }
 
+    template <typename Descriptor>
+    void timePass(WebGPUPassTimestamps& timestamps,
+                  Descriptor& descriptor,
+                  std::string_view label)
+    {
+        auto& timer = device->frameTimer();
+        const auto pass = timer.beginPass(label);
+        timestamps.attach(descriptor, timer.nativeSamples(), pass);
+    }
+
     RenderPass beginPassOn(std::span<WebGPUTextureData* const> targets,
                            std::span<const WebGPUClear> clears,
                            const RenderPassDescriptor& descriptor,
@@ -178,6 +189,9 @@ struct Frame::Native
         const auto width = mipExtent(first.width, clears[0].level);
         const auto height = mipExtent(first.height, clears[0].level);
 
+        auto timestamps = WebGPUPassTimestamps {};
+        timePass(timestamps, passDescriptor, descriptor.label);
+
         auto* encoder = new WebGPURenderEncoder {
             &context(),
             recording.get(),
@@ -237,8 +251,13 @@ Graphics::Point Frame::nativePixelSize() const
 
 Frame::~Frame()
 {
-    if (impl->recording != nullptr)
-        impl->context().submit(*impl->recording);
+    if (impl->recording == nullptr)
+        return;
+
+    auto& timer = impl->device->frameTimer();
+    timer.endFrame(impl->recording.get());
+    impl->context().submit(*impl->recording);
+    timer.noteSubmitted(0);
 }
 
 void Frame::flush()
@@ -310,6 +329,9 @@ ComputePass Frame::beginCompute(std::string_view label, DispatchOrder order)
 
     auto descriptor = wgpu::ComputePassDescriptor {};
     descriptor.label = wgpu::StringView {label.data(), label.size()};
+
+    auto timestamps = WebGPUPassTimestamps {};
+    impl->timePass(timestamps, descriptor, label);
 
     auto* encoder = new WebGPUComputeEncoder {
         &impl->context(),

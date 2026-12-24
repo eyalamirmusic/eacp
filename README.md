@@ -255,7 +255,7 @@ does not survive a reload, a gamepad shows up once it has been pressed on the
 page, the clipboard is text only and reads what the page last saw copied or
 pasted, alerts are a modal dialog in the page, and there are no touch events
 yet, nor a few GPU features WebGPU lacks (occlusion queries,
-timestamps, GPU mipmap generation, ray queries); [`Docs/Web.md`](Docs/Web.md) is the full
+GPU mipmap generation, ray queries); [`Docs/Web.md`](Docs/Web.md) is the full
 account, with what is still to come.
 
 CI builds and tests macOS, Windows x64 and ARM64, Linux (including the
