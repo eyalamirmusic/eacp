@@ -97,7 +97,9 @@ public:
                 return std::tie(a.sum, a.xa, a.xb, a.direction)
                        < std::tie(b.sum, b.xa, b.xb, b.direction);
             };
-            std::sort(crossings.begin(), crossings.end(), isBefore);
+            auto isBeforeOrLower = [&](const Crossing& a, const Crossing& b)
+            { return isBefore(a, b) || (!isBefore(b, a) && a.index < b.index); };
+            std::sort(crossings.begin(), crossings.end(), isBeforeOrLower);
 
             for (auto i = 1; i < crossings.size(); ++i)
                 tied = tied || !isBefore(crossings[i - 1], crossings[i]);

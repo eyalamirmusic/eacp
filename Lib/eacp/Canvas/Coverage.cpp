@@ -244,7 +244,7 @@ void RowAccumulator::orderPieces()
 void RowAccumulator::sortKeys(Vector<PieceKey>& keys)
 {
     auto isBefore = [](const PieceKey& a, const PieceKey& b)
-    { return a.position < b.position; };
+    { return std::tie(a.position, a.index) < std::tie(b.position, b.index); };
     std::sort(keys.begin(), keys.end(), isBefore);
 }
 
@@ -450,7 +450,6 @@ void RowAccumulator::sortActive()
 
 void RowAccumulator::sortTiedActive()
 {
-    std::sort(active.begin(), active.end());
     crossings.clear();
 
     for (auto index: active)
@@ -462,8 +461,8 @@ void RowAccumulator::sortTiedActive()
 
     auto isBefore = [](const Crossing& a, const Crossing& b)
     {
-        return std::tie(a.sum, a.xa, a.xb, a.direction)
-               < std::tie(b.sum, b.xa, b.xb, b.direction);
+        return std::tie(a.sum, a.xa, a.xb, a.direction, a.index)
+               < std::tie(b.sum, b.xa, b.xb, b.direction, b.index);
     };
     std::sort(crossings.begin(), crossings.end(), isBefore);
 

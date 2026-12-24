@@ -249,9 +249,10 @@ one `uint4`. The paint kernel's pixel stays inside its rectangle for threads
 past the count.
 
 Where crossings in a slab tie on all of (x sum, x at the bottom, x at the top,
-direction), the kernel keeps them in piece order; `std::sort` may order them
-either way. Such ties are two coincident pieces of one direction, and no scene
-recorded so far differs on it.
+direction), the kernel keeps them in piece order, and `Coverage.cpp` breaks
+the same ties by the same piece number. Such ties are pieces of one direction
+that meet at both cuts of the slab; which of them carries a run decides the
+line its boundary is flushed along, so a different order changes bytes.
 
 ## Gradients
 

@@ -69,8 +69,10 @@ const auto& mask = canvas.getMask();
   the nearest grid point, and an area that lands exactly on a multiple of
   1/256 keeps that value.
 - Between two such cuts the pieces go from left to right by the sum of their x
-  at the two cuts, then x at the lower one, then falling before rising.
-  `Coverage.cpp` sweeps the row upwards keeping that order. Two neighbours at
+  at the two cuts, then x at the lower one, then falling before rising, then
+  by their order in the row, as the compute kernel orders them; the order of
+  tied pieces changes the bytes, so it is fixed rather than left to
+  `std::sort`. `Coverage.cpp` sweeps the row upwards keeping that order. Two neighbours at
   least two grid units apart both here and where the first of them ends cannot
   swap or tie in between, so they are not compared again: a cut only looks at
   the places where pieces start or end and at neighbours closer than that.
