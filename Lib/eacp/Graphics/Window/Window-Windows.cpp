@@ -799,6 +799,9 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
             break;
 
         case WM_CLOSE:
+            if (self->events != nullptr && !self->events->onCloseRequested())
+                return 0;
+
             if (self->hidesOnClose)
             {
                 ShowWindow(hwnd, SW_HIDE);

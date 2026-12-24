@@ -218,7 +218,8 @@ if (APPLE)
     list(APPEND gpu_test_sources RayQueryMetalTests-Apple.cpp)
 
     if (NOT IOS)
-        list(APPEND gpu_test_sources HiddenWindowTests-macOS.mm)
+        list(APPEND gpu_test_sources HiddenWindowTests-macOS.mm
+                                     CallerOwnedLoopTests-macOS.cpp)
     endif ()
 endif ()
 

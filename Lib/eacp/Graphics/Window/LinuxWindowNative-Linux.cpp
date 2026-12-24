@@ -148,6 +148,9 @@ void LinuxWindowState::notifyHostVisibility(bool visible)
 
 void LinuxWindowState::closeRequested()
 {
+    if (!events->onCloseRequested())
+        return;
+
     if (hidesOnClose)
     {
         unmap();

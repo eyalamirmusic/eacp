@@ -296,6 +296,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
     display's top-left growing right and down, so a position saved on quit can
     be handed to `initialPosition` on the next launch, which keeps it on the
     display.
+  - `events.onCloseRequested` (macOS, Windows, Linux): asked before a user's
+    close does anything; returning false keeps the window open and visible,
+    for an app that decides later whether to destroy it.
   - `hidesOnClose`: closing hides the window and fires `events.onHidden`
     instead of `onQuit`, the place for a tray-resident app to drop its Dock
     icon; bring it back with `setVisible(true)` from a tray icon, a Dock

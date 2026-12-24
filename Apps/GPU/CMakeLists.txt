@@ -138,6 +138,11 @@ eacp_add_demo(TextureAtlas
 # of its own, since its views are a module the host reloads.
 add_subdirectory(HotReload)
 
+# main() owns the loop and never calls run(), so it cannot be a gallery demo.
+if (APPLE AND NOT IOS)
+    add_subdirectory(CallerOwnedLoop)
+endif ()
+
 # These paint an overlay with the 2D Graphics::Context, so each needs the
 # native 2D tier rather than only a window and a glyph rasterizer.
 if (EACP_HAS_CONTEXT)

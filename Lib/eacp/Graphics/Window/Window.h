@@ -51,6 +51,11 @@ struct WindowEvents
 {
     std::function<void(bool isKey)> onActivationChanged = [](bool) {};
 
+    // Desktop only. Asked when the user closes the window, before hidesOnClose
+    // or onQuit applies; false leaves it open and visible, and neither runs.
+    // Not asked when the Window is destroyed, and must not destroy it.
+    std::function<bool()> onCloseRequested = [] { return true; };
+
     // Fires when the user closes a hidesOnClose window, which is then hidden,
     // not destroyed.
     std::function<void()> onHidden = [] {};

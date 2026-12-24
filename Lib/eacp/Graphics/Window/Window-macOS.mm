@@ -214,6 +214,9 @@ BOOL windowShouldClose(id self, SEL, NSWindow* sender)
 {
     auto* state = getDelegateState(self);
 
+    if (state->events != nullptr && !state->events->onCloseRequested())
+        return NO;
+
     if (!state->hidesOnClose)
         return YES;
 

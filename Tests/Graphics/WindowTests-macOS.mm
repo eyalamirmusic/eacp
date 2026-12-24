@@ -210,3 +210,89 @@ auto tAllWorkspacesKeepsItsSpacesBehaviour =
     check((behavior & NSWindowCollectionBehaviorFullScreenAuxiliary) != 0);
     check((behavior & NSWindowCollectionBehaviorFullScreenNone) == 0);
 };
+
+// Ordered in natively: setVisible is a no-op under headless.
+void showThenPerformClose(Window& window)
+{
+    auto* native = nsWindowOf(window);
+    [native orderFront:nil];
+    check(window.isVisible());
+    [native performClose:nil];
+}
+
+auto tCloseVetoKeepsWindowOpen = test("Window/closeVetoKeepsTheWindowOpen") = []
+{
+    auto quits = 0;
+    auto requests = 0;
+    auto allowClose = false;
+    auto window = Window {{.onQuit = [&] { ++quits; }}};
+
+    window.events.onCloseRequested = [&]
+    {
+        ++requests;
+        return allowClose;
+    };
+
+    showThenPerformClose(window);
+    check(requests == 1);
+    check(quits == 0);
+    check(window.isVisible());
+
+    allowClose = true;
+    showThenPerformClose(window);
+    check(requests == 2);
+    check(quits == 1);
+    check(!window.isVisible());
+};
+
+auto tCloseVetoPrecedesHiding = test("Window/closeVetoPrecedesHidesOnClose") = []
+{
+    auto quits = 0;
+    auto hidden = 0;
+    auto allowClose = false;
+    auto window =
+        Window {{.hidesOnClose = true, .onQuit = [&] { ++quits; }}};
+
+    window.events.onHidden = [&] { ++hidden; };
+    window.events.onCloseRequested = [&] { return allowClose; };
+
+    showThenPerformClose(window);
+    check(hidden == 0);
+    check(window.isVisible());
+
+    allowClose = true;
+    showThenPerformClose(window);
+    check(hidden == 1);
+    check(quits == 0);
+    check(!window.isVisible());
+};
+
+auto tCloseDefaultsToAllowed = test("Window/closeIsAllowedByDefault") = []
+{
+    auto quits = 0;
+    auto window = Window {{.onQuit = [&] { ++quits; }}};
+
+    showThenPerformClose(window);
+    check(quits == 1);
+    check(!window.isVisible());
+};
+
+auto tDestructionIsNotACloseRequest =
+    test("Window/destructionIsNotACloseRequest") = []
+{
+    auto quits = 0;
+    auto requests = 0;
+
+    {
+        auto window = Window {{.onQuit = [&] { ++quits; }}};
+        window.events.onCloseRequested = [&]
+        {
+            ++requests;
+            return false;
+        };
+        [nsWindowOf(window) orderFront:nil];
+    }
+
+    check(requests == 0);
+    check(quits == 0);
+};
