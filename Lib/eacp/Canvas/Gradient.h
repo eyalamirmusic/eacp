@@ -1,8 +1,10 @@
 #pragma once
 
 #include "Color.h"
+#include "Mask.h"
 #include "Path.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -64,6 +66,10 @@ bool isDrawable(const Vector<GradientStop>& stops);
 // The colour rounded to 8 bits per channel by CoreGraphics' 16 x 16 dither, at
 // (column, row) of its tile.
 Rgba8 dither(Rgba16 colour, int column, int row);
+
+// The rank, 0 to 255, at (column, row) of the dither tile: a channel rounds up
+// where its 256ths are above it.
+int ditherRank(int column, int row);
 
 // Where a pixel centre falls along a gradient: a cell of the ramp, before the
 // start or after the end.
@@ -177,6 +183,12 @@ public:
 
     GradientSample at(int x, int rowFromTop) const;
 
+    // t times the cell count at a pixel centre is atOrigin + perColumn * x +
+    // perRow * rowFromTop, with 32 fractional bits.
+    std::int64_t getPerColumn() const { return perColumn; }
+    std::int64_t getPerRow() const { return perRow; }
+    std::int64_t getAtOrigin() const { return atOrigin; }
+
 private:
     std::int64_t perColumn = 0;
     std::int64_t perRow = 0;
@@ -227,6 +239,20 @@ public:
         std::int64_t at(int x, int rowFromTop) const;
     };
 
+    // B, Wx, Wy and S.
+    const Affine& getMiddle() const { return middle; }
+    const Affine& getSpreadX() const { return spreadX; }
+    const Affine& getSpreadY() const { return spreadY; }
+    const Affine& getCross() const { return cross; }
+
+    // A root p is left out where radiusSign * (p - radiusLimit) < 0: its circle's
+    // radius would be negative.
+    std::int64_t getRadiusLimit() const { return radiusLimit; }
+    int getRadiusSign() const { return radiusSign; }
+
+    // The circles touch inside: one root, a quotient.
+    bool isTouching() const { return touching; }
+
 private:
     Affine middle;
     Affine spreadX;
@@ -237,4 +263,69 @@ private:
     int cells = 0;
     bool touching = false;
 };
+
+// The pixels of a mask other than zero, rows from the top; right and bottom are
+// one past the last.
+struct PixelBox
+{
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+};
+
+std::optional<PixelBox> coveredPixels(const Mask& coverage);
+
+// The column of the dither tile for column x, counted from the tile origin, of
+// a gradient whose t is constant along rows.
+int columnOfConstantRows(int x);
+
+// What drawing a linear gradient over the covered pixels of a bitmap `height`
+// high takes besides its per-pixel work: the ramp, the cells, and the dither
+// tile's origin (column, row from the top). Nothing when nothing is drawn.
+struct LinearGradientPlan
+{
+    GradientRamp ramp;
+    LinearGradientCells cells;
+    std::array<int, 2> tileOrigin;
+
+    int tileColumn(int x) const;
+};
+
+std::optional<LinearGradientPlan>
+    planLinearGradient(const Vector<GradientStop>& stops,
+                       Point start,
+                       Point end,
+                       GradientExtent extent,
+                       const Transform& transform,
+                       const PixelBox& covered,
+                       int height);
+
+// The same for a radial gradient on a bitmap `width` by `height`. `cells` is
+// empty where the field needs RadialField::at in doubles.
+struct RadialGradientPlan
+{
+    RadialField field;
+    GradientRamp ramp;
+    RadialGradientCells cells;
+    std::array<int, 2> tileOrigin;
+
+    // The gradient grows from its centre under a CTM with no vertical part in x:
+    // its dither columns are halved, or as for constant rows past the end circle.
+    bool halvesColumns = false;
+
+    int tileColumn(int x, int rowFromTop, int height) const;
+};
+
+std::optional<RadialGradientPlan>
+    planRadialGradient(const Vector<GradientStop>& stops,
+                       Point startCentre,
+                       double startRadius,
+                       Point endCentre,
+                       double endRadius,
+                       GradientExtent extent,
+                       const Transform& transform,
+                       const PixelBox& covered,
+                       int width,
+                       int height);
 } // namespace eacp::Canvas

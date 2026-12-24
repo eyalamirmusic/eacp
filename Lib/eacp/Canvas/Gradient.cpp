@@ -174,9 +174,14 @@ bool isDrawable(const Vector<GradientStop>& stops)
                        { return stop.location >= 0.0 && stop.location <= 1.0; });
 }
 
+int ditherRank(int column, int row)
+{
+    return ditherRanks[row & 15][column & 15];
+}
+
 Rgba8 dither(Rgba16 colour, int column, int row)
 {
-    auto rank = ditherRanks[row & 15][column & 15];
+    auto rank = ditherRank(column, row);
     return {ditherChannel(colour.r, rank),
             ditherChannel(colour.g, rank),
             ditherChannel(colour.b, rank),
@@ -750,5 +755,210 @@ std::optional<GradientSample>
     }
 
     return std::nullopt;
+}
+
+namespace
+{
+// a x + b y + c >= 0.
+struct HalfPlane
+{
+    double a = 0.0;
+    double b = 0.0;
+    double c = 0.0;
+
+    double at(Point p) const { return a * p.x + b * p.y + c; }
+};
+
+Vector<Point> clipped(const Vector<Point>& polygon, const HalfPlane& plane)
+{
+    auto result = Vector<Point> {};
+
+    for (auto i = 0; i < polygon.size(); ++i)
+    {
+        auto from = polygon[i];
+        auto to = polygon[(i + 1) % polygon.size()];
+        auto fromSide = plane.at(from);
+        auto toSide = plane.at(to);
+
+        if (fromSide >= 0.0)
+            result.add(from);
+
+        if ((fromSide >= 0.0) != (toSide >= 0.0))
+        {
+            auto weight = fromSide / (fromSide - toSide);
+            result.add({from.x + (to.x - from.x) * weight,
+                        from.y + (to.y - from.y) * weight});
+        }
+    }
+
+    return result;
+}
+
+// The corners of a pixel box in the bitmap's coordinates, y upwards.
+Vector<Point> cornersOf(const PixelBox& box, int height)
+{
+    auto top = (double) (height - box.top);
+    auto bottom = (double) (height - box.bottom);
+    return {{(double) box.left, bottom},
+            {(double) box.right, bottom},
+            {(double) box.right, top},
+            {(double) box.left, top}};
+}
+
+// The top-left pixel of the box around the covered pixels and the band where
+// the gradient draws.
+std::optional<std::array<int, 2>>
+    tileOrigin(const PixelBox& box, const Vector<HalfPlane>& band, int height)
+{
+    auto polygon = cornersOf(box, height);
+
+    for (const auto& plane: band)
+        polygon = clipped(polygon, plane);
+
+    if (polygon.empty())
+        return std::nullopt;
+
+    auto left = polygon[0].x;
+    auto highest = polygon[0].y;
+
+    for (const auto& p: polygon)
+    {
+        left = std::min(left, p.x);
+        highest = std::max(highest, p.y);
+    }
+
+    constexpr auto snap = 1.0 / 256.0;
+    return std::array {(int) std::floor(left + snap),
+                       height - (int) std::ceil(highest - snap)};
+}
+
+Vector<HalfPlane> boxAround(const Vector<Point>& shape)
+{
+    if (shape.empty())
+        return {};
+
+    auto low = shape[0];
+    auto high = shape[0];
+
+    for (const auto& p: shape)
+    {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+    }
+
+    return {{1.0, 0.0, -low.x},
+            {-1.0, 0.0, high.x},
+            {0.0, 1.0, -low.y},
+            {0.0, -1.0, high.y}};
+}
+} // namespace
+
+std::optional<PixelBox> coveredPixels(const Mask& coverage)
+{
+    auto box = PixelBox {coverage.width, coverage.height, 0, 0};
+
+    for (auto row = 0; row < coverage.height; ++row)
+        for (auto x = 0; x < coverage.width; ++x)
+            if (coverage.at(x, row) != 0)
+            {
+                box.left = std::min(box.left, x);
+                box.top = std::min(box.top, row);
+                box.right = std::max(box.right, x + 1);
+                box.bottom = std::max(box.bottom, row + 1);
+            }
+
+    if (box.right <= box.left)
+        return std::nullopt;
+
+    return box;
+}
+
+int columnOfConstantRows(int x)
+{
+    constexpr int stepWithinFour[] = {0, 1, 1, 2};
+    return (x >> 2) + stepWithinFour[x & 3];
+}
+
+int LinearGradientPlan::tileColumn(int x) const
+{
+    return cells.isConstantAlongRows() ? columnOfConstantRows(x) : x;
+}
+
+std::optional<LinearGradientPlan>
+    planLinearGradient(const Vector<GradientStop>& stops,
+                       Point start,
+                       Point end,
+                       GradientExtent extent,
+                       const Transform& transform,
+                       const PixelBox& covered,
+                       int height)
+{
+    if (!isDrawable(stops))
+        return std::nullopt;
+
+    auto field = LinearField {start, end, transform};
+    auto ramp = GradientRamp {stops, GradientRamp::cellCountFor(field.length())};
+    auto cells = LinearGradientCells {field, ramp.getCellCount(), height};
+
+    if (cells.isEmpty())
+        return std::nullopt;
+
+    auto band = Vector<HalfPlane> {};
+
+    if (!extent.beforeStart && !extent.afterEnd)
+        band = boxAround(
+            linearBoundingShape(start, end, transform, cornersOf(covered, height)));
+
+    auto origin = tileOrigin(covered, band, height);
+
+    if (!origin)
+        return std::nullopt;
+
+    return LinearGradientPlan {std::move(ramp), cells, *origin};
+}
+
+int RadialGradientPlan::tileColumn(int x, int rowFromTop, int height) const
+{
+    if (!halvesColumns)
+        return x;
+
+    if (field.isSinglePoint() || field.isRowPastEndCircle(height - rowFromTop - 0.5))
+        return columnOfConstantRows(x);
+
+    return (x + 1) >> 1;
+}
+
+std::optional<RadialGradientPlan>
+    planRadialGradient(const Vector<GradientStop>& stops,
+                       Point startCentre,
+                       double startRadius,
+                       Point endCentre,
+                       double endRadius,
+                       GradientExtent extent,
+                       const Transform& transform,
+                       const PixelBox& covered,
+                       int width,
+                       int height)
+{
+    auto field =
+        RadialField {startCentre, startRadius, endCentre, endRadius, transform};
+
+    if (field.isEmpty() || !isDrawable(stops))
+        return std::nullopt;
+
+    auto ramp = GradientRamp {stops, GradientRamp::cellCountFor(field.length())};
+    auto band = Vector<HalfPlane> {};
+
+    if (!extent.beforeStart && !extent.afterEnd)
+        band = boxAround(field.boundingShape(cornersOf(covered, height)));
+
+    auto origin = tileOrigin(covered, band, height);
+
+    if (!origin)
+        return std::nullopt;
+
+    auto cells = RadialGradientCells {field, ramp.getCellCount(), width, height};
+    auto halves = field.growsFromItsCentre() && transform.b == 0.0;
+    return RadialGradientPlan {field, std::move(ramp), cells, *origin, halves};
 }
 } // namespace eacp::Canvas

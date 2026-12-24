@@ -272,6 +272,10 @@ covers the clip, with no antialiasing of its own.
   coefficients are set up in doubles with correctly rounded steps only (no
   `hypot`), and `eacp-canvas` builds without floating-point contraction in
   every configuration.
+- The set-up is in `planLinearGradient` and `planRadialGradient` (`Gradient.h`):
+  ramp, cells and tile origin from the box of covered clip pixels
+  (`coveredPixels`). `eacp-canvas-gpu`'s gradient kernels start from the same
+  plans and `ColorCanvas`'s `getClipCoverage`, `getAlpha` and `getBlendMode`.
 
 Known differences:
 

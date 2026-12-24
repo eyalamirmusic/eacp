@@ -66,6 +66,12 @@ public:
 
     const ColorBitmap& getBitmap() const { return target; }
 
+    // The clip's coverage of every pixel, 255 where nothing is clipped.
+    Mask getClipCoverage() const;
+
+    double getAlpha() const { return state.globalAlpha; }
+    BlendMode getBlendMode() const { return state.mode; }
+
 private:
     struct Ink
     {
