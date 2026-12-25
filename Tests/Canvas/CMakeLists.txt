@@ -50,7 +50,7 @@ if (TARGET eacp-canvas-gpu)
                 ComputeTieTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu
             GROUP_BY CASE
-            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|LayerArithmetic|LayerScenes|RandomLayers|ShadowScenes|RandomShadows|RandomImages|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial|WideThinLines)$)"
+            NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|LayerArithmetic|LayerScenes|RandomLayers|ShadowScenes|RandomShadows|RandomImagesPart[1-4]|Image(Neighbours|Reductions|Transforms|Clips)|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial|WideThinLines)$)"
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
 
     target_compile_definitions(CanvasComputeTests PRIVATE

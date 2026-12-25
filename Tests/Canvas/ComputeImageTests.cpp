@@ -34,6 +34,12 @@ bool canRun(const std::string& test, Backend backend)
     return true;
 }
 
+enum class SceneSet
+{
+    quick,
+    full
+};
+
 CoverageLimits tightLimits()
 {
     auto limits = CoverageLimits {};
@@ -156,7 +162,34 @@ std::string sceneName(const Rect& destination, Interpolation quality)
                            (int) quality);
 }
 
-void checkNeighbours(const std::string& test, Backend backend)
+// The quick scenes hold every pair of values of two dimensions, limits included.
+bool isQuickNeighbour(int quality, int height, int destination, int clip)
+{
+    return clip == (quality + height + destination) % 3;
+}
+
+bool isQuickReduction(
+    int reduction, bool isOpaque, int quality, int clip, bool isTight)
+{
+    return clip == (reduction / 2 + 2 * isOpaque + quality) % 3
+           && isTight == ((reduction + isOpaque + 2 * quality) % 4 == 0);
+}
+
+bool isQuickTransform(
+    int placing, bool isOpaque, int quality, int clip, bool isTight)
+{
+    return clip == (placing + quality) % 3
+           && isOpaque == ((placing / 3 + quality) % 2 == 1)
+           && isTight == (quality == placing % 5);
+}
+
+bool isQuickClip(int mode, int clip, int quality, bool isRotated, bool isTight)
+{
+    return quality == (mode + clip / 2 + isRotated) % 3
+           && isTight == ((mode + clip + 2 * isRotated) % 4 == 0);
+}
+
+void checkNeighbours(const std::string& test, Backend backend, SceneSet scenes)
 {
     if (!canRun(test, backend))
         return;
@@ -201,7 +234,7 @@ void checkNeighbours(const std::string& test, Backend backend)
                         Interpolation::low,
                         Interpolation::medium,
                         Interpolation::high})
-        for (auto height: {49, 98, 103, 96})
+        for (auto heightIndex = 0; auto height: {49, 98, 103, 96})
         {
             auto image = noiseImage(80, height, 82u + (unsigned) height, false);
             auto half = Rect {4.0, 5.0, 40.0, height / 2.0};
@@ -211,23 +244,34 @@ void checkNeighbours(const std::string& test, Backend backend)
             auto farReduced = Rect {4.0, 5.0, 20.0, height / 4.0};
             auto farReducedAcross = Rect {4.2, 5.0, 11.0, 50.0};
 
-            for (const auto& destination: {half,
+            for (auto destinationIndex = 0;
+                 const auto& destination: {half,
                                            halfAcross,
                                            fractional,
                                            partlyOutside,
                                            farReduced,
                                            farReducedAcross})
             {
-                compare(image, destination, quality, unclipped);
-                compare(image, destination, quality, clippedToMiddle);
-                compare(image, destination, quality, clippedToEllipse);
+                auto compareClip = [&](int clip, const auto& clipTo)
+                {
+                    if (scenes == SceneSet::full
+                        || isQuickNeighbour(
+                            (int) quality, heightIndex, destinationIndex, clip))
+                        compare(image, destination, quality, clipTo);
+                };
+                compareClip(0, unclipped);
+                compareClip(1, clippedToMiddle);
+                compareClip(2, clippedToEllipse);
+                ++destinationIndex;
             }
+
+            ++heightIndex;
         }
 
     comparison.report(test);
 }
 
-void checkReductions(const std::string& test, Backend backend)
+void checkReductions(const std::string& test, Backend backend, SceneSet scenes)
 {
     if (!canRun(test, backend))
         return;
@@ -262,15 +306,22 @@ void checkReductions(const std::string& test, Backend backend)
     { canvas.clip(ellipseIn({3.5, 6.0, 30.0, 27.0})); };
     auto unclipped = [](auto&) {};
 
-    auto checkAll = [&](Comparison& comparison)
+    auto checkAll = [&](Comparison& comparison, bool isTight)
     {
-        for (const auto& reduction: reductions)
+        for (auto index = 0; const auto& reduction: reductions)
+        {
             for (auto isOpaque: {true, false})
             {
                 auto image =
                     noiseImage(reduction.width, reduction.height, 91u, isOpaque);
-                auto compare = [&](Interpolation quality, const auto& clipTo)
+                auto compare =
+                    [&](Interpolation quality, int clip, const auto& clipTo)
                 {
+                    if (scenes == SceneSet::quick
+                        && !isQuickReduction(
+                            index, isOpaque, (int) quality, clip, isTight))
+                        return;
+
                     auto draw = [&](auto& canvas)
                     {
                         paintBackdrop(canvas);
@@ -288,23 +339,26 @@ void checkReductions(const std::string& test, Backend backend)
 
                 for (auto quality: {Interpolation::medium, Interpolation::high})
                 {
-                    compare(quality, unclipped);
-                    compare(quality, middle);
-                    compare(quality, ellipse);
+                    compare(quality, 0, unclipped);
+                    compare(quality, 1, middle);
+                    compare(quality, 2, ellipse);
                 }
             }
+
+            ++index;
+        }
     };
     auto comparison = Comparison {backend};
-    checkAll(comparison);
+    checkAll(comparison, false);
     comparison.report(test);
 
     auto tight = Comparison {backend, tightLimits()};
-    checkAll(tight);
+    checkAll(tight, true);
     tight.report(test + " at tight limits");
     nano::check(tight.mostSubmissions > 3, "reductions are split");
 }
 
-void checkTransforms(const std::string& test, Backend backend)
+void checkTransforms(const std::string& test, Backend backend, SceneSet scenes)
 {
     if (!canRun(test, backend))
         return;
@@ -370,15 +424,22 @@ void checkTransforms(const std::string& test, Backend backend)
     auto ellipse = [](auto& canvas)
     { canvas.clip(ellipseIn({12.5, 11.0, 30.0, 27.0})); };
 
-    auto checkAll = [&](Comparison& comparison)
+    auto checkAll = [&](Comparison& comparison, bool isTight)
     {
-        for (const auto& placing: placings)
+        for (auto index = 0; const auto& placing: placings)
+        {
             for (auto isOpaque: {true, false})
             {
                 auto image =
                     noiseImage(placing.width, placing.height, 101u, isOpaque);
-                auto compare = [&](Interpolation quality, const auto& clipTo)
+                auto compare =
+                    [&](Interpolation quality, int clip, const auto& clipTo)
                 {
+                    if (scenes == SceneSet::quick
+                        && !isQuickTransform(
+                            index, isOpaque, (int) quality, clip, isTight))
+                        return;
+
                     auto draw = [&](auto& canvas)
                     {
                         paintBackdrop(canvas);
@@ -396,14 +457,17 @@ void checkTransforms(const std::string& test, Backend backend)
 
                 for (auto quality: everyQuality)
                 {
-                    compare(quality, unclipped);
-                    compare(quality, inside);
-                    compare(quality, ellipse);
+                    compare(quality, 0, unclipped);
+                    compare(quality, 1, inside);
+                    compare(quality, 2, ellipse);
                 }
             }
+
+            ++index;
+        }
     };
     auto comparison = Comparison {backend};
-    checkAll(comparison);
+    checkAll(comparison, false);
 
     auto image = noiseImage(13, 11, 102u, false);
     auto drawMoved = [&](auto& canvas)
@@ -416,7 +480,7 @@ void checkTransforms(const std::string& test, Backend backend)
     comparison.report(test);
 
     auto tight = Comparison {backend, tightLimits()};
-    checkAll(tight);
+    checkAll(tight, true);
     tight.report(test + " at tight limits");
 }
 
@@ -615,7 +679,7 @@ bool drawClippedInLayers(CanvasType& canvas,
     return drawn;
 }
 
-void checkClipsAndLayers(const std::string& test, Backend backend)
+void checkClipsAndLayers(const std::string& test, Backend backend, SceneSet scenes)
 {
     if (!canRun(test, backend))
         return;
@@ -638,20 +702,30 @@ void checkClipsAndLayers(const std::string& test, Backend backend)
 
     auto comparison = Comparison {backend};
 
-    auto checkAll = [&](Comparison& each)
+    auto checkAll = [&](Comparison& each, bool isTight)
     {
-        for (auto mode: {BlendMode::normal,
-                         BlendMode::copy,
-                         BlendMode::destinationAtop,
-                         BlendMode::sourceIn,
-                         BlendMode::softLight,
-                         BlendMode::hue})
+        for (auto modeIndex = 0; auto mode: {BlendMode::normal,
+                                             BlendMode::copy,
+                                             BlendMode::destinationAtop,
+                                             BlendMode::sourceIn,
+                                             BlendMode::softLight,
+                                             BlendMode::hue})
         {
-            auto checkClip = [&](const std::string& name, const auto& clipTo)
+            auto checkClip =
+                [&](int clip, const std::string& name, const auto& clipTo)
             {
-                auto checkQuality =
-                    [&](Interpolation quality, const Transform& transform)
+                auto checkQuality = [&](int qualityIndex,
+                                        Interpolation quality,
+                                        const Transform& transform)
                 {
+                    if (scenes == SceneSet::quick
+                        && !isQuickClip(modeIndex,
+                                        clip,
+                                        qualityIndex,
+                                        !transform.isIdentity(),
+                                        isTight))
+                        return;
+
                     auto draw = [&](auto& canvas)
                     {
                         return drawClippedInLayers(
@@ -666,26 +740,29 @@ void checkClipsAndLayers(const std::string& test, Backend backend)
                     each.check(scene, 32, 40, draw);
                 };
 
-                for (auto quality:
+                for (auto index = 0;
+                     auto quality:
                      {Interpolation::none, Interpolation::low, Interpolation::high})
                 {
-                    checkQuality(quality, {});
-                    checkQuality(quality, rotatedAround({16.0, 20.0}, 35.0));
+                    checkQuality(index, quality, {});
+                    checkQuality(index, quality, rotatedAround({16.0, 20.0}, 35.0));
+                    ++index;
                 }
             };
-            checkClip("unclipped", unclipped);
-            checkClip("whole rect", wholeRect);
-            checkClip("partial rect", partialRect);
-            checkClip("ellipse", ellipse);
-            checkClip("rect and ellipse", both);
-            checkClip("empty", nothing);
+            checkClip(0, "unclipped", unclipped);
+            checkClip(1, "whole rect", wholeRect);
+            checkClip(2, "partial rect", partialRect);
+            checkClip(3, "ellipse", ellipse);
+            checkClip(4, "rect and ellipse", both);
+            checkClip(5, "empty", nothing);
+            ++modeIndex;
         }
     };
-    checkAll(comparison);
+    checkAll(comparison, false);
     comparison.report(test);
 
     auto tight = Comparison {backend, tightLimits()};
-    checkAll(tight);
+    checkAll(tight, true);
     tight.report(test + " at tight limits");
 }
 
@@ -1359,7 +1436,10 @@ struct RandomImages
     Random random;
 };
 
-void checkRandomImages(const std::string& test, Backend backend, int count)
+void checkRandomImages(const std::string& test,
+                       Backend backend,
+                       int count,
+                       int firstScene = 0)
 {
     if (!canRun(test, backend))
         return;
@@ -1367,7 +1447,7 @@ void checkRandomImages(const std::string& test, Backend backend, int count)
     auto comparison = Comparison {backend};
     auto tight = Comparison {backend, tightLimits()};
 
-    for (auto scene = 0; scene < count; ++scene)
+    for (auto scene = firstScene; scene < firstScene + count; ++scene)
     {
         auto sizes = Random {90210u + (unsigned) scene};
         auto width = sizes.get(1, 70);
@@ -1444,34 +1524,88 @@ auto tExecutorNeighbours =
     nano::test("Canvas/Compute/quick/executorImageNeighbours") = []
 {
     checkNeighbours("Canvas/Compute/quick/executorImageNeighbours",
-                    Backend::executor);
+                    Backend::executor,
+                    SceneSet::quick);
 };
 
 auto tDeviceNeighbours =
     nano::test("Canvas/Compute/quick/deviceImageNeighbours") = []
-{ checkNeighbours("Canvas/Compute/quick/deviceImageNeighbours", Backend::device); };
+{
+    checkNeighbours("Canvas/Compute/quick/deviceImageNeighbours",
+                    Backend::device,
+                    SceneSet::quick);
+};
+
+auto tFullExecutorNeighbours =
+    nano::test("Canvas/Compute/executorImageNeighbours") = []
+{
+    checkNeighbours(
+        "Canvas/Compute/executorImageNeighbours", Backend::executor, SceneSet::full);
+};
+
+auto tFullDeviceNeighbours = nano::test("Canvas/Compute/deviceImageNeighbours") = []
+{
+    checkNeighbours(
+        "Canvas/Compute/deviceImageNeighbours", Backend::device, SceneSet::full);
+};
 
 auto tExecutorReductions =
     nano::test("Canvas/Compute/quick/executorImageReductions") = []
 {
     checkReductions("Canvas/Compute/quick/executorImageReductions",
-                    Backend::executor);
+                    Backend::executor,
+                    SceneSet::quick);
 };
 
 auto tDeviceReductions =
     nano::test("Canvas/Compute/quick/deviceImageReductions") = []
-{ checkReductions("Canvas/Compute/quick/deviceImageReductions", Backend::device); };
+{
+    checkReductions("Canvas/Compute/quick/deviceImageReductions",
+                    Backend::device,
+                    SceneSet::quick);
+};
+
+auto tFullExecutorReductions =
+    nano::test("Canvas/Compute/executorImageReductions") = []
+{
+    checkReductions(
+        "Canvas/Compute/executorImageReductions", Backend::executor, SceneSet::full);
+};
+
+auto tFullDeviceReductions = nano::test("Canvas/Compute/deviceImageReductions") = []
+{
+    checkReductions(
+        "Canvas/Compute/deviceImageReductions", Backend::device, SceneSet::full);
+};
 
 auto tExecutorTransforms =
     nano::test("Canvas/Compute/quick/executorImageTransforms") = []
 {
     checkTransforms("Canvas/Compute/quick/executorImageTransforms",
-                    Backend::executor);
+                    Backend::executor,
+                    SceneSet::quick);
 };
 
 auto tDeviceTransforms =
     nano::test("Canvas/Compute/quick/deviceImageTransforms") = []
-{ checkTransforms("Canvas/Compute/quick/deviceImageTransforms", Backend::device); };
+{
+    checkTransforms("Canvas/Compute/quick/deviceImageTransforms",
+                    Backend::device,
+                    SceneSet::quick);
+};
+
+auto tFullExecutorTransforms =
+    nano::test("Canvas/Compute/executorImageTransforms") = []
+{
+    checkTransforms(
+        "Canvas/Compute/executorImageTransforms", Backend::executor, SceneSet::full);
+};
+
+auto tFullDeviceTransforms = nano::test("Canvas/Compute/deviceImageTransforms") = []
+{
+    checkTransforms(
+        "Canvas/Compute/deviceImageTransforms", Backend::device, SceneSet::full);
+};
 
 auto tExecutorBlends = nano::test("Canvas/Compute/quick/executorImageBlends") = []
 { checkBlends("Canvas/Compute/quick/executorImageBlends", Backend::executor); };
@@ -1482,11 +1616,27 @@ auto tDeviceBlends = nano::test("Canvas/Compute/quick/deviceImageBlends") = []
 auto tExecutorClips = nano::test("Canvas/Compute/quick/executorImageClips") = []
 {
     checkClipsAndLayers("Canvas/Compute/quick/executorImageClips",
-                        Backend::executor);
+                        Backend::executor,
+                        SceneSet::quick);
 };
 
 auto tDeviceClips = nano::test("Canvas/Compute/quick/deviceImageClips") = []
-{ checkClipsAndLayers("Canvas/Compute/quick/deviceImageClips", Backend::device); };
+{
+    checkClipsAndLayers(
+        "Canvas/Compute/quick/deviceImageClips", Backend::device, SceneSet::quick);
+};
+
+auto tFullExecutorClips = nano::test("Canvas/Compute/executorImageClips") = []
+{
+    checkClipsAndLayers(
+        "Canvas/Compute/executorImageClips", Backend::executor, SceneSet::full);
+};
+
+auto tFullDeviceClips = nano::test("Canvas/Compute/deviceImageClips") = []
+{
+    checkClipsAndLayers(
+        "Canvas/Compute/deviceImageClips", Backend::device, SceneSet::full);
+};
 
 auto tExecutorLarge = nano::test("Canvas/Compute/quick/executorLargeImage") = []
 {
@@ -1609,6 +1759,25 @@ auto tExecutorRandom = nano::test("Canvas/Compute/executorRandomImages") = []
     checkRandomImages("Canvas/Compute/executorRandomImages", Backend::executor, 600);
 };
 
-auto tDeviceRandom = nano::test("Canvas/Compute/deviceRandomImages") = []
-{ checkRandomImages("Canvas/Compute/deviceRandomImages", Backend::device, 3000); };
+void checkDeviceRandomPart(int part)
+{
+    constexpr auto scenesInPart = 750;
+    checkRandomImages(
+        Strings::format("Canvas/Compute/deviceRandomImagesPart{}", part),
+        Backend::device,
+        scenesInPart,
+        (part - 1) * scenesInPart);
+}
+
+auto tDeviceRandomPart1 = nano::test("Canvas/Compute/deviceRandomImagesPart1") = []
+{ checkDeviceRandomPart(1); };
+
+auto tDeviceRandomPart2 = nano::test("Canvas/Compute/deviceRandomImagesPart2") = []
+{ checkDeviceRandomPart(2); };
+
+auto tDeviceRandomPart3 = nano::test("Canvas/Compute/deviceRandomImagesPart3") = []
+{ checkDeviceRandomPart(3); };
+
+auto tDeviceRandomPart4 = nano::test("Canvas/Compute/deviceRandomImagesPart4") = []
+{ checkDeviceRandomPart(4); };
 } // namespace ComputeImageTests

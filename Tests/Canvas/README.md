@@ -381,7 +381,12 @@ two reductions of one and one rotated, also in submissions of 2^20 units, and
 `RandomImages` random clips, layers, saves and images at every quality, half of them
 transformed, an eighth of the scenes at limits of
 4096 units a submission (40 quick scenes on the executor and 120 on the GPU, 600 and
-3000 in full). `ImageShadowCrops` draws shadowed images so enlarged that rows are
+3000 in full, those on the GPU in `deviceRandomImagesPart1` to `Part4`). The full
+`ImageNeighbours` (338 scenes), `ImageReductions` (360), `ImageTransforms` (1441) and
+`ImageClips` (432) are nightly; their `quick/` cases draw 146, 60, 121 and 72 of the
+same scenes, which the `isQuick...` functions pick so that every two values of
+different dimensions (placing, quality, clip, opacity, limits...) still meet in one.
+`ImageShadowCrops` draws shadowed images so enlarged that rows are
 cropped around the clip, which must keep those of the box grown for the shadow.
 `ImageRefusals` checks each refusal and that the canvas stays as it
 was, and `quick/imagesShareABatch` that 40 images, half of them reduced, take one
