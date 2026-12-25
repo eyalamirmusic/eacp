@@ -2,6 +2,9 @@
 
 #include "DarkMode-Windows.h"
 #include "SystemAppearance.h"
+#include "SystemAppearanceChanges.h"
+
+#include <eacp/Core/Threads/ThreadUtils.h>
 
 #include <dwmapi.h>
 #pragma comment(lib, "Dwmapi.lib")
@@ -65,6 +68,29 @@ bool isSystemDarkMode()
         &appsUseLightTheme,
         &size);
     return appsUseLightTheme == 0;
+}
+
+struct SystemAppearanceObserver::Native
+{
+    explicit Native(const ChangeCallback& onChange)
+        : changes(isSystemDarkMode(), onChange)
+        , announcements(
+              systemAppearanceAnnouncements(),
+              [this] { changes.update(isSystemDarkMode()); },
+              Listener::Modes::TriggerOnEvent)
+    {
+        Threads::assertMainThread();
+    }
+
+    ~Native() { Threads::assertMainThread(); }
+
+    SystemAppearanceChanges changes;
+    Listener announcements;
+};
+
+SystemAppearanceObserver::SystemAppearanceObserver(const ChangeCallback& onChange)
+    : impl(onChange)
+{
 }
 
 void ensureDarkModeAppInitialised()

@@ -7,6 +7,7 @@
 #include "Image/ImageOps.h"
 #include "Helpers/DisplayLink.h"
 #include "Helpers/SystemAppearance.h"
+#include "Helpers/SystemTextSize.h"
 #include "HotKey/GlobalHotKey.h"
 #include "Input/GameInput.h"
 #include "Tray/TrayIcon.h"

@@ -4,6 +4,7 @@
 #include "FileDrop-iOS.h"
 #include "../Graphics/GraphicsContextImpl.h"
 #include "../Graphics/Keyboard-iOS.h"
+#include "../Helpers/SystemAppearanceChanges.h"
 #include "../Image/Image.h"
 
 #include <eacp/Core/ObjC/Strings.h>
@@ -48,8 +49,29 @@ constexpr auto deleteCharacter = "\x7f";
         self.layer.opaque = NO;
 
         nextTouchId = 1;
+
+        if (@available(iOS 17.0, *))
+            [self registerForTraitChanges:@[ UITraitUserInterfaceStyle.class ]
+                               withAction:@selector(announceSystemAppearance)];
     }
     return self;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection*)previousTraits
+{
+    [super traitCollectionDidChange:previousTraits];
+
+    if (@available(iOS 17.0, *))
+        return;
+
+    if (self.traitCollection.userInterfaceStyle != previousTraits.userInterfaceStyle)
+        [self announceSystemAppearance];
+}
+
+- (void)announceSystemAppearance
+{
+    if (cppView != nullptr && cppView->getParent() == nullptr)
+        eacp::Graphics::systemAppearanceAnnouncements().trigger();
 }
 
 - (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event

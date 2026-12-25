@@ -47,7 +47,20 @@ struct DisplayLink::Native
         target = [[DisplayLinkTarget alloc] initWithCallback:&callback];
         displayLink = [CADisplayLink displayLinkWithTarget:target
                                                   selector:@selector(displayLinkFired:)];
+        preferHighFrameRate();
         [displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    }
+
+    // Above 60 Hz an iPhone also wants CADisableMinimumFrameDurationOnPhone in
+    // the bundle plist, which eacp's template sets.
+    void preferHighFrameRate()
+    {
+        constexpr auto minimumHz = 80.f;
+        constexpr auto maximumHz = 120.f;
+
+        if (@available(iOS 15.0, *))
+            displayLink.preferredFrameRateRange =
+                CAFrameRateRangeMake(minimumHz, maximumHz, maximumHz);
     }
 
     ~Native()
