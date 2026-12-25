@@ -157,26 +157,35 @@ The gradient then draws through the clip, its dither tile also starting at the
 corner of that box (`GradientPaint::shadowBox`, `PreparedGradient::caster`). A
 gradient the kernel refuses casts nothing either.
 
+An image's caster is made on the CPU: `Canvas::ImageCaster`, or
+`Canvas::TransformedImageCaster`, samples its alpha as for `ColorCanvas`, over the part
+of `shadowedShapeBox` that the image touches, or of the clip's pixel box where that part
+is over `ComputeCanvas::largestPixels`. The coverage of the pixels that can cast on the
+clip is uploaded, a word each, among the batch's uploaded words, and `RowBlurKernel`
+reads it there. The image then draws through the clip, an upright one that is not
+averaged down with its rows cropped to `shadowedShapeBox`. An image that is refused casts
+nothing either.
+
 Drawing throws `std::length_error` where a shadow needs a shape or a layer over more
 than `ComputeCanvas::largestWidth` columns or rows.
 
 A box or `fillRect` with a shadow, not on whole pixels, under a rect clip that is
 not either, is worked out on the CPU over the whole canvas.
 
-`CoverageStatistics::shadows` counts the shapes, gradients and layers drawn with one.
+`CoverageStatistics::shadows` counts the shapes, gradients, layers and images drawn with
+one.
 `runShadow` is `Canvas::castShadow` on the kernels, for the tests.
 
 ## Images
 
 `setInterpolation` and `drawImage` follow `ColorCanvas` (`Lib/eacp/Canvas/README.md`,
-"Images") at every quality, in every blend mode, at any global alpha, through any clip
-and in layers. An image is upright when its transform only moves it and scales it by
-positive factors, and else transformed: rotated, sheared, mirrored or turned by
-quarters.
+"Images") at every quality, in every blend mode, at any global alpha, through any clip,
+with a shadow (Shadows, above) and in layers. An image is upright when its transform
+only moves it and scales it by positive factors, and else transformed: rotated,
+sheared, mirrored or turned by quarters.
 
 `drawImage` returns false, with the canvas as it was, for:
 
-- any shadow, also one that does not show;
 - an image beyond the limits (`fitsImageLimits`), whatever the clip leaves of it:
   - its samples, ten words for each sample along an axis that `medium` or `high`
     averages down and those of its pixels, together at most

@@ -6,6 +6,7 @@
 #include "LayerKernels.h"
 #include "ShadowKernels.h"
 
+#include <eacp/Canvas/ImageCaster.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <algorithm>
@@ -34,6 +35,13 @@ enum class PaintKind
     secondReduction
 };
 
+enum class BlurSource
+{
+    layer,
+    clip,
+    uploaded
+};
+
 // The canvas or a layer: pixel (x, y) of the canvas is word base + y * width + x of
 // the surface, wrapping at 2^32.
 struct ComputeCanvas::TargetPixels
@@ -57,7 +65,7 @@ struct ComputeCanvas::TargetPixels
 // plan's words from uploaded word `base` on, its samples from word `samplesBase` of the
 // uploaded or the coverage words on.
 // A blur: `blur`'s output words [first, first + count), the rows' source being
-// `layer` or the clip buffer, the weights among the uploaded words.
+// `layer`, the clip buffer or the uploaded words, which also hold the weights.
 // A reduction: `reduction`'s output words [first, first + count), among the coverage
 // words.
 struct ComputeCanvas::PaintCall
@@ -66,7 +74,7 @@ struct ComputeCanvas::PaintCall
     TargetPixels target;
     TargetPixels layer;
     BlurPass blur;
-    bool blursClip = false;
+    BlurSource blurSource = BlurSource::layer;
     ReductionPass reduction;
     unsigned landingAlpha = 255;
     bool byLayerRule = false;
@@ -100,7 +108,8 @@ constexpr int batchPaints = 1024;
 // ramp (largestGradientCells) with the dither ranks.
 constexpr std::int64_t gradientRampWords = std::int64_t {1} << 24;
 
-// An image joins a submission while the words uploaded for it stay within these.
+// An image or its shadow joins a submission while the uploaded words stay within
+// these.
 constexpr std::int64_t batchImageWords = std::int64_t {1} << 24;
 
 template <typename T>
@@ -565,9 +574,23 @@ private:
     void runRowBlur(Painter<RowBlurKernel>& painter, const PaintCall& paint)
     {
         auto bindings = GPU::CpuCompute::Bindings {};
-        const auto& source = paint.blursClip ? clip : surfaces[paint.layer.surface];
-        bindings.set(painter.kernel.source, constSpanOf(source));
+        bindings.set(painter.kernel.source, constSpanOf(blurSourceOf(paint)));
         runBlur(painter, bindings, paint);
+    }
+
+    const Vector<std::uint32_t>& blurSourceOf(const PaintCall& paint) const
+    {
+        switch (paint.blurSource)
+        {
+            case BlurSource::clip:
+                return clip;
+            case BlurSource::uploaded:
+                return uploaded;
+            case BlurSource::layer:
+                break;
+        }
+
+        return surfaces[paint.layer.surface];
     }
 
     void runColumnBlur(Painter<ColumnBlurKernel>& painter, const PaintCall& paint)
@@ -974,8 +997,7 @@ private:
                     dispatchImage(pass, *transformedImageKernel, paint);
                 break;
             case PaintKind::rowBlur:
-                rowBlurKernel->source =
-                    paint.blursClip ? clip : surfaces[paint.layer.surface];
+                rowBlurKernel->source = blurSourceOf(paint);
                 dispatchBlur(pass, *rowBlurKernel, paint);
                 break;
             case PaintKind::columnBlur:
@@ -1007,6 +1029,21 @@ private:
             pass.dispatch(hairlineKernel, threads);
         };
         inDispatches(paint, dispatchPart);
+    }
+
+    const GPU::Buffer& blurSourceOf(const PaintCall& paint) const
+    {
+        switch (paint.blurSource)
+        {
+            case BlurSource::clip:
+                return clip;
+            case BlurSource::uploaded:
+                return uploaded.buffer;
+            case BlurSource::layer:
+                break;
+        }
+
+        return surfaces[paint.layer.surface];
     }
 
     template <typename Kernel>
@@ -2252,32 +2289,85 @@ void ComputeCanvas::castShadow(const Layer& caster,
     if (caster.ink == PixelBox {})
         return;
 
-    readClip(how, coverageIsBox);
-    auto landed =
-        hasClip ? intersectBoxes(landing, slots[clipSlot].support) : landing;
-
     constexpr auto alphaShift = 24u;
     auto pixels = pixelsOf(caster);
     auto blur = PaintCall {};
     blur.layer = pixels;
+    castPixels({pixels.base, pixels.width, alphaShift, caster.ink},
+               blur,
+               shift,
+               weights,
+               landing,
+               how,
+               coverageIsBox,
+               {});
+}
+
+void ComputeCanvas::castPixels(const CasterPixels& caster,
+                               const PaintCall& blur,
+                               const ShadowShift& shift,
+                               const Vector<int>& weights,
+                               const PixelBox& landing,
+                               Paint how,
+                               bool coverageIsBox,
+                               const Vector<std::uint32_t>& casterWords)
+{
+    readClip(how, coverageIsBox);
+    auto landed =
+        hasClip ? intersectBoxes(landing, slots[clipSlot].support) : landing;
     auto paint = PaintCall {};
     paint.how = how;
     paint.target = targetPixels();
-    enqueueCast({pixels.base, pixels.width, alphaShift, caster.ink},
-                blur,
-                shift,
-                weights,
-                landed,
-                paint);
+    enqueueCast(caster, blur, shift, weights, landed, paint, casterWords);
 }
 
-// The caster blurred into coverage words of its own, and the paint of them.
+void ComputeCanvas::castMask(const Mask& caster,
+                             const PixelBox& casterBox,
+                             const Shadow& shadow,
+                             const Paint& shadowInk)
+{
+    auto clipBox = clipPixelBox();
+
+    if (!clipBox)
+        return;
+
+    ++stats.shadows;
+    auto weights = shadowWeights(shadowRadius(shadow.blur));
+    auto box = intersectBoxes(casterBox, shadowCasterBox(*clipBox, shadow, weights));
+
+    if (box == PixelBox {})
+        return;
+
+    auto words = Vector<std::uint32_t> {};
+    words.reserve((int) pixelCountOf(box));
+
+    for (auto y = box.top; y < box.bottom; ++y)
+        for (auto x = box.left; x < box.right; ++x)
+            words.add(caster.at(x - casterBox.left, y - casterBox.top));
+
+    auto width = (std::uint32_t) (box.right - box.left);
+    auto corner = (std::uint32_t) box.top * width + (std::uint32_t) box.left;
+    auto blur = PaintCall {};
+    blur.blurSource = BlurSource::uploaded;
+    castPixels({.base = 0u - corner, .width = width, .ink = box},
+               blur,
+               shadowShiftOf(shadow),
+               weights,
+               *clipBox,
+               shadowInk,
+               false,
+               words);
+}
+
+// The caster blurred into coverage words of its own, and the paint of them. The base
+// of a caster read from `casterWords` counts from their first.
 void ComputeCanvas::enqueueCast(const CasterPixels& caster,
                                 PaintCall blur,
                                 const ShadowShift& shift,
                                 const Vector<int>& weights,
                                 const PixelBox& landing,
-                                PaintCall paint)
+                                PaintCall paint,
+                                const Vector<std::uint32_t>& casterWords)
 {
     auto plan = planShadow(caster, shift, weights, landing);
 
@@ -2312,16 +2402,26 @@ void ComputeCanvas::enqueueCast(const CasterPixels& caster,
     fuel += paint.count;
 
     auto& b = *batch;
+    auto uploadedWords = (std::int64_t) weights.size() + casterWords.size();
 
-    if (fuel > limits.submissionFuel)
+    auto uploadTo = [&](Vector<std::uint32_t>& words)
+    {
+        for (auto weight: weights)
+            words.add((std::uint32_t) weight);
+
+        if (blur.blurSource == BlurSource::uploaded)
+            calls[0].blur.sourceBase += (std::uint32_t) words.size();
+
+        for (auto word: casterWords)
+            words.add(word);
+    };
+
+    if (fuel > limits.submissionFuel || uploadedWords > batchImageWords)
     {
         flush();
         auto uploadStarted = Time::Instant::now();
         auto words = Vector<std::uint32_t> {};
-
-        for (auto weight: weights)
-            words.add((std::uint32_t) weight);
-
+        uploadTo(words);
         engine->upload({}, {}, 0, 0, plan->coverageWords, words, {});
         stats.uploadSeconds += secondsSince(uploadStarted);
 
@@ -2333,14 +2433,13 @@ void ComputeCanvas::enqueueCast(const CasterPixels& caster,
     }
 
     if (b.paints.size() + calls.size() >= batchPaints
-        || b.paintPixels + fuel > limits.submissionFuel)
+        || b.paintPixels + fuel > limits.submissionFuel
+        || b.uploaded.size() + uploadedWords > batchImageWords)
         flush();
 
     auto coverageAt = (std::uint32_t) b.coverageWords;
     auto weightsAt = (std::uint32_t) b.uploaded.size();
-
-    for (auto weight: weights)
-        b.uploaded.add((std::uint32_t) weight);
+    uploadTo(b.uploaded);
 
     for (auto& call: calls)
     {
@@ -3242,7 +3341,7 @@ void ComputeCanvas::coverTargetWithClip()
     {
         auto support = slots[source].support;
         auto copy = PaintCall {};
-        copy.blursClip = true;
+        copy.blurSource = BlurSource::clip;
         auto paint = PaintCall {};
         paint.how = how;
         enqueueCast({baseOf(source), widthOf(source), 0u, support},
@@ -3250,7 +3349,8 @@ void ComputeCanvas::coverTargetWithClip()
                     {},
                     shadowWeights(0),
                     frame,
-                    paint);
+                    paint,
+                    {});
         slots[clipSlot].support = intersectBoxes(support, frame);
     }
 
@@ -3826,13 +3926,31 @@ bool ComputeColorCanvas::drawImage(const ImageView& image,
                                    const Rect& destination,
                                    const Transform& transform)
 {
-    if (hasShadow())
-        return false;
-
     if (auto upright = uprightRect(destination, transform))
         return drawUprightImage(image, *upright);
 
     return drawTransformedImage(image, destination, transform);
+}
+
+template <typename CasterWithin>
+void ComputeColorCanvas::castImageShadow(const CasterWithin& casterWithin)
+{
+    auto clipBox = canvas.clipPixelBox();
+    auto shadowInk = imageShadowInk();
+
+    if (!clipBox || !shadowInk)
+        return;
+
+    auto caster = casterWithin(shadowedShapeBox(*clipBox, *state.shadow));
+
+    if (pixelCountOf(caster.getPixelBox()) > ComputeCanvas::largestPixels)
+        caster = casterWithin(*clipBox);
+
+    const auto& box = caster.getPixelBox();
+
+    if (box != PixelBox {})
+        canvas.castMask(
+            caster.getAlpha(state.interpolation), box, *state.shadow, *shadowInk);
 }
 
 bool ComputeColorCanvas::drawUprightImage(const ImageView& image, const Rect& rect)
@@ -3853,9 +3971,18 @@ bool ComputeColorCanvas::drawUprightImage(const ImageView& image, const Rect& re
 
     if (auto clipBox = canvas.clipPixelBox())
     {
-        auto area = place.toBitmap(*clipBox);
-        auto sampler =
-            ImageSampler {image, fromTop, rect.y, state.interpolation, area, area};
+        auto grown =
+            castsShadow() ? shadowedShapeBox(*clipBox, *state.shadow) : *clipBox;
+        auto casterWithin = [&](const PixelBox& area)
+        { return ImageCaster {image, rect, canvas.height, area, grown}; };
+        castImageShadow(casterWithin);
+
+        auto sampler = ImageSampler {image,
+                                     fromTop,
+                                     rect.y,
+                                     state.interpolation,
+                                     place.toBitmap(*clipBox),
+                                     place.toBitmap(grown)};
         canvas.drawImage(sampler, sampler.isWhole(), state.globalAlpha, state.mode);
     }
 
@@ -3882,6 +4009,13 @@ bool ComputeColorCanvas::drawTransformedImage(const ImageView& image,
 
     if (auto clipBox = canvas.clipPixelBox())
     {
+        auto casterWithin = [&](const PixelBox& area)
+        {
+            return TransformedImageCaster {
+                image, destination, transform, canvas.height, area};
+        };
+        castImageShadow(casterWithin);
+
         auto grid = TransformedImageGrid {image,
                                           destination,
                                           toBitmap,
@@ -3972,7 +4106,7 @@ void ComputeColorCanvas::endLayer()
                      imageShadowInk());
 }
 
-// The ink of a layer's or gradient's shadow, where one shows.
+// The ink of a layer's, gradient's or image's shadow, where one shows.
 std::optional<ComputeCanvas::Paint> ComputeColorCanvas::imageShadowInk() const
 {
     if (!castsShadow() || !isVisible(*state.shadow, state.globalAlpha))

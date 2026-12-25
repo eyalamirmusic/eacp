@@ -612,8 +612,8 @@ auto drawn = canvas.drawImage(view, {10, 10, 200, 100});
 
 It returns false, with nothing drawn, for an image or a destination without a
 positive finite size and for a transform without an inverse. `standard` (the default)
-draws as `low`. `ComputeColorCanvas` also refuses every image while a shadow is set
-and images beyond its limits (`Lib/eacp/CanvasGPU/README.md`, "Images").
+draws as `low`. `ComputeColorCanvas` also refuses images beyond its limits
+(`Lib/eacp/CanvasGPU/README.md`, "Images").
 
 These are the rules of an upright image, whose transform only moves it and scales
 it by positive factors:

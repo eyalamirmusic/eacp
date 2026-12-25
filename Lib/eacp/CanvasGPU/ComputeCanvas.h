@@ -92,7 +92,7 @@ struct CoverageStatistics
     int images = 0;
     int layers = 0;
 
-    // Shapes and layers drawn with a shadow in force.
+    // Shapes, gradients, layers and images drawn with a shadow in force.
     int shadows = 0;
 };
 
@@ -293,12 +293,28 @@ private:
                     const Canvas::PixelBox& landing,
                     Paint how,
                     bool coverageIsBox);
+
+    // The shadow of the coverage `caster` of the pixels in `casterBox`, through the
+    // clip.
+    void castMask(const Canvas::Mask& caster,
+                  const Canvas::PixelBox& casterBox,
+                  const Canvas::Shadow& shadow,
+                  const Paint& shadowInk);
+    void castPixels(const CasterPixels& caster,
+                    const PaintCall& blur,
+                    const Canvas::ShadowShift& shift,
+                    const Vector<int>& weights,
+                    const Canvas::PixelBox& landing,
+                    Paint how,
+                    bool coverageIsBox,
+                    const Vector<std::uint32_t>& casterWords);
     void enqueueCast(const CasterPixels& caster,
                      PaintCall blur,
                      const Canvas::ShadowShift& shift,
                      const Vector<int>& weights,
                      const Canvas::PixelBox& landing,
-                     PaintCall paint);
+                     PaintCall paint,
+                     const Vector<std::uint32_t>& casterWords);
 
     std::optional<Canvas::PixelBox> clipPixelBox() const;
     Canvas::PixelBox targetFrame() const;
@@ -552,6 +568,10 @@ private:
     bool drawTransformedImage(const Canvas::ImageView& image,
                               const Canvas::Rect& destination,
                               const Canvas::Transform& transform);
+
+    // `casterWithin` returns the image's caster for the box whose pixels can cast.
+    template <typename CasterWithin>
+    void castImageShadow(const CasterWithin& casterWithin);
 
     // `shape` is callable as a ComputeCanvas::DrawShape.
     template <typename Shape>

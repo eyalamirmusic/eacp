@@ -839,6 +839,257 @@ void checkBeyondLargestPixels(const std::string& test, Backend backend)
     comparison.report(test);
 }
 
+struct ShadowedPlacing
+{
+    const char* name;
+    int width;
+    int height;
+    Rect destination;
+    Interpolation quality;
+    Transform transform;
+};
+
+struct ShadowSetting
+{
+    Point offset;
+    double blur;
+    double shadowAlpha;
+    double globalAlpha;
+};
+
+constexpr auto shadowedWidth = 48;
+constexpr auto shadowedHeight = 52;
+
+template <typename CanvasType>
+void setTestShadow(CanvasType& canvas, const ShadowSetting& shadow)
+{
+    canvas.setShadow(shadow.offset, shadow.blur, 0.2, 0.1, 0.6, shadow.shadowAlpha);
+    canvas.setAlpha(shadow.globalAlpha);
+}
+
+std::string shadowSceneName(const ShadowedPlacing& placing,
+                            const ShadowSetting& shadow,
+                            const std::string& how)
+{
+    return Strings::format("{} offset {} {} blur {} alpha {} {}, {}",
+                           placing.name,
+                           shadow.offset.x,
+                           shadow.offset.y,
+                           shadow.blur,
+                           shadow.shadowAlpha,
+                           shadow.globalAlpha,
+                           how);
+}
+
+void checkShadows(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    constexpr auto middle = Point {24.3, 25.6};
+    constexpr auto whole = Rect {13.0, 14.0, 17.0, 19.0};
+    constexpr auto fractional = Rect {13.4, 14.3, 17.0, 19.0};
+    constexpr auto enlarged = Rect {9.3, 11.6, 27.4, 24.8};
+    constexpr auto beyond = Rect {-31.4, -20.7, 97.1, 98.3};
+    const auto tilted = rotatedAround(middle, 27.0);
+    const auto sheared = around(middle, 1.0, 0.0, 0.4, 0.9);
+    const auto mirrored = around(middle, -1.0, 0.0, 0.0, 1.0);
+
+    using Quality = Interpolation;
+    const ShadowedPlacing placings[] = {
+        {"unscaled", 17, 19, whole, Quality::none, {}},
+        {"unscaled between pixels", 17, 19, fractional, Quality::low, {}},
+        {"enlarged by nearest", 11, 9, enlarged, Quality::none, {}},
+        {"enlarged", 11, 9, enlarged, Quality::low, {}},
+        {"larger than the canvas", 13, 11, beyond, Quality::low, {}},
+        {"reduced by nearest", 80, 70, enlarged, Quality::none, {}},
+        {"reduced at medium", 80, 70, enlarged, Quality::medium, {}},
+        {"reduced at high", 34, 38, whole, Quality::high, {}},
+        {"rotated", 17, 19, whole, Quality::low, tilted},
+        {"rotated and reduced", 61, 53, enlarged, Quality::high, tilted},
+        {"sheared", 17, 19, enlarged, Quality::none, sheared},
+        {"mirrored", 17, 19, whole, Quality::medium, mirrored}};
+    constexpr ShadowSetting shadows[] = {{{4.0, -3.0}, 0.0, 1.0, 1.0},
+                                         {{-2.5, 5.3}, 0.0, 0.6, 0.7},
+                                         {{3.0, -6.0}, 3.0, 0.55, 1.0},
+                                         {{-7.4, 4.5}, 14.0, 0.8, 0.45}};
+
+    auto unclipped = [](auto&) {};
+    auto rect = [](auto& canvas) { canvas.clip(rectPath({15.0, 9.0, 19.0, 17.0})); };
+    auto partialRect = [](auto& canvas)
+    { canvas.clip(rectPath({15.3, 9.6, 19.2, 17.7})); };
+    auto ellipse = [](auto& canvas)
+    { canvas.clip(ellipseIn({7.5, 6.0, 29.0, 26.0})); };
+
+    auto comparison = Comparison {backend};
+
+    for (const auto& placing: placings)
+    {
+        auto image = noiseImage(placing.width, placing.height, 111u, false);
+
+        for (const auto& shadow: shadows)
+        {
+            auto compare = [&](const std::string& clipName, const auto& clipTo)
+            {
+                auto draw = [&](auto& canvas)
+                {
+                    paintBackdrop(canvas);
+                    clipTo(canvas);
+                    canvas.setInterpolation(placing.quality);
+                    setTestShadow(canvas, shadow);
+                    return canvas.drawImage(
+                        image.view(), placing.destination, placing.transform);
+                };
+                comparison.check(shadowSceneName(placing, shadow, clipName),
+                                 shadowedWidth,
+                                 shadowedHeight,
+                                 draw);
+            };
+            compare("unclipped", unclipped);
+            compare("rect", rect);
+            compare("partial rect", partialRect);
+            compare("ellipse", ellipse);
+        }
+    }
+
+    comparison.report(test);
+}
+
+template <typename CanvasType>
+bool drawShadowsInLayers(CanvasType& canvas,
+                         const TestImage& image,
+                         const ShadowSetting& shadow,
+                         BlendMode mode,
+                         const Transform& transform)
+{
+    auto drawn = true;
+    auto drawIn = [&](const Rect& destination)
+    { drawn = canvas.drawImage(image.view(), destination, transform) && drawn; };
+    paintBackdrop(canvas);
+    canvas.setInterpolation(Interpolation::low);
+    setTestShadow(canvas, shadow);
+    canvas.setBlendMode(mode);
+    drawIn({3.0, 5.0, 14.0, 12.0});
+    canvas.clip(ellipseIn({4.0, 4.5, 39.0, 41.0}));
+    canvas.beginLayer({12.0, 9.0, 25.0, 30.0});
+    setTestShadow(canvas, shadow);
+    drawIn({14.0, 12.0, 14.0, 12.0});
+    canvas.setBlendMode(mode);
+    drawIn({19.4, 17.1, 16.0, 17.3});
+    canvas.endLayer();
+    drawIn({25.0, 29.0, 14.0, 12.0});
+    return drawn;
+}
+
+void checkShadowBlends(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto image = noiseImage(14, 12, 112u, false);
+    constexpr ShadowSetting shadows[] = {{{3.0, -4.0}, 0.0, 0.7, 1.0},
+                                         {{-2.5, 3.4}, 5.0, 0.9, 0.6}};
+
+    auto checkAll = [&](Comparison& comparison)
+    {
+        for (auto mode: {BlendMode::normal,
+                         BlendMode::copy,
+                         BlendMode::multiply,
+                         BlendMode::sourceAtop,
+                         BlendMode::destinationOver,
+                         BlendMode::hue})
+            for (const auto& shadow: shadows)
+                for (auto degrees: {0.0, 35.0})
+                {
+                    auto transform = degrees == 0.0
+                                         ? Transform {}
+                                         : rotatedAround({24.0, 26.0}, degrees);
+                    auto draw = [&](auto& canvas)
+                    {
+                        return drawShadowsInLayers(
+                            canvas, image, shadow, mode, transform);
+                    };
+                    auto name = Strings::format("mode {} blur {} degrees {}",
+                                                (int) mode,
+                                                shadow.blur,
+                                                degrees);
+                    comparison.check(name, shadowedWidth, shadowedHeight, draw);
+                }
+    };
+    auto comparison = Comparison {backend};
+    checkAll(comparison);
+    comparison.report(test);
+
+    auto tight = Comparison {backend, tightLimits()};
+    checkAll(tight);
+    tight.report(test + " at tight limits");
+    nano::check(tight.mostSubmissions > 3, "shadows are split");
+}
+
+void checkShadowExtremes(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto image = noiseImage(13, 11, 113u, false);
+    auto comparison = Comparison {backend};
+
+    auto compare = [&](const std::string& name,
+                       const ShadowSetting& shadow,
+                       const Rect& destination,
+                       const Transform& transform)
+    {
+        auto draw = [&](auto& canvas)
+        {
+            paintBackdrop(canvas);
+            setTestShadow(canvas, shadow);
+            return canvas.drawImage(image.view(), destination, transform);
+        };
+        comparison.check(name, shadowedWidth, shadowedHeight, draw);
+    };
+
+    constexpr auto inside = Rect {13.0, 14.0, 13.0, 11.0};
+    constexpr auto outside = Rect {-80.0, 90.0, 26.0, 22.0};
+    constexpr auto overLargestBox = Rect {-9200.0, -200.0, 9400.0, 9400.0};
+    constexpr auto mirrored = Transform {-1.0, 0.0, 0.0, 1.0, 48.0, 0.0};
+
+    compare("invisible", {{3.0, 2.0}, 4.0, 0.0, 1.0}, inside, {});
+    compare("faded away", {{3.0, 2.0}, 4.0, 0.05, 0.05}, inside, {});
+    compare(
+        "of an image off the canvas", {{95.0, -70.0}, 6.0, 0.9, 1.0}, outside, {});
+    compare("of a mirrored image off the canvas",
+            {{-95.0, -70.0}, 6.0, 0.9, 1.0},
+            outside,
+            mirrored);
+    compare("off the canvas", {{500.0, 0.0}, 6.0, 0.9, 1.0}, inside, {});
+    compare("beyond the largest box",
+            {{9000.0, -9000.0}, 5.0, 0.9, 1.0},
+            overLargestBox,
+            {});
+    compare("beyond the largest box, mirrored",
+            {{-9000.0, -9000.0}, 5.0, 0.9, 1.0},
+            overLargestBox,
+            mirrored);
+    comparison.report(test);
+}
+
+void checkShadowBatch()
+{
+    auto image = noiseImage(9, 7, 114u, false);
+    auto canvas = ComputeColorCanvas {64, 60, Backend::executor};
+    canvas.setShadow({2.0, -3.0}, 2.0, 0.0, 0.0, 0.0, 0.5);
+    auto drawn = 0;
+
+    for (auto i = 0; i < 20; ++i)
+        drawn += canvas.drawImage(image.view(), {i * 2.25, i * 2.1, 9.0, 7.0});
+
+    nano::check(drawn == 20);
+    canvas.getBitmap();
+    nano::check(canvas.statistics().shadows == 20);
+    nano::check(canvas.statistics().submissions == 1,
+                "twenty shadowed images take one submission");
+}
+
 void checkRefusals(const std::string& test, Backend backend)
 {
     if (!canRun(test, backend))
@@ -897,11 +1148,14 @@ void checkRefusals(const std::string& test, Backend backend)
 
     canvas.save();
     canvas.setShadow({1.0, 1.0}, 2.0, 0.0, 0.0, 0.0, 0.5);
-    nano::check(refused(image.view(), whole), "with a shadow");
-    nano::check(refused(image.view(), whole, turned), "turned with a shadow");
-    canvas.setShadow({1.0, 1.0}, 2.0, 0.0, 0.0, 0.0, 0.0);
-    nano::check(refused(image.view(), whole), "with an invisible shadow");
+    nano::check(refused({}, whole), "no pixels to cast a shadow");
+    nano::check(refused(viewOf(1 << 14, 1 << 12), whole, turned),
+                "turned beyond largestPixels with a shadow");
+    canvas.setInterpolation(Interpolation::high);
+    nano::check(refused(viewOf(1 << 14, 1 << 12), whole),
+                "averaged down from beyond largestPixels with a shadow");
     canvas.restore();
+    nano::check(canvas.statistics().shadows == 0, "a refused image casts nothing");
 
     nano::check(refused({}, whole), "no pixels");
     nano::check(refused(image.view(), {4.0, 5.0, 0.0, 8.0}), "no width");
@@ -1231,6 +1485,44 @@ auto tDeviceBeyondLargest =
     checkBeyondLargestPixels("Canvas/Compute/quick/deviceImageBeyondLargestPixels",
                              Backend::device);
 };
+
+auto tExecutorShadows = nano::test("Canvas/Compute/quick/executorImageShadows") = []
+{ checkShadows("Canvas/Compute/quick/executorImageShadows", Backend::executor); };
+
+auto tDeviceShadows = nano::test("Canvas/Compute/quick/deviceImageShadows") = []
+{ checkShadows("Canvas/Compute/quick/deviceImageShadows", Backend::device); };
+
+auto tExecutorShadowBlends =
+    nano::test("Canvas/Compute/quick/executorImageShadowBlends") = []
+{
+    checkShadowBlends("Canvas/Compute/quick/executorImageShadowBlends",
+                      Backend::executor);
+};
+
+auto tDeviceShadowBlends =
+    nano::test("Canvas/Compute/quick/deviceImageShadowBlends") = []
+{
+    checkShadowBlends("Canvas/Compute/quick/deviceImageShadowBlends",
+                      Backend::device);
+};
+
+auto tExecutorShadowExtremes =
+    nano::test("Canvas/Compute/quick/executorImageShadowExtremes") = []
+{
+    checkShadowExtremes("Canvas/Compute/quick/executorImageShadowExtremes",
+                        Backend::executor);
+};
+
+auto tDeviceShadowExtremes =
+    nano::test("Canvas/Compute/quick/deviceImageShadowExtremes") = []
+{
+    checkShadowExtremes("Canvas/Compute/quick/deviceImageShadowExtremes",
+                        Backend::device);
+};
+
+auto tShadowedImagesShareABatch =
+    nano::test("Canvas/Compute/quick/shadowedImagesShareABatch") = []
+{ checkShadowBatch(); };
 
 auto tExecutorRefusals =
     nano::test("Canvas/Compute/quick/executorImageRefusals") = []
