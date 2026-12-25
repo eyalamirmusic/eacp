@@ -494,6 +494,8 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
 - `Pixels.h` (`EACP_HAS_DRAW`) — `isRed`/`isGreen`/`isBlue`/`isBlack`,
   `isOpaque`/`isClear`, `isNearColor`, `isOpaqueNear`, `isNearRgb8`,
   `texelsNear`, `countPixels`, `largestDifference`, `imagesNear`
+- `Nv12.h` (`EACP_HAS_DRAW`) — `knownNv12Colors` (samples and the RGB they
+  mean), `solidNv12`, `chromaPair`, `isSolidRgb8`
 - `GPUReadback.h` (`EACP_HAS_GPU`) — `runFrame`/`runBareFrame` (one off-screen
   frame of a `GPUView` read back as an `Image`), `FrameRunner`, `readLevel`,
   `textureHolds`, `solidTexture`

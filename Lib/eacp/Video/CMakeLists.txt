@@ -1,6 +1,7 @@
 add_library(eacp-video STATIC)
 
 target_link_libraries(eacp-video PUBLIC eacp-core eacp-graphics)
+target_link_libraries(eacp-video PRIVATE ESIMD)
 
 # Portable half: recorder tier dispatch and the DisplayLink-driven off-screen
 # tiers, plus the whole playback stack above the Decoder interface — frame

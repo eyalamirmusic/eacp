@@ -4,32 +4,6 @@
 
 namespace eacp::Graphics
 {
-namespace
-{
-constexpr auto reciprocalBits = 24;
-
-constexpr Array<std::uint32_t, 256> makeRoundedUpAlphaReciprocals()
-{
-    auto reciprocals = Array<std::uint32_t, 256> {};
-
-    for (auto alpha = 1; alpha < 256; ++alpha)
-        reciprocals[alpha] =
-            static_cast<std::uint32_t>(((1 << reciprocalBits) + alpha - 1) / alpha);
-
-    return reciprocals;
-}
-
-constexpr auto alphaReciprocals = makeRoundedUpAlphaReciprocals();
-
-std::uint8_t
-    unpremultiplyByReciprocal(int channel, int alpha, std::uint64_t reciprocal)
-{
-    auto numerator = static_cast<std::uint64_t>(channel * 255 + alpha / 2);
-    auto straight = (numerator * reciprocal) >> reciprocalBits;
-    return static_cast<std::uint8_t>(straight < 255 ? straight : 255);
-}
-} // namespace
-
 void resizeBilinear(const Image& src, int dstWidth, int dstHeight, Image& dst)
 {
     if (!src.isValid() || dstWidth <= 0 || dstHeight <= 0)
@@ -91,19 +65,7 @@ Image mirroredCrop(const Image& src, int x, int y, int width, int height)
 
 void unpremultiplyRgba8(std::uint8_t* rgba, std::size_t pixelCount)
 {
-    for (auto* pixel = rgba; pixel != rgba + pixelCount * 4; pixel += 4)
-    {
-        auto alpha = pixel[3];
-
-        if (alpha == 255)
-            continue;
-
-        auto reciprocal = alphaReciprocals[alpha];
-
-        for (auto channel = 0; channel < 3; ++channel)
-            pixel[channel] =
-                unpremultiplyByReciprocal(pixel[channel], alpha, reciprocal);
-    }
+    esimd::unpremultiplyRgba8(rgba, rgba, static_cast<int>(pixelCount));
 }
 
 Image imageFromPremultipliedBgra(const std::uint8_t* bgra,

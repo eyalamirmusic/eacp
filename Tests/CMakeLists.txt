@@ -382,7 +382,7 @@ endforeach ()
 
 # The suites that check with eacp-test-support (Lib/eacp/TestSupport).
 foreach (test_target IN ITEMS
-        CoreTests EmbeddedViewTests GPUCodegenTests GPUTests GraphicsTests
+        CameraTests CoreTests EmbeddedViewTests GPUCodegenTests GPUTests GraphicsTests
         NativeChildSurfaceTests NetworkTests NoCompositionTests SVGImageTests
         SVGTests TextTests UITests VideoTests WebViewGtkTests WebViewPresentTests
         WebViewTests)
