@@ -397,9 +397,9 @@ struct Texture::Native
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
         UINT rows = 0;
         UINT64 rowBytes = 0;
-        UINT64 totalBytes = 0;
         context.getDevice()->GetCopyableFootprints(
-            &regionDesc, 0, 1, 0, &footprint, &rows, &rowBytes, &totalBytes);
+            &regionDesc, 0, 1, 0, &footprint, &rows, &rowBytes, nullptr);
+        const auto totalBytes = paddedCopyBytes(footprint, rows);
 
         auto* staging = context.acquireStagingBuffer(*commands, totalBytes);
 
@@ -560,9 +560,9 @@ struct Texture::Native
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
         UINT rows = 0;
         UINT64 rowBytes = 0;
-        UINT64 totalBytes = 0;
         context.getDevice()->GetCopyableFootprints(
-            &copyDesc, 0, 1, 0, &footprint, &rows, &rowBytes, &totalBytes);
+            &copyDesc, 0, 1, 0, &footprint, &rows, &rowBytes, nullptr);
+        const auto totalBytes = paddedCopyBytes(footprint, rows);
 
         auto* commands = context.acquire();
 

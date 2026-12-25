@@ -161,6 +161,7 @@ set(gpu_test_sources
         RetainedInstancesTests.cpp
         RenderTargetTests.cpp
         RenderScaleTests.cpp
+        RowPaddingTests.cpp
         SamplerBindingDeviceTests.cpp
         SamplerTests.cpp
         ScissorTests.cpp

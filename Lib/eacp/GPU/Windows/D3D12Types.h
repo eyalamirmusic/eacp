@@ -353,6 +353,16 @@ void transitionForUse(CommandContext& commands,
                       D3D12BufferData& buffer,
                       D3D12_RESOURCE_STATES target);
 
+// The last row counts at its full pitch, which GetCopyableFootprints' total leaves
+// out. `rows` is block rows in a compressed format.
+inline UINT64 paddedCopyBytes(const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& placed,
+                              UINT rows)
+{
+    return placed.Offset
+           + static_cast<UINT64>(placed.Footprint.RowPitch) * rows
+                 * placed.Footprint.Depth;
+}
+
 // A read asked of a texture already in another read state is added to it.
 void transitionTextureForUse(ID3D12GraphicsCommandList* list,
                              D3D12TextureData& texture,
