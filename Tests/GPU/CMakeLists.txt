@@ -365,10 +365,15 @@ if (WIN32)
     add_dependencies(GPUTests SharedDeviceUnloadFixture SharedDeviceUnloadHost)
 endif ()
 
-# TextureSettleTests reads VulkanContext::submissionCount, so this one test
+# TextureSettleTests reads VulkanContext::submissionCount, so this test
 # target sees the backend eacp-gpu otherwise keeps to itself.
 if (LINUX)
     target_link_libraries(GPUTests PRIVATE eacp-vulkan)
+
+    # This diagnostic replaces a process-wide volk entry point. Run it
+    # separately so it cannot interfere with other presentation tests.
+    add_executable(RepaintTimeout EXCLUDE_FROM_ALL RepaintTimeout-Linux.cpp)
+    target_link_libraries(RepaintTimeout PRIVATE eacp-gpu eacp-vulkan)
 endif ()
 
 if (APPLE)
