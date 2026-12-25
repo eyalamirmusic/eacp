@@ -32,12 +32,12 @@ void mapThroughFloats(Word* out, const Word* in, int count, FloatKernel kernel)
 
 void sin(Word* out, const Word* in, int count)
 {
-    mapThroughFloats(out, in, count, esimd::sin);
+    mapThroughFloats(out, in, count, esimd::fastSin);
 }
 
 void cos(Word* out, const Word* in, int count)
 {
-    mapThroughFloats(out, in, count, esimd::cos);
+    mapThroughFloats(out, in, count, esimd::fastCos);
 }
 
 void tanh(Word* out, const Word* in, int count)
@@ -69,8 +69,8 @@ void selectKernels()
 {
     auto value = 0.f;
 
-    for (auto kernel: {esimd::sin,
-                       esimd::cos,
+    for (auto kernel: {esimd::fastSin,
+                       esimd::fastCos,
                        esimd::tanh,
                        esimd::exp,
                        esimd::exp2,

@@ -5385,7 +5385,8 @@ The vectorised functions differ from the correctly rounded result by at most:
 
 | Function | Error | Edges |
 | --- | --- | --- |
-| `sin`, `cos` | 1.3 ULP for \|x\| ≤ 65536 | beyond, about \|x\| · 2^-24 absolute; past 2^22, 0 and 1; an infinity gives NaN |
+| `sin` | 3.7 ULP for \|x\| ≤ 65536, or 1e-9 absolute beside a multiple of π | beyond, 2.2e-6 absolute up to 205000, then about \|x\| · 2^-24; past 2^22, 0; an infinity gives NaN |
+| `cos` | 2.3e-7 absolute for \|x\| ≤ 65536; 2.9 ULP while \|cos x\| > 0.5 | near its zeros the relative error is unbounded and the sign can be wrong; beyond, as `sin`; past 2^22, 1; an infinity gives NaN |
 | `tanh`, `saturatingTanh` | 1.35 ULP | exactly ±1 from \|x\| ≈ 9.01 |
 | `exp` | 1 ULP | infinity above about 88.72; a result that would be subnormal is 0 |
 | `exp2` | 1.25 ULP | exact at whole numbers; infinity from 128; 0 below -126 |
@@ -5446,7 +5447,7 @@ fits. A dispatch, or the end of a row of groups, with fewer groups than a batch
 holds computes only those groups' lanes. A plugin holding many kernels should pass
 `CpuCompute::Executor {kernel, CpuCompute::PlanOptions {1}}`, one group per
 batch. Measured on Apple silicon, Release, over a million elements, the
-interpreter takes 0.9–1.0× the time of a hand-written C++ loop for a tone or
+interpreter takes 0.4–0.5× the time of a hand-written C++ loop for a tone or
 a mix, 0.4–1.0× for a lone `tanh`, `exp` or logarithm and 3.7–5.1× for a crossfade or a smoothing filter, and 8–12× for path
 binning over a large scene, whose lanes diverge.
 
