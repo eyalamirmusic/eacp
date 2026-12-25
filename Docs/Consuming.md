@@ -238,7 +238,7 @@ header-only under `<eacp/TestSupport/...>` in namespace `eacp::Testing`
 (the list: [Toolbox.md](Toolbox.md), "Test checks"). It is defined whenever
 eacp is added, builds nothing until a target links it, and depends on no test
 framework, so it pulls in no NanoTest. `Gate.h`, `LogCapture.h` and
-`Stress.h` work everywhere; `Pixels.h` needs `EACP_HAS_DRAW`, and `GPUReadback.h` and
+`Stress.h` work everywhere; `Pixels.h` and `Nv12.h` need `EACP_HAS_DRAW`, and `GPUReadback.h` and
 `GPUBuffers.h` need `EACP_HAS_GPU`, the parts the target links where they
 exist:
 

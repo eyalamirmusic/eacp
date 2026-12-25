@@ -1,79 +1,72 @@
 #include "FrameImage.h"
 
-#include <algorithm>
+#include <ESIMD/ESIMD.h>
 
 namespace eacp::Video
 {
-using Graphics::Color;
-
 namespace
 {
-Color yuvToColor(const YuvTransform& transform,
-                 std::uint8_t luma,
-                 std::uint8_t cb,
-                 std::uint8_t cr)
+esimd::YuvToRgb inByteUnits(const YuvTransform& transform)
 {
-    auto y = (luma / 255.0f - transform.lumaOffset) * transform.lumaScale;
-    auto u = (cb / 255.0f - transform.chromaOffset) * transform.chromaScale;
-    auto v = (cr / 255.0f - transform.chromaOffset) * transform.chromaScale;
-
-    auto clamped = [](float value) { return std::clamp(value, 0.0f, 1.0f); };
-
-    return {clamped(y + transform.redV * v),
-            clamped(y - transform.greenU * u - transform.greenV * v),
-            clamped(y + transform.blueU * u),
-            1.0f};
+    auto result = esimd::YuvToRgb {};
+    result.lumaOffset = transform.lumaOffset * 255.0f;
+    result.lumaScale = transform.lumaScale;
+    result.chromaOffset = transform.chromaOffset * 255.0f;
+    result.chromaScale = transform.chromaScale;
+    result.redV = transform.redV;
+    result.greenU = transform.greenU;
+    result.greenV = transform.greenV;
+    result.blueU = transform.blueU;
+    return result;
 }
 
 Graphics::Image nv12ToImage(const VideoFrame& frame)
 {
-    const auto* luma = frame.pixels();
-    const auto* chroma = frame.chromaPlane();
+    auto width = frame.width();
+    auto height = frame.height();
 
-    if (luma == nullptr || chroma == nullptr)
+    if (width < 2 || height < 2)
         return {};
 
-    auto image = Graphics::Image {frame.width(), frame.height()};
+    auto image = Graphics::Image {};
+    auto* rgba = image.prepareForOverwrite(width, height);
+
+    if (rgba == nullptr)
+        return {};
+
     auto stride = frame.bytesPerRow();
-    auto transform = frame.yuvTransform();
-
-    for (auto y = 0; y < frame.height(); ++y)
-    {
-        const auto* lumaRow = luma + y * stride;
-        const auto* chromaRow = chroma + (y / 2) * stride;
-
-        for (auto x = 0; x < frame.width(); ++x)
-        {
-            const auto* pair = chromaRow + (x / 2) * 2;
-            image.set(x, y, yuvToColor(transform, lumaRow[x], pair[0], pair[1]));
-        }
-    }
-
+    esimd::convertNv12ToRgba(frame.pixels(),
+                             stride,
+                             frame.chromaPlane(),
+                             stride,
+                             inByteUnits(frame.yuvTransform()),
+                             rgba,
+                             width,
+                             height);
     return image;
 }
 
 Graphics::Image bgraToImage(const VideoFrame& frame)
 {
-    const auto* pixels = frame.pixels();
-    auto image = Graphics::Image {frame.width(), frame.height()};
     auto stride = frame.bytesPerRow() != 0 ? frame.bytesPerRow() : frame.width() * 4;
+    return imageFromBgra(frame.pixels(), frame.width(), frame.height(), stride);
+}
+} // namespace
 
-    for (auto y = 0; y < frame.height(); ++y)
-    {
-        const auto* row = pixels + y * stride;
+Graphics::Image
+    imageFromBgra(const std::uint8_t* bgra, int width, int height, int bytesPerRow)
+{
+    if (bgra == nullptr)
+        return {};
 
-        for (auto x = 0; x < frame.width(); ++x)
-            image.set(x,
-                      y,
-                      Color {row[x * 4 + 2] / 255.0f,
-                             row[x * 4 + 1] / 255.0f,
-                             row[x * 4 + 0] / 255.0f,
-                             row[x * 4 + 3] / 255.0f});
-    }
+    auto image = Graphics::Image {};
+    auto* rgba = image.prepareForOverwrite(width, height);
+
+    if (rgba != nullptr)
+        esimd::convertBgraToRgba(bgra, bytesPerRow, rgba, width, height);
 
     return image;
 }
-} // namespace
 
 Graphics::Image toImage(const VideoFrame& frame)
 {

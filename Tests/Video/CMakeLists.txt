@@ -2,6 +2,8 @@ nano_add_executable(VideoTests
         NO_MAIN
         SOURCES
             AudioTests.cpp
+            EncoderPixelTests.cpp
+            FrameImageTests.cpp
             FrameStreamTests.cpp
             Mp4DemuxerTests.cpp
             PlacementTests.cpp

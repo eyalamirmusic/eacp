@@ -213,26 +213,6 @@ Graphics::Image nativeBufferToImage(void* buffer)
     auto stride = (int) CVPixelBufferGetBytesPerRow(pixelBuffer);
     const auto* base = (const std::uint8_t*) pixels.baseAddress();
 
-    auto image = Graphics::Image {};
-
-    if (base != nullptr && width > 0 && height > 0)
-    {
-        image = Graphics::Image {width, height};
-
-        for (auto y = 0; y < height; ++y)
-        {
-            const auto* row = base + y * stride;
-
-            for (auto x = 0; x < width; ++x)
-                image.set(x,
-                          y,
-                          Graphics::Color {(float) row[x * 4 + 2] / 255.0f,
-                                           (float) row[x * 4 + 1] / 255.0f,
-                                           (float) row[x * 4 + 0] / 255.0f,
-                                           (float) row[x * 4 + 3] / 255.0f});
-        }
-    }
-
-    return image;
+    return imageFromBgra(base, width, height, stride);
 }
 } // namespace eacp::Video
