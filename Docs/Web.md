@@ -236,9 +236,11 @@ does when opened from `file://` with its `.wasm` in a file of its own
 (`singleFile` false), which it could not fetch. It then
 sets `Module` (`arguments`; `canvas`, a canvas filling the page under the
 header; `print` and `printErr` into an output pane; `onExit` and `onAbort`
-into a status line) and loads `<app>.js`. The app's first window takes that
-canvas, as any page canvas (see "Windows, views and input"): the canvas is
-hidden until it is claimed, so a console app shows its output pane alone, and
+into a status line) and loads `<app>.js`. A `webgpu` app that starts without a
+device, as when the browser has no adapter, still runs `main()`, but the
+status line gives the reason, and keeps it when the app exits. The app's first
+window takes that canvas, as any page canvas (see "Windows, views and input"):
+the canvas is hidden until it is claimed, so a console app shows its output pane alone, and
 a window's app gets the canvas with the pane as a strip beneath it. The
 page's CSS sizes the canvas with `!important`, so the page, not
 `Window::setSize`, is the window's size, read back through the
