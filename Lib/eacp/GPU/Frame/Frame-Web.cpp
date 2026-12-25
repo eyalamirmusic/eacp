@@ -363,6 +363,8 @@ bool Frame::isNativeValid() const
            && impl->target->isValid();
 }
 
+void Frame::pauseRecording() {}
+
 void Frame::resumeRecording() {}
 
 void* Frame::nativeRecording() const

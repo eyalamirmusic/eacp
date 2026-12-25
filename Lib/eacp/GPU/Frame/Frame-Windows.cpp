@@ -534,6 +534,12 @@ bool Frame::isNativeValid() const
            && impl->drawable->backBuffer != nullptr;
 }
 
+void Frame::pauseRecording()
+{
+    if (impl->commands != nullptr)
+        impl->context().setOpenRecording(nullptr);
+}
+
 void Frame::resumeRecording()
 {
     if (impl->commands != nullptr)

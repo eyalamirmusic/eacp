@@ -106,6 +106,18 @@ Frame::Redirect::~Redirect()
     frame.nesting.device->frameTimer().setScope(previousTimingLabel);
 }
 
+Frame::Pause::Pause(Frame& frameToUse)
+    : frame(frameToUse)
+{
+    frame.flush();
+    frame.pauseRecording();
+}
+
+Frame::Pause::~Pause()
+{
+    frame.resumeRecording();
+}
+
 bool Frame::isRedirected() const
 {
     return redirectTarget != nullptr;

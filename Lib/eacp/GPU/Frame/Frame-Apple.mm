@@ -517,6 +517,10 @@ bool Frame::isNativeValid() const
     return impl->storeTexture() != nil && impl->commandBuffer.get() != nil;
 }
 
+void Frame::pauseRecording()
+{
+}
+
 void Frame::resumeRecording()
 {
 }

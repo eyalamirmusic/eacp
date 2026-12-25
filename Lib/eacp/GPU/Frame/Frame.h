@@ -122,6 +122,22 @@ public:
         std::string_view previousTimingLabel;
     };
 
+    // Begin and end with no pass open. Buffer updates and command buffers made
+    // meanwhile run after what the frame recorded before it and ahead of what the
+    // frame records next.
+    class Pause
+    {
+    public:
+        explicit Pause(Frame& frameToUse);
+        ~Pause();
+
+        Pause(const Pause&) = delete;
+        Pause& operator=(const Pause&) = delete;
+
+    private:
+        Frame& frame;
+    };
+
     bool isRedirected() const;
 
     // Derive projections from this, not from a size cached in resized().
@@ -215,6 +231,7 @@ private:
                          std::span<const AccelerationStructureInstance> instances,
                          bool refit);
 
+    void pauseRecording();
     void resumeRecording();
     friend class Device;
     friend class TemporalUpscalerBackend;

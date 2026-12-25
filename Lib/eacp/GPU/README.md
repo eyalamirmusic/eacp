@@ -2937,6 +2937,12 @@ into it as it ends, so what is sampled afterwards is the resolved picture
 ("Multisampling a target"). A texture that is not a render target leaves the
 frame `isValid()` false.
 
+`Frame::Pause` is a scope for command buffers of your own inside a frame: it
+flushes the frame, and until it ends buffer updates and command buffers go to the
+device ahead of what the frame records next. Without it, a `Buffer::update` made
+inside a frame is recorded into that frame on D3D12 and Vulkan, behind any command
+buffer committed before the frame is.
+
 **A redirect begins and ends with no pass open**, the rule `beginCompute` and
 `flush` already state: a pass is bound to the target it began on, and one
 spanning the scope would draw into the wrong one on either side. Redirects

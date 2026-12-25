@@ -543,6 +543,12 @@ bool Frame::isNativeValid() const
            && impl->target->isValid();
 }
 
+void Frame::pauseRecording()
+{
+    if (impl->commands != nullptr)
+        impl->context().setOpenRecording(nullptr);
+}
+
 void Frame::resumeRecording()
 {
     if (impl->commands != nullptr)
