@@ -5378,8 +5378,8 @@ assignments are masked.
 | `groupCount()` | the dispatch's groups per axis, an indirect dispatch's arguments included |
 | the SIMD-group matrix | a dense 8×8 per SIMD group; the product is the accumulator plus the terms in ascending `k`, unfused; packed half and bf16 loads widen as they load |
 | `eacpErf`, the packed reads, … | the public C++ twins in `CpuCompute/Helpers.h` (`errorFunction`, `readHalf`, `packHalf2`, …), which the tests' references use too |
-| `sin`, `cos`, `tanh`, `saturatingTanh`, `exp`, `exp2`, `log`, `log2` | [ESIMD](https://github.com/eyalamirmusic/ESIMD)'s vector kernels, accurate to the bounds below, the same bits on every CPU and in every lane |
-| the rest of the math set, `pow`, `erf` and `erfc` | the `std::` function per lane, IEEE single precision, never contracted |
+| `sin`, `cos`, `tan`, `atan`, `atan2`, `tanh`, `saturatingTanh`, `exp`, `exp2`, `log`, `log2`, `log10`, `pow` | [ESIMD](https://github.com/eyalamirmusic/ESIMD)'s vector kernels, accurate to the bounds below, the same bits on every CPU and in every lane |
+| the rest of the math set, `erf` and `erfc` | the `std::` function per lane, IEEE single precision, never contracted |
 
 The vectorised functions differ from the correctly rounded result by at most:
 
@@ -5387,15 +5387,20 @@ The vectorised functions differ from the correctly rounded result by at most:
 | --- | --- | --- |
 | `sin` | 3.7 ULP for \|x\| ≤ 65536, or 1e-9 absolute beside a multiple of π | beyond, 2.2e-6 absolute up to 205000, then about \|x\| · 2^-24; past 2^22, 0; an infinity gives NaN |
 | `cos` | 2.3e-7 absolute for \|x\| ≤ 65536; 2.9 ULP while \|cos x\| > 0.5 | near its zeros the relative error is unbounded and the sign can be wrong; beyond, as `sin`; past 2^22, 1; an infinity gives NaN |
+| `tan` | 2 ULP for \|x\| ≤ 65536 | beyond, the angle is off by about \|x\| · 2^-24, so a result beside a pole can be far off, its sign included; past 2^22, 0; an infinity gives NaN |
+| `atan` | 1.5 ULP | ±π/2 at ±infinity |
+| `atan2` | 1.8 ULP | the C function's value for every zero and infinity, signs included |
 | `tanh`, `saturatingTanh` | 1.35 ULP | exactly ±1 from \|x\| ≈ 9.01 |
 | `exp` | 1 ULP | infinity above about 88.72; a result that would be subnormal is 0 |
 | `exp2` | 1.25 ULP | exact at whole numbers; infinity from 128; 0 below -126 |
 | `log` | 1 ULP | -infinity at ±0, NaN below |
 | `log2` | 1.5 ULP | exact at powers of two; -infinity at ±0, NaN below |
+| `log10` | 0.52 ULP | exact at powers of ten; -infinity at ±0, NaN below |
+| `pow` | 0.55 ULP | the C function's special values, so a negative base gives NaN unless the exponent is whole; a result that would be subnormal is 0 with its sign |
 
-A NaN stays a NaN in all of them. `sinh`, `cosh`, `log10`, `pow` and the `exp`
-inside `erf` and `erfc` are `std::`'s, so `log10(x)` and `log(x) / log(10)`, say,
-may round differently.
+A NaN stays a NaN in all of them, except that `pow(x, 0)` and `pow(1, y)` are 1
+for any `x` and `y`. `sinh`, `cosh` and the `exp` inside `erf` and `erfc` are
+`std::`'s, so `sinh(x)` and `(exp(x) - exp(-x)) / 2`, say, may round differently.
 
 What the GPU leaves undefined, the CPU defines:
 

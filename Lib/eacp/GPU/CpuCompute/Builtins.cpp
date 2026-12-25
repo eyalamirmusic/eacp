@@ -157,6 +157,19 @@ void builtinMapRows(const Context& context,
                  context.computedLanes);
 }
 
+using BuiltinRowPairFunction = void (*)(Word*, const Word*, const Word*, int);
+
+void builtinZipRows(const Context& context,
+                    const Plan::Node& node,
+                    BuiltinRowPairFunction function)
+{
+    for (auto component = 0; component < node.components; ++component)
+        function(context.lanes(node, component),
+                 context.operand(node, 0, component),
+                 context.operand(node, 1, component),
+                 context.computedLanes);
+}
+
 void builtinUnaryMath(const Context& context, const Plan::Node& node)
 {
     switch ((MathFunction) node.sub)
@@ -168,7 +181,7 @@ void builtinUnaryMath(const Context& context, const Plan::Node& node)
             builtinMapRows(context, node, SimdMath::cos);
             return;
         case MathFunction::Tan:
-            builtinMap(context, node, [](float x) { return std::tan(x); });
+            builtinMapRows(context, node, SimdMath::tan);
             return;
         case MathFunction::Asin:
             builtinMap(context, node, [](float x) { return std::asin(x); });
@@ -177,7 +190,7 @@ void builtinUnaryMath(const Context& context, const Plan::Node& node)
             builtinMap(context, node, [](float x) { return std::acos(x); });
             return;
         case MathFunction::Atan:
-            builtinMap(context, node, [](float x) { return std::atan(x); });
+            builtinMapRows(context, node, SimdMath::atan);
             return;
         case MathFunction::Sinh:
             builtinMap(context, node, [](float x) { return std::sinh(x); });
@@ -210,7 +223,7 @@ void builtinUnaryMath(const Context& context, const Plan::Node& node)
             builtinMapRows(context, node, SimdMath::log2);
             return;
         case MathFunction::Log10:
-            builtinMap(context, node, [](float x) { return std::log10(x); });
+            builtinMapRows(context, node, SimdMath::log10);
             return;
         case MathFunction::Sqrt:
             builtinMap(context, node, [](float x) { return std::sqrt(x); });
@@ -876,13 +889,11 @@ void evaluateCall(const Context& context, const Plan::Node& node)
             return;
 
         case Op::Pow:
-            builtinZip(
-                context, node, [](float a, float b) { return std::pow(a, b); });
+            builtinZipRows(context, node, SimdMath::pow);
             return;
 
         case Op::Atan2:
-            builtinZip(
-                context, node, [](float y, float x) { return std::atan2(y, x); });
+            builtinZipRows(context, node, SimdMath::atan2);
             return;
 
         case Op::Step:
