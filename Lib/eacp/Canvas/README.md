@@ -30,7 +30,7 @@ const auto& mask = canvas.getMask();
 | `Flatten.h` | `flatten(path)`: closed `Polygon`s in doubles. |
 | `Edges.h` | `buildEdgePieces(polygons, w, h)`: every edge clipped, snapped to 1/4096 pixel and stepped into `EdgePiece`s, each inside one pixel row. Integer from here on. |
 | `Coverage.h` | `accumulateCoverage(pieces, rule)`: the area inside the fill in each pixel. |
-| `RectRaster.h` | `findAxisAlignedBox`, `rasterizeBox`, `rasterizeFillRect`: the rectangle routes. |
+| `RectRaster.h` | `findAxisAlignedBox`, `rasterizeBox`, `rasterizeFillRect`: the rectangle routes; `coverageOfBox`, `coverageOfFillRect`: the same as one coverage per column and per row, multiplied across by `crossedCoverage`. |
 | `Rasterizer.h` | `rasterize(path or polygons, rule, w, h)`: picks the route. |
 | `ParallelRasterizer.h` | `ParallelRasterizer`: many masks at once across cores, with the same pixels as `rasterize` and `strokeCoverage`. |
 | `Mask.h` | `Mask`, `multiply` (clip), `compositeOver` (one fill over another). |

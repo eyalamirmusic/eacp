@@ -16,12 +16,12 @@ namespace
 // grid takes up to 39 bits, so it is a 64-bit UInt2 (low word, high word, two's
 // complement); y, relative to its row, fits an Int.
 constexpr auto fineBits = 20;
-constexpr auto finePixel = 1 << fineBits;
 constexpr auto subpixelScale = 4096;
 
-// Per piece in scratch: x at the slab's bottom and top (64-bit each), the slab
-// that set them, and the piece's direction.
-constexpr auto pieceWords = 6u;
+// Per piece in scratch: x at the slab's bottom and top (64-bit each), and the
+// piece's direction.
+constexpr auto pieceWords = 5u;
+constexpr auto directionWord = 4u;
 constexpr auto runWords = 3u;
 
 enum Phase
@@ -65,9 +65,6 @@ enum StateWord
     yaWord = xaWord + 2,
     xbWord,
     ybWord = xbWord + 2,
-    xWord,
-    xuWord = xWord + 2,
-    yuWord = xuWord + 2,
     fromWord,
     toWord,
     signWord,
@@ -81,42 +78,51 @@ enum StateWord
 
 static_assert(cumulativeWord < usedWord && cursorWord < coverageStateWords);
 
-std::int64_t columnOf(std::int64_t x)
-{
-    return x >= 0 ? x / subpixelScale : -((-x + subpixelScale - 1) / subpixelScale);
-}
 } // namespace
 
-std::int64_t coverageCrossingBound(const Canvas::RowPieces& rowPieces)
+CoveragePairs coveragePairs(const Canvas::RowPieces& rowPieces,
+                            Vector<std::int32_t>& byLeft)
 {
     struct Extent
     {
         std::int64_t left, right, bottom, top;
+        std::int32_t piece;
     };
 
     auto extents = Vector<Extent> {};
+    extents.reserve(rowPieces.size());
 
     for (const auto& p: rowPieces)
         extents.add({std::min(p.x0, p.x1),
                      std::max(p.x0, p.x1),
                      std::min(p.y0, p.y1),
-                     std::max(p.y0, p.y1)});
+                     std::max(p.y0, p.y1),
+                     (std::int32_t) extents.size()});
 
     std::sort(extents.begin(),
               extents.end(),
               [](const Extent& a, const Extent& b) { return a.left < b.left; });
 
-    auto count = std::int64_t {0};
+    auto pairs = CoveragePairs {};
 
     for (auto a = 0; a < extents.size(); ++a)
-        for (auto b = a + 1;
-             b < extents.size() && extents[b].left <= extents[a].right;
-             ++b)
-            if (std::min(extents[a].top, extents[b].top)
-                > std::max(extents[a].bottom, extents[b].bottom))
-                ++count;
+    {
+        byLeft.add(extents[a].piece);
 
-    return count;
+        for (auto b = a + 1;
+             b < extents.size() && extents[b].left < extents[a].right;
+             ++b)
+        {
+            ++pairs.tested;
+
+            if (extents[a].left < extents[b].right
+                && std::min(extents[a].top, extents[b].top)
+                       > std::max(extents[a].bottom, extents[b].bottom))
+                ++pairs.crossings;
+        }
+    }
+
+    return pairs;
 }
 
 std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int columns)
@@ -129,42 +135,92 @@ std::int64_t coverageScratchWords(int pieces, std::int64_t crossings, int column
            + 3 * ((std::int64_t) columns + 1);
 }
 
-double coverageWorkBound(const Canvas::RowPieces& rowPieces,
-                         std::int64_t crossings,
+CoverageSlabs coverageSlabs(const Canvas::RowPieces& rowPieces)
+{
+    struct End
+    {
+        std::int64_t y;
+        int change;
+    };
+
+    auto ends = Vector<End> {};
+    ends.reserve(2 * (int) rowPieces.size());
+    auto slabs = CoverageSlabs {};
+
+    for (const auto& p: rowPieces)
+    {
+        auto isFlat = p.y0 == p.y1;
+        ends.add({std::min(p.y0, p.y1), isFlat ? 0 : 1});
+        ends.add({std::max(p.y0, p.y1), isFlat ? 0 : -1});
+
+        if (!isFlat)
+            slabs.cuts -= 1;
+    }
+
+    std::sort(ends.begin(),
+              ends.end(),
+              [](const End& a, const End& b) { return a.y < b.y; });
+
+    auto spanning = 0.0;
+
+    for (auto i = 0; i < ends.size(); ++i)
+    {
+        spanning += ends[i].change;
+
+        if (i + 1 == ends.size() || ends[i + 1].y == ends[i].y)
+            continue;
+
+        slabs.count += 1;
+        slabs.deepest = std::max(slabs.deepest, spanning);
+        slabs.spanning += spanning;
+        slabs.spanningPairs += spanning * (spanning - 1) / 2;
+    }
+
+    slabs.cuts += slabs.spanning;
+    return slabs;
+}
+
+double coverageWorkBound(int pieces,
+                         const CoveragePairs& pairs,
+                         const CoverageSlabs& slabs,
                          int columns)
 {
     using namespace CoverageCost;
 
-    auto n = (double) rowPieces.size();
+    auto n = (double) pieces;
     auto w = (double) columns;
     auto resolve = w + 1;
 
-    if (rowPieces.empty())
+    if (pieces == 0)
         return 2 + resolve;
 
-    auto pairs = n * (n - 1) / 2;
-    auto boundaries = 2 * n + (double) crossings;
-    auto depth = std::floor(std::log2(boundaries)) + 2;
-    auto slabs = boundaries - 1;
-
-    auto spanned = 0.0;
-
-    for (const auto& p: rowPieces)
-        spanned += (double) std::abs(columnOf(p.x1) - columnOf(p.x0)) + 1;
+    auto crossings = (double) pairs.crossings;
+    auto boundaries = 2 * n + crossings;
+    auto heapDepth = std::floor(std::log2(boundaries)) + 2;
 
     auto init = n + w + 2;
     auto ends = n + 1;
-    auto pairSteps = pairs * pairRejectStep + (double) crossings * pairStep + n + 1;
-    auto heap = (boundaries / 2 + 1) * depth + boundaries * depth + 2;
+    auto rejects = n + (double) (pairs.tested - pairs.crossings);
+    auto pairSteps = rejects * pairRejectStep + crossings * pairStep + 1;
+    auto heap = (boundaries / 2 + 1) * heapDepth + boundaries * heapDepth + 2;
     auto unique = boundaries + 1;
-    auto perSlab =
-        4 + n * keepStep + n * addStep + 2 * n + n * (n - 1) / 2 + n * flushStep;
-    auto flushes = slabs * n + n;
-    auto flushColumns = spanned * columnStep + flushes;
-    auto final = n * flushStep + 1;
 
-    return init + ends + pairSteps + heap + unique + slabs * perSlab + 1
-           + flushColumns + final + resolve + 16;
+    auto deepest = slabs.deepest;
+    auto spanning = slabs.spanning + crossings * deepest;
+    auto cuts = slabs.cuts + crossings * deepest;
+    auto sortMoves = slabs.spanningPairs + crossings * deepest * (deepest - 1) / 2;
+
+    auto phaseChanges = 5 * (slabs.count + crossings) + 1;
+    auto filter = spanning;
+    auto add = n;
+    auto sort = 2 * spanning + sortMoves;
+    auto wind = spanning;
+    auto runs = spanning;
+    auto final = n + 1;
+    auto divisions = 3 * cuts * division;
+
+    return init + ends + pairSteps + heap + unique + phaseChanges + filter + add
+           + sort + wind + runs + final + divisions + resolve + 16;
 }
 
 CoverageKernel::CoverageKernel()
@@ -416,6 +472,10 @@ void CoverageKernel::define()
                                      select(dy < 0, 1u, 0u)));
         });
 
+    // The fuel of xAt's division, which a piece's own ends do without.
+    auto divisionAt = [&](const Int2& ys, const Int& y)
+    { return select(y == ys.x() || y == ys.y(), 0, (int) CoverageCost::division); };
+
     // Adds the part of a boundary within one column to cover and area: xs is
     // (xu, xv) as two 64-bit values, ys is (yu, yv).
     // The row's cover and area hold `columns` columns from `firstColumn` on;
@@ -527,9 +587,6 @@ void CoverageKernel::define()
     auto ya = load(yaWord);
     auto xb = load64(xbWord);
     auto yb = load(ybWord);
-    auto x = load64(xWord);
-    auto xu = load64(xuWord);
-    auto yu = load(yuWord);
     auto pendingFrom = load(fromWord);
     auto pendingTo = load(toWord);
     auto pendingSign = load(signWord);
@@ -604,8 +661,8 @@ void CoverageKernel::define()
             decide(lessSigned(aTop.get(), bTop.get()),
                    lessSigned(bTop.get(), aTop.get()));
 
-            auto aDirection = scratch[wordOf(a, 5u)];
-            auto bDirection = scratch[wordOf(b, 5u)];
+            auto aDirection = scratch[wordOf(a, directionWord)];
+            auto bDirection = scratch[wordOf(b, directionWord)];
             ifThen(aDirection != bDirection,
                    [&] { returnEarly(select(aDirection < bDirection, 1u, 0u)); });
 
@@ -613,8 +670,8 @@ void CoverageKernel::define()
         });
 
     // Begins flushing the run of `piece` into cover and area as one boundary,
-    // then going back to `returnTo`.
-    auto startFlush = [&](const Int& piece, int returnTo)
+    // then going back to `returnTo`; adds the fuel of its divisions to `spent`.
+    auto startFlush = [&](const Int& piece, int returnTo, Var<Int>& spent)
     {
         auto from = var(scratch[runWord(piece, 0u)]);
         auto to = var(scratch[runWord(piece, 1u)]);
@@ -623,6 +680,8 @@ void CoverageKernel::define()
         auto pys = var(pieceYs(pieceRecord(piece), rowBase.get()));
         auto xFrom = var(xAt(pxs.get(), pys.get(), from.get()));
         auto xTo = var(xAt(pxs.get(), pys.get(), to.get()));
+        spent += divisionAt(pys.get(), from.get());
+        spent += divisionAt(pys.get(), to.get());
 
         ifThen(
             sign.get() > 0,
@@ -641,27 +700,6 @@ void CoverageKernel::define()
                 yb = from.get();
             });
 
-        xu = xa.get();
-        yu = ya.get();
-
-        ifThen(lessSigned(xa.get(), xb.get()),
-               [&]
-               {
-                   auto column = shiftRight64(xa.get(), unsignedInteger(fineBits));
-                   x = shiftLeft64(add64(column, literal64(1u)),
-                                   unsignedInteger(fineBits));
-               });
-
-        ifThen(lessSigned(xb.get(), xa.get()),
-               [&]
-               {
-                   auto column = shiftRight64(
-                       add64(xa.get(), uint2(unsignedInteger(finePixel - 1), 0u)),
-                       unsignedInteger(fineBits));
-                   x = shiftLeft64(subtract64(column, literal64(1u)),
-                                   unsignedInteger(fineBits));
-               });
-
         runPiece = piece;
         flushReturn = returnTo;
         phase = (int) flushPhase;
@@ -673,10 +711,24 @@ void CoverageKernel::define()
         [&]
         {
             auto current = var(phase.get());
-            auto spent = var(1);
+            auto spent = var(0);
+
+            auto stepIf = [&](const Bool& isDue, auto&& body)
+            {
+                ifThen(isDue,
+                       [&]
+                       {
+                           spent += 1;
+                           body();
+                       });
+            };
 
             auto when = [&](Phase p, auto&& body)
-            { ifThen(current.get() == (int) p, body); };
+            { stepIf(current.get() == (int) p, body); };
+
+            // Also in the iteration that reaches the phase from an earlier one.
+            auto whenReached = [&](Phase p, auto&& body)
+            { stepIf(phase.get() == (int) p, body); };
 
             when(initPhase,
                  [&]
@@ -697,7 +749,6 @@ void CoverageKernel::define()
                                      write(scratch, runWord(i.get(), 0u), 0);
                                      write(scratch, runWord(i.get(), 1u), 0);
                                      write(scratch, runWord(i.get(), 2u), 0);
-                                     write(scratch, pieceWord(i.get(), 4u), 0);
                                      i += 1;
                                  },
                                  [&]
@@ -742,7 +793,7 @@ void CoverageKernel::define()
                              setYs(i.get() * 2, pys.get().x());
                              setYs(i.get() * 2 + 1, pys.get().y());
                              write(scratch,
-                                   pieceWord(i.get(), 5u),
+                                   pieceWord(i.get(), directionWord),
                                    select(pys.get().y() > pys.get().x(), 1, -1));
                              i += 1;
                          },
@@ -755,10 +806,21 @@ void CoverageKernel::define()
                          });
                  });
 
+            // i and j count along the pieces sorted by their left end, so the first
+            // j that starts at or right of i's right end is i's last.
             when(
                 pairsPhase,
                 [&]
                 {
+                    auto byLeftAt = [&](const Int& index)
+                    { return orderBase.get() + n.get() + toUInt(index); };
+
+                    auto nextPiece = [&]
+                    {
+                        i += 1;
+                        j = i.get() + 1;
+                    };
+
                     ifThen(
                         toUInt(i.get()) + 1u >= n.get(),
                         [&]
@@ -766,31 +828,29 @@ void CoverageKernel::define()
                             phase = (int) heapifyPhase;
                             heap = count.get();
                             sift = -1;
-                            i = count.get() / 2;
+                            i = count.get() >> 1;
                         },
                         [&]
                         {
                             ifThen(
                                 toUInt(j.get()) >= n.get(),
-                                [&]
-                                {
-                                    i += 1;
-                                    j = i.get() + 1;
-                                },
+                                nextPiece,
                                 [&]
                                 {
                                     spent = (int) CoverageCost::pairRejectStep;
-
-                                    auto ai = var(pieceRecord(i.get()));
-                                    auto bi = var(pieceRecord(j.get()));
+                                    auto ai =
+                                        var(pieceRecord(pieces[byLeftAt(i.get())]));
+                                    auto bi =
+                                        var(pieceRecord(pieces[byLeftAt(j.get())]));
                                     auto ap = var(pieces.read4(ai.get()));
                                     auto bp = var(pieces.read4(bi.get()));
                                     auto a = ap.get();
                                     auto b = bp.get();
+                                    auto startsWithin =
+                                        var(min(b.x(), b.z()) < max(a.x(), a.z()));
                                     auto meets =
-                                        max(min(a.x(), a.z()), min(b.x(), b.z()))
-                                            <= min(max(a.x(), a.z()),
-                                                   max(b.x(), b.z()))
+                                        startsWithin.get()
+                                        && min(a.x(), a.z()) < max(b.x(), b.z())
                                         && min(max(a.y(), a.w()), max(b.y(), b.w()))
                                                > max(min(a.y(), a.w()),
                                                      min(b.y(), b.w()));
@@ -873,7 +933,10 @@ void CoverageKernel::define()
                                                 });
                                         });
 
-                                    j += 1;
+                                    ifThen(
+                                        startsWithin.get(),
+                                        [&] { j += 1; },
+                                        nextPiece);
                                 });
                         });
                 });
@@ -983,74 +1046,74 @@ void CoverageKernel::define()
                          });
                  });
 
-            when(slabPhase,
-                 [&]
-                 {
-                     ifThen(
-                         slab.get() >= distinct.get(),
-                         [&]
-                         {
-                             phase = (int) finalPhase;
-                             i = 0;
-                         },
-                         [&]
-                         {
-                             phase = (int) filterPhase;
-                             i = 0;
-                             j = 0;
-                         });
-                 });
+            whenReached(slabPhase,
+                        [&]
+                        {
+                            ifThen(
+                                slab.get() >= distinct.get(),
+                                [&]
+                                {
+                                    phase = (int) finalPhase;
+                                    i = 0;
+                                },
+                                [&]
+                                {
+                                    phase = (int) filterPhase;
+                                    i = 0;
+                                    j = 0;
+                                });
+                        });
 
             auto slabBottom = [&] { return ys(slab.get() - 1); };
             auto slabTop = [&] { return ys(slab.get()); };
 
-            when(filterPhase,
-                 [&]
-                 {
-                     ifThen(
-                         i.get() < active.get(),
-                         [&]
-                         {
-                             auto piece = var(
-                                 max(min(activeAt(i.get()), toInt(n.get()) - 1), 0));
-                             auto pys = var(
-                                 pieceYs(pieceRecord(piece.get()), rowBase.get()));
-                             auto top = var(slabTop());
-                             auto spans =
-                                 min(pys.get().x(), pys.get().y()) <= slabBottom()
-                                 && max(pys.get().x(), pys.get().y()) >= top.get();
+            whenReached(
+                filterPhase,
+                [&]
+                {
+                    ifThen(
+                        i.get() < active.get(),
+                        [&]
+                        {
+                            auto piece = var(
+                                max(min(activeAt(i.get()), toInt(n.get()) - 1), 0));
+                            auto pys = var(
+                                pieceYs(pieceRecord(piece.get()), rowBase.get()));
+                            auto top = var(slabTop());
+                            auto spans =
+                                min(pys.get().x(), pys.get().y()) <= slabBottom()
+                                && max(pys.get().x(), pys.get().y()) >= top.get();
 
-                             ifThen(spans,
-                                    [&]
-                                    {
-                                        spent = (int) CoverageCost::keepStep;
-                                        auto pxs =
-                                            var(pieceXs(pieceRecord(piece.get())));
-                                        writeX(
-                                            piece.get(), 0u, readX(piece.get(), 2u));
-                                        writeX(piece.get(),
-                                               2u,
-                                               xAt(pxs.get(), pys.get(), top.get()));
-                                        write(scratch,
-                                              pieceWord(piece.get(), 4u),
-                                              slab.get());
-                                        write(scratch,
-                                              at(activeBase, j.get()),
-                                              piece.get());
-                                        j += 1;
-                                    });
+                            ifThen(spans,
+                                   [&]
+                                   {
+                                       spent += divisionAt(pys.get(), top.get());
+                                       auto pxs =
+                                           var(pieceXs(pieceRecord(piece.get())));
+                                       writeX(
+                                           piece.get(), 0u, readX(piece.get(), 2u));
+                                       writeX(piece.get(),
+                                              2u,
+                                              xAt(pxs.get(), pys.get(), top.get()));
+                                       write(scratch,
+                                             at(activeBase, j.get()),
+                                             piece.get());
+                                       j += 1;
+                                   });
 
-                             i += 1;
-                         },
-                         [&]
-                         {
-                             active = j.get();
-                             phase = (int) addPhase;
-                             i = 0;
-                         });
-                 });
+                            i += 1;
+                        },
+                        [&]
+                        {
+                            active = j.get();
+                            phase = (int) addPhase;
+                            i = 0;
+                        });
+                });
 
-            when(
+            // Every lower end is a slab boundary, so a piece is reached once, in
+            // the slab whose bottom is its lower end.
+            whenReached(
                 addPhase,
                 [&]
                 {
@@ -1071,26 +1134,21 @@ void CoverageKernel::define()
                         {
                             auto spans =
                                 max(pys.get().x(), pys.get().y()) >= top.get();
-                            auto isNew =
-                                spans
-                                && scratch[pieceWord(piece.get(), 4u)] != slab.get();
 
-                            ifThen(isNew,
+                            ifThen(spans,
                                    [&]
                                    {
-                                       spent = (int) CoverageCost::addStep;
+                                       spent += divisionAt(pys.get(), top.get());
                                        auto pxs =
                                            var(pieceXs(pieceRecord(piece.get())));
-                                       writeX(
-                                           piece.get(),
-                                           0u,
-                                           xAt(pxs.get(), pys.get(), bottom.get()));
+                                       auto atLowerEnd = select(
+                                           pys.get().x() < pys.get().y(),
+                                           uint2(pxs.get().x(), pxs.get().y()),
+                                           uint2(pxs.get().z(), pxs.get().w()));
+                                       writeX(piece.get(), 0u, atLowerEnd);
                                        writeX(piece.get(),
                                               2u,
                                               xAt(pxs.get(), pys.get(), top.get()));
-                                       write(scratch,
-                                             pieceWord(piece.get(), 4u),
-                                             slab.get());
                                        write(scratch,
                                              at(activeBase, active.get()),
                                              piece.get());
@@ -1108,257 +1166,222 @@ void CoverageKernel::define()
                 });
 
             // Insertion sort of the active pieces, kept in the last slab's order.
-            when(sortPhase,
-                 [&]
-                 {
-                     ifThen(
-                         sortAt.get() < 0,
-                         [&]
-                         {
-                             ifThen(
-                                 i.get() < active.get(),
-                                 [&]
-                                 {
-                                     sortPiece = activeAt(i.get());
-                                     sortAt = i.get();
-                                 },
-                                 [&]
-                                 {
-                                     phase = (int) windPhase;
-                                     i = 0;
-                                     winding = 0;
-                                 });
-                         },
-                         [&]
-                         {
-                             auto previous = var(activeAt(max(sortAt.get() - 1, 0)));
-                             auto moves = sortAt.get() > 0
-                                          && sortsBefore(sortPiece.get(),
-                                                         previous.get(),
-                                                         pieceBase.get())
-                                                 != 0u;
+            whenReached(sortPhase,
+                        [&]
+                        {
+                            ifThen(
+                                sortAt.get() < 0,
+                                [&]
+                                {
+                                    ifThen(
+                                        i.get() < active.get(),
+                                        [&]
+                                        {
+                                            sortPiece = activeAt(i.get());
+                                            sortAt = i.get();
+                                        },
+                                        [&]
+                                        {
+                                            phase = (int) windPhase;
+                                            i = 0;
+                                            winding = 0;
+                                        });
+                                },
+                                [&]
+                                {
+                                    auto previous =
+                                        var(activeAt(max(sortAt.get() - 1, 0)));
+                                    auto moves = sortAt.get() > 0
+                                                 && sortsBefore(sortPiece.get(),
+                                                                previous.get(),
+                                                                pieceBase.get())
+                                                        != 0u;
 
-                             ifThen(
-                                 moves,
-                                 [&]
-                                 {
-                                     write(scratch,
-                                           at(activeBase, sortAt.get()),
-                                           previous.get());
-                                     sortAt -= 1;
-                                 },
-                                 [&]
-                                 {
-                                     write(scratch,
-                                           at(activeBase, sortAt.get()),
-                                           sortPiece.get());
-                                     sortAt = -1;
-                                     i += 1;
-                                 });
-                         });
-                 });
+                                    ifThen(
+                                        moves,
+                                        [&]
+                                        {
+                                            write(scratch,
+                                                  at(activeBase, sortAt.get()),
+                                                  previous.get());
+                                            sortAt -= 1;
+                                        },
+                                        [&]
+                                        {
+                                            write(scratch,
+                                                  at(activeBase, sortAt.get()),
+                                                  sortPiece.get());
+                                            sortAt = -1;
+                                            i += 1;
+                                        });
+                                });
+                        });
 
-            when(windPhase,
-                 [&]
-                 {
-                     ifThen(
-                         i.get() < active.get(),
-                         [&]
-                         {
-                             auto piece = var(activeAt(i.get()));
-                             auto before = var(isInside(winding.get()));
-                             winding += scratch[pieceWord(piece.get(), 5u)];
-                             auto after = var(isInside(winding.get()));
+            whenReached(
+                windPhase,
+                [&]
+                {
+                    ifThen(
+                        i.get() < active.get(),
+                        [&]
+                        {
+                            auto piece = var(activeAt(i.get()));
+                            auto before = var(isInside(winding.get()));
+                            winding +=
+                                scratch[pieceWord(piece.get(), directionWord)];
+                            auto after = var(isInside(winding.get()));
 
-                             ifThen(
-                                 before.get() != after.get(),
-                                 [&]
-                                 {
-                                     auto sign = var(select(after.get(), 1, -1));
-                                     auto bottom = var(slabBottom());
-                                     auto top = var(slabTop());
-                                     auto runSign =
-                                         var(scratch[runWord(piece.get(), 2u)]);
-                                     auto extends =
-                                         runSign.get() == sign.get()
-                                         && scratch[runWord(piece.get(), 1u)]
-                                                == bottom.get();
+                            ifThen(
+                                before.get() != after.get(),
+                                [&]
+                                {
+                                    auto sign = var(select(after.get(), 1, -1));
+                                    auto bottom = var(slabBottom());
+                                    auto top = var(slabTop());
+                                    auto runSign =
+                                        var(scratch[runWord(piece.get(), 2u)]);
+                                    auto extends =
+                                        runSign.get() == sign.get()
+                                        && scratch[runWord(piece.get(), 1u)]
+                                               == bottom.get();
 
-                                     ifThen(
-                                         extends,
-                                         [&]
-                                         {
-                                             write(scratch,
-                                                   runWord(piece.get(), 1u),
-                                                   top.get());
-                                             i += 1;
-                                         },
-                                         [&]
-                                         {
-                                             pendingFrom = bottom.get();
-                                             pendingTo = top.get();
-                                             pendingSign = sign.get();
-                                             pendingWrite = 1;
+                                    ifThen(
+                                        extends,
+                                        [&]
+                                        {
+                                            write(scratch,
+                                                  runWord(piece.get(), 1u),
+                                                  top.get());
+                                            i += 1;
+                                        },
+                                        [&]
+                                        {
+                                            pendingFrom = bottom.get();
+                                            pendingTo = top.get();
+                                            pendingSign = sign.get();
+                                            pendingWrite = 1;
 
-                                             ifThen(
-                                                 runSign.get() != 0,
-                                                 [&]
-                                                 {
-                                                     spent = (int)
-                                                         CoverageCost::flushStep;
-                                                     startFlush(piece.get(),
-                                                                windPhase);
-                                                 },
-                                                 [&]
-                                                 {
-                                                     write(scratch,
-                                                           runWord(piece.get(), 0u),
-                                                           bottom.get());
-                                                     write(scratch,
-                                                           runWord(piece.get(), 1u),
-                                                           top.get());
-                                                     write(scratch,
-                                                           runWord(piece.get(), 2u),
-                                                           sign.get());
-                                                     i += 1;
-                                                 });
-                                         });
-                                 },
-                                 [&] { i += 1; });
-                         },
-                         [&]
-                         {
-                             slab += 1;
-                             phase = (int) slabPhase;
-                         });
-                 });
+                                            ifThen(
+                                                runSign.get() != 0,
+                                                [&]
+                                                {
+                                                    startFlush(piece.get(),
+                                                               windPhase,
+                                                               spent);
+                                                },
+                                                [&]
+                                                {
+                                                    write(scratch,
+                                                          runWord(piece.get(), 0u),
+                                                          bottom.get());
+                                                    write(scratch,
+                                                          runWord(piece.get(), 1u),
+                                                          top.get());
+                                                    write(scratch,
+                                                          runWord(piece.get(), 2u),
+                                                          sign.get());
+                                                    i += 1;
+                                                });
+                                        });
+                                },
+                                [&] { i += 1; });
+                        },
+                        [&]
+                        {
+                            slab += 1;
+                            phase = (int) slabPhase;
+                        });
+                });
 
-            when(finalPhase,
-                 [&]
-                 {
-                     ifThen(
-                         toUInt(i.get()) < n.get(),
-                         [&]
-                         {
-                             ifThen(
-                                 scratch[runWord(i.get(), 2u)] != 0,
-                                 [&]
-                                 {
-                                     spent = (int) CoverageCost::flushStep;
-                                     pendingWrite = 0;
-                                     startFlush(i.get(), finalPhase);
-                                 },
-                                 [&] { i += 1; });
-                         },
-                         [&]
-                         {
-                             phase = (int) resolvePhase;
-                             i = 0;
-                             cumulative = 0;
-                         });
-                 });
+            whenReached(finalPhase,
+                        [&]
+                        {
+                            ifThen(
+                                toUInt(i.get()) < n.get(),
+                                [&]
+                                {
+                                    ifThen(
+                                        scratch[runWord(i.get(), 2u)] != 0,
+                                        [&]
+                                        {
+                                            pendingWrite = 0;
+                                            startFlush(i.get(), finalPhase, spent);
+                                        },
+                                        [&] { i += 1; });
+                                },
+                                [&]
+                                {
+                                    phase = (int) resolvePhase;
+                                    i = 0;
+                                    cumulative = 0;
+                                });
+                        });
 
-            when(flushPhase,
-                 [&]
-                 {
-                     auto rightward = lessSigned(xa.get(), xb.get());
-                     auto leftward = lessSigned(xb.get(), xa.get());
-                     auto crosses = (rightward && lessSigned(x.get(), xb.get()))
-                                    || (leftward && lessSigned(xb.get(), x.get()));
+            whenReached(flushPhase,
+                        [&]
+                        {
+                            addWithinColumn(uint4(xa.get().x(),
+                                                  xa.get().y(),
+                                                  xb.get().x(),
+                                                  xb.get().y()),
+                                            int2(ya.get(), yb.get()),
+                                            coverBase.get(),
+                                            areaBase.get(),
+                                            firstColumn.get(),
+                                            columns.get());
 
-                     ifThen(
-                         crosses,
-                         [&]
-                         {
-                             spent = (int) CoverageCost::columnStep;
-                             auto offset = var(roundDivide(
-                                 multiplyWide(subtract64(x.get(), xa.get()),
-                                              yb.get() - ya.get()),
-                                 abs64(subtract64(xb.get(), xa.get())),
-                                 select(leftward, 1u, 0u)));
-                             auto y = var(ya.get() + toInt(offset.get().x()));
-                             addWithinColumn(uint4(xu.get().x(),
-                                                   xu.get().y(),
-                                                   x.get().x(),
-                                                   x.get().y()),
-                                             int2(yu.get(), y.get()),
-                                             coverBase.get(),
-                                             areaBase.get(),
-                                             firstColumn.get(),
-                                             columns.get());
-                             xu = x.get();
-                             yu = y.get();
-                             x = select(
-                                 rightward,
-                                 add64(x.get(),
-                                       uint2(unsignedInteger(finePixel), 0u)),
-                                 subtract64(x.get(),
-                                            uint2(unsignedInteger(finePixel), 0u)));
-                         },
-                         [&]
-                         {
-                             addWithinColumn(uint4(xu.get().x(),
-                                                   xu.get().y(),
-                                                   xb.get().x(),
-                                                   xb.get().y()),
-                                             int2(yu.get(), yb.get()),
-                                             coverBase.get(),
-                                             areaBase.get(),
-                                             firstColumn.get(),
-                                             columns.get());
-
-                             auto keep = pendingWrite.get() != 0;
-                             write(scratch,
-                                   runWord(runPiece.get(), 0u),
-                                   select(keep, pendingFrom.get(), 0));
-                             write(scratch,
-                                   runWord(runPiece.get(), 1u),
-                                   select(keep, pendingTo.get(), 0));
-                             write(scratch,
-                                   runWord(runPiece.get(), 2u),
-                                   select(keep, pendingSign.get(), 0));
-                             i += 1;
-                             phase = flushReturn.get();
-                         });
-                 });
+                            auto keep = pendingWrite.get() != 0;
+                            write(scratch,
+                                  runWord(runPiece.get(), 0u),
+                                  select(keep, pendingFrom.get(), 0));
+                            write(scratch,
+                                  runWord(runPiece.get(), 1u),
+                                  select(keep, pendingTo.get(), 0));
+                            write(scratch,
+                                  runWord(runPiece.get(), 2u),
+                                  select(keep, pendingSign.get(), 0));
+                            i += 1;
+                            phase = flushReturn.get();
+                        });
 
             // min(floor(doubled area * 256 / 2), 255): the doubled area in units
             // of 2^-40 pixel, shifted right by 33.
-            when(resolvePhase,
-                 [&]
-                 {
-                     ifThen(
-                         toUInt(i.get()) < columns.get(),
-                         [&]
-                         {
-                             auto column = toUInt(i.get());
+            whenReached(
+                resolvePhase,
+                [&]
+                {
+                    ifThen(
+                        toUInt(i.get()) < columns.get(),
+                        [&]
+                        {
+                            auto column = toUInt(i.get());
 
-                             ifThen(
-                                 n.get() == 0u,
-                                 [&] { write(coverage, outRow.get() + column, 0u); },
-                                 [&]
-                                 {
-                                     cumulative += scratch[coverBase.get() + column];
-                                     auto c = cumulative.get();
-                                     auto covered =
-                                         uint2(toUInt(c) << 21u, toUInt(c >> 11));
-                                     auto area = uint2(
-                                         toUInt(
-                                             scratch[areaBase.get() + 2u * column]),
-                                         toUInt(scratch[areaBase.get() + 2u * column
-                                                        + 1u]));
-                                     auto doubled = var(subtract64(covered, area));
-                                     auto value = min(
-                                         max(toInt(doubled.get().y()) >> 1, 0), 255);
-                                     write(coverage,
-                                           outRow.get() + column,
-                                           toUInt(value));
-                                 });
+                            ifThen(
+                                n.get() == 0u,
+                                [&] { write(coverage, outRow.get() + column, 0u); },
+                                [&]
+                                {
+                                    cumulative += scratch[coverBase.get() + column];
+                                    auto c = cumulative.get();
+                                    auto covered =
+                                        uint2(toUInt(c) << 21u, toUInt(c >> 11));
+                                    auto area = uint2(
+                                        toUInt(
+                                            scratch[areaBase.get() + 2u * column]),
+                                        toUInt(scratch[areaBase.get() + 2u * column
+                                                       + 1u]));
+                                    auto doubled = var(subtract64(covered, area));
+                                    auto value = min(
+                                        max(toInt(doubled.get().y()) >> 1, 0), 255);
+                                    write(coverage,
+                                          outRow.get() + column,
+                                          toUInt(value));
+                                });
 
-                             i += 1;
-                         },
-                         [&] { phase = (int) donePhase; });
-                 });
+                            i += 1;
+                        },
+                        [&] { phase = (int) donePhase; });
+                });
 
             fuel -= spent.get();
         });
@@ -1389,9 +1412,6 @@ void CoverageKernel::define()
     store(yaWord, ya.get());
     store64(xbWord, xb.get());
     store(ybWord, yb.get());
-    store64(xWord, x.get());
-    store64(xuWord, xu.get());
-    store(yuWord, yu.get());
     store(fromWord, pendingFrom.get());
     store(toWord, pendingTo.get());
     store(signWord, pendingSign.get());
@@ -1718,9 +1738,12 @@ void HairlineKernel::define()
                 [&]
                 {
                     auto left_ = var(signedField(left));
-                    auto columns = var(signedField(right) - left_.get() + 1);
-                    auto px = var(left_.get() + k.get() % columns.get());
-                    auto py = var(signedField(itemFirst) + k.get() / columns.get());
+                    auto columns = var(toUInt(signedField(right) - left_.get() + 1));
+                    auto pixelIndex = var(toUInt(k.get()));
+                    auto px =
+                        var(left_.get() + toInt(pixelIndex.get() % columns.get()));
+                    auto py = var(signedField(itemFirst)
+                                  + toInt(pixelIndex.get() / columns.get()));
                     auto classOf = [&](const Int& pixel, int firstWord, int lastWord)
                     {
                         return select(pixel == signedField(firstWord),
@@ -1760,10 +1783,30 @@ void PaintKernelBase::definePixel(
             auto wy = var(y.get() - windowTop);
             auto inside =
                 var(select(wx.get() < windowWidth && wy.get() < windowRows, 1u, 0u));
-            auto at = var(select(inside.get() != 0u,
-                                 coverageBase + wy.get() * windowWidth + wx.get(),
-                                 0u));
+            auto crosses = var(select(coverageIsLines != 0u, inside.get(), 0u));
+            auto rowOffset =
+                var(select(crosses.get() != 0u, 0u, wy.get() * windowWidth));
+            auto at = var(select(
+                inside.get() != 0u, coverageBase + rowOffset.get() + wx.get(), 0u));
             auto source = var(select(inside.get() != 0u, coverage[at.get()], 0u));
+            auto rowAt = var(select(
+                crosses.get() != 0u, coverageBase + windowWidth + wy.get(), 0u));
+
+            ifThen(crosses.get() != 0u,
+                   [&]
+                   {
+                       auto column = var(source.get());
+                       auto row = var(coverage[rowAt.get()]);
+                       auto columnPlain = var(column.get() & 255u);
+                       auto rowPlain = var(row.get() & 255u);
+                       source =
+                           select(rowPlain.get() == 255u,
+                                  column.get() >> 8u,
+                                  select(columnPlain.get() == 255u,
+                                         row.get() >> 8u,
+                                         columnPlain.get() * rowPlain.get() / 255u));
+                   });
+
             auto sumsAt = var(
                 select(resolveSums != 0u || mode == ribbonMode,
                        sumsBase

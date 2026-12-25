@@ -738,6 +738,106 @@ auto tQuickDeviceRandomBlends =
         "Canvas/Compute/quick/deviceRandomBlends", Backend::device, 40);
 };
 
+constexpr int rectangleCanvasSize = 24;
+constexpr int rectangleScenesPerRoute = 7;
+
+// Rectangles as fillRect and as paths: fractional on all four sides, thinner than
+// a pixel within one or across two, within 1/256 pixel of whole sides, and over
+// every side of the canvas; bare, inside a fractional rect clip, that clip with a
+// shadow, and inside an ellipse; in a blend mode of each paint kernel.
+Vector<Scene> rectangleScenes()
+{
+    using Side = std::array<double, 2>;
+    constexpr auto sides = std::array {Side {3.3, 14.45},
+                                       Side {5.2, 0.35},
+                                       Side {7.8, 0.4},
+                                       Side {9.0, 0.003},
+                                       Side {4.998, 5.996},
+                                       Side {-2.6, 8.15},
+                                       Side {17.7, 11.9},
+                                       Side {-1.5, 27.25},
+                                       Side {-0.4, 0.9},
+                                       Side {23.6, 0.7}};
+    auto scenes = Vector<Scene> {};
+    auto text = [](double v) { return Strings::format("{}", v); };
+    auto words = [&](const char* command, const Side& across, const Side& up)
+    {
+        return Vector<std::string> {
+            command, text(across[0]), text(up[0]), text(across[1]), text(up[1])};
+    };
+
+    auto addScene = [&](const char* route, const char* blend, int clip)
+    {
+        auto& scene = scenes.create();
+        scene.name = Strings::format("rectangles/{}/{}/{}", route, blend, clip);
+        scene.width = rectangleCanvasSize;
+        scene.height = rectangleCanvasSize;
+        scene.format = "rgba";
+
+        auto clipTo = [&](const char* shape)
+        {
+            scene.commands.add(words(shape, {2.35, 17.3}, {4.6, 16.85}));
+            scene.commands.add({"clip"});
+        };
+
+        if (clip == 1 || clip == 2)
+            clipTo("rect");
+        else if (clip == 3)
+            clipTo("ellipse");
+
+        if (clip == 2)
+            scene.commands.add(
+                {"shadow", "2", "-1", "0", "0.1", "0.2", "0.6", "0.7"});
+
+        scene.commands.add({"blend", blend});
+        auto isPath = std::string_view {route} == "rect";
+        auto shade = 0;
+
+        for (const auto& across: sides)
+            for (const auto& up: sides)
+            {
+                auto red = 0.1 * (shade++ % 10);
+                scene.commands.add({"fillcolor", text(red), "0.6", "0.3", "0.55"});
+                scene.commands.add(words(route, across, up));
+
+                if (isPath)
+                    scene.commands.add({"fill"});
+            }
+    };
+
+    for (auto route: {"fillrect", "rect"})
+    {
+        for (auto clip = 0; clip < 4; ++clip)
+            addScene(route, "0", clip);
+
+        for (auto blend: {"16", "1", "27"})
+            addScene(route, blend, 1);
+    }
+
+    return scenes;
+}
+
+void checkRectangles(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto set = SceneSet {rectangleScenes(), {}};
+    auto result = compareScenes(set, backend, 1, SceneKind::color);
+    reportComparison(test, backend, result);
+    nano::check(result.scenes == 2 * rectangleScenesPerRoute,
+                "every rectangle scene is drawn");
+    nano::check(result.identical == result.scenes, "every scene is identical");
+}
+
+auto tQuickExecutorRectangles =
+    nano::test("Canvas/Compute/quick/executorRectangles") = []
+{ checkRectangles("Canvas/Compute/quick/executorRectangles", Backend::executor); };
+
+auto tQuickDeviceRectangles =
+    nano::test("Canvas/Compute/quick/deviceRectangles") = []
+{ checkRectangles("Canvas/Compute/quick/deviceRectangles", Backend::device); };
+
 void checkColorRecordings(const std::string& test,
                           Backend backend,
                           const Vector<std::string>& names,

@@ -33,13 +33,38 @@ canvases draw it, a pixel column at a time (Thin strokes, below).
 `Backend::device` runs the kernels on `GPU::Device::shared()` (Metal, Vulkan or
 D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
 
+## In a frame
+
+`ComputeColorCanvas::drawInto(frame)` shows the canvas without reading its pixels
+back: a pass of its own over the frame's target, a canvas pixel to a pixel from
+the top left, premultiplied and transparent outside the canvas. In a component
+tree that is a transparent `UI::GPUComponent`:
+
+```cpp
+struct CanvasComponent final : UI::GPUComponent
+{
+    CanvasComponent() { setTransparent(true); }
+    void render(GPU::Frame& frame) override { canvas.drawInto(frame); }
+
+    CanvasGPU::ComputeColorCanvas canvas {
+        320, 200, CanvasGPU::Backend::device};
+};
+```
+
+Draw on the canvas where no frame is open, then `repaint()` the component.
+`drawInto` submits pending drawing ahead of the pass that shows it, and waits for
+the GPU only where the drawing itself has to (Waiting for the GPU, below); `flush()`
+waits for all of it. Making a canvas or drawing on one
+inside `render()` needs a `GPU::Frame::Pause` around it.
+
 ## What runs where
 
 - On the CPU, in `eacp-canvas`: flattening, clipping and snapping the edges and
   stepping them into `EdgePiece`s (doubles, then 64-bit integers), and the two
-  rectangle routes (`rasterizeBoxWindow`, `rasterizeFillRectWindow`: the
-  coverage of `rasterizeBox` and `rasterizeFillRect` cut to its nonzero box),
-  whose coverage is uploaded as it is.
+  rectangle routes (`coverageOfBox`, `coverageOfFillRect`): the coverage of each
+  column and each row of `rasterizeBox` and `rasterizeFillRect`, one word a line
+  uploaded. The paint kernels cross them per pixel as `Canvas::crossedCoverage`
+  does, so a rectangle's work on the CPU follows its sides, not its area.
 - `CoverageKernel`, one thread per pixel row, resumable (below): the result of
   `accumulateCoverage` of `Coverage.cpp`: the slab boundaries (every piece end
   and every crossing of two pieces), the crossings of each slab sorted by the
@@ -73,7 +98,7 @@ thread for the tests.
 
 The clip follows `ClipRegion` on both canvases. While every clip is an
 axis-aligned box the clip is a rect: box and `fillRect` fills are cut against
-it on the CPU (`rasterizeBox` and `rasterizeFillRect` with the rect) and paint
+it on the CPU (`coverageOfBox` and `coverageOfFillRect` with the rect) and paint
 unclipped, and any other fill is multiplied by the rect's mask rounding down.
 Under any other clip a box or `fillRect` fill is multiplied rounding down and
 any other fill to nearest, `(a * b + 127) / 255`. A box clip while the clip is
@@ -272,8 +297,8 @@ cut by the top or bottom of the bitmap can). The kernel clears and resolves
 only the window's columns and writes the window's coverage packed; a fill
 paints only its window, and a clip, which also clears what lies outside it,
 paints its window and the part of its slot that was not zero, with zero
-coverage outside the window. A rectangle route's coverage is cut to its
-nonzero box and uploaded.
+coverage outside the window. A rectangle route's window is its nonzero box, whose
+columns and rows are uploaded.
 
 Fills wait in a batch. One submission covers the rows of every fill in it,
 each fill's coverage in its own words, and the paints follow in order once
@@ -292,37 +317,53 @@ No submission may run long, whatever the path: a GPU watchdog (two seconds on
 Windows) removes a device whose command list runs longer. The coverage kernel
 is therefore a state machine that a thread runs for a granted amount of
 **fuel** and then leaves, its 32 state words in a buffer, for the next
-submission to resume. Each loop iteration is one step and costs fuel by what
-it does (`CoverageCost`): 1 for a plain step, 40 per 64-bit division, so a
+submission to resume. A loop iteration is one step, or several where one phase
+of a slab ends and the next begins, and each step costs fuel by what it does
+(`CoverageCost`): 1 for a plain step, 40 per 64-bit division, so a
 pair of pieces that may cross costs 201 (`pairStep`, the largest step), a
-pair that cannot (x extents apart, or y extents not overlapping) 2, keeping
-or adding a piece to a slab 41 or 81, a flushed run 81 and each column it
-crosses 41. A thread stops once its fuel is spent, so it overruns its grant
-by less than one step.
+tested pair that cannot (y extents not overlapping) 2. A piece's x at one of
+its own ends takes no division, so keeping or adding a piece to a slab costs 41
+only when the slab's top lies strictly inside the piece, and a flushed run 40
+for each of its ends that does. A thread stops once its fuel is spent, so it
+overruns its grant by less than one step.
 
 The phases are those of `accumulateCoverage` with the same results: piece
-ends, the pairwise crossings, a heapsort and dedup of the boundaries, then per
+ends, the crossings, a heapsort and dedup of the boundaries, then per
 slab the active pieces carried over from the last slab (their x at the slab's
 top found once), the pieces whose lower end is the slab's bottom added in that
 order (sorted on the CPU), an insertion sort of the active crossings by (x
 sum, x at the bottom, x at the top, direction, piece), and the winding walk,
-whose run flushes walk their columns resumably.
+whose runs each lie within one column, as every piece does. No phase scans all
+the pieces per slab: a slab costs its phase changes, the pieces of the slab
+before it and the pieces that start in it.
+
+The crossings are found by a sweep over the row's pieces sorted by their left
+end (`coveragePairs`, on the CPU): a piece is tested against those after it
+until one starts at or right of its right end. Two pieces whose x extents only
+touch add no boundary: the x of a point on a piece is rounded within the
+piece's extent, so the pieces' x difference never takes both signs, and only a
+change of sign is a crossing.
 
 For each fill, the CPU computes for every row an upper bound on its fuel from
-the real loop bounds (`coverageWorkBound`: the pairs, the crossings
-`coverageCrossingBound` allows, the boundaries, the pieces in every slab and
-the columns of the window and of every run) and plans the submissions:
+the real loop bounds (`coverageWorkBound`: the pairs the sweep tests, the
+crossings `coveragePairs` allows, the boundaries, the pieces spanning each slab
+and the columns of the window) and plans the submissions. `coverageSlabs` counts
+the pieces spanning each slab between the pieces' ends; each crossing is taken
+to split the deepest slab. A piece cut by `c` slab boundaries strictly inside it
+takes at most `3c` divisions: one for its x there, and one each for a run
+ending and a run starting there.
 
-- every unfinished row gets an equal share of `CoverageLimits::submissionFuel`
-  (2^23), at most `threadFuel` (2^16) and at most what its bound still allows;
+- every unfinished row gets what its bound still allows, at most `threadFuel`
+  (2^16); when those grants together exceed `CoverageLimits::submissionFuel`
+  (2^23), at most an equal share of it;
 - a submission holds rows only while their grants, each with one step of
   overrun, and its painted pixels, one unit each, add up to at most
   `submissionFuel`; paints join the first submission only when its grants
   cover every row's whole bound;
-- each submission is one command buffer, committed and waited for, so a
-  watchdog times each on its own; the kernel's count of the fuel each row
-  spent comes back with its state, and the CPU checks it against the grant
-  and the row's bound, throwing `std::logic_error` if either is exceeded.
+- each submission is one command buffer, so a watchdog times each on its own;
+  the kernel's count of the fuel each row spent comes back with its state, and
+  the CPU checks it against the grant and the row's bound, throwing
+  `std::logic_error` if either is exceeded.
 
 On an Apple M4 Max a thread spends 2^16 fuel in about 25 ms and a full
 submission takes at most about 50 ms; the limits leave a wide margin below
@@ -335,6 +376,29 @@ state readback.
 
 Pixel buffers hold at most `ComputeCanvas::largestPixels` (2^26) pixels, so
 uploads, reads and paint dispatches stay small too.
+
+## Waiting for the GPU
+
+On the device a submission whose grants cover the whole bound of every row still
+unfinished is left running, as is one that only paints: a row granted its bound
+finishes, and it cannot run out of room for crossings, because the kernel tests the
+pairs `coveragePairs` counted by the same comparison. The state of the last nine row
+uploads is kept, and `getMask`, `getBitmap` and `statistics` check it; a
+submission older than that is counted in `CoverageStatistics::uncheckedSubmissions`.
+
+The words the CPU writes for a submission go to memory no submission in flight reads
+(`RotatingBuffer`). `SubmissionQueue` bounds what is in flight: at most 8 submissions
+and 64 MiB of uploads, unless one batch alone uploads more; the memory kept for reuse
+beyond the buffers in use is at most 64 MiB too. Drawing past either limit waits for
+the oldest submission.
+
+Drawing also waits:
+
+- for each coverage submission that cannot grant every row its whole bound;
+- to grow the clip buffer, and to move a saved clip to the CPU and back when the clip
+  slots run out.
+
+`CoverageStatistics::blockingWaits` counts the waits made while drawing.
 
 ## Thin strokes
 

@@ -10,6 +10,11 @@
 #include <optional>
 #include <string>
 
+namespace eacp::GPU
+{
+class Frame;
+}
+
 namespace eacp::CanvasGPU
 {
 struct GradientDraw;
@@ -52,6 +57,15 @@ struct CoverageLimits
 struct CoverageStatistics
 {
     int submissions = 0;
+    int stateReadbacks = 0;
+
+    // Waits for the GPU while drawing, uploads included; those of flush,
+    // getMask, getBitmap and statistics are left out.
+    int blockingWaits = 0;
+
+    // Submissions left running whose rows' state was gone before the canvas was
+    // read, so that their fuel is missing below and was never checked.
+    int uncheckedSubmissions = 0;
 
     // The most fuel granted to one thread, and the most it spent.
     std::int64_t largestGrant = 0;
@@ -62,11 +76,12 @@ struct CoverageStatistics
     std::int64_t largestSubmissionBound = 0;
     std::int64_t largestSubmissionUsed = 0;
 
-    // The longest submission, from commit to completion, and what it spent.
+    // The longest submission that was waited for, from commit to completion, and
+    // what it spent.
     double longestSubmission = 0;
     std::int64_t longestSubmissionUsed = 0;
 
-    // Every submission from commit to completion.
+    // Every submission that was waited for, from commit to completion.
     double coverageSeconds = 0;
 
     // Where a canvas's time went, in seconds: edges flattened, clipped and
@@ -360,12 +375,12 @@ private:
                     const Canvas::PixelBox& box,
                     int fromRow = 0,
                     int toRow = std::numeric_limits<int>::max());
-    void coverMask(const Canvas::MaskWindow& window,
+    void coverRect(const Canvas::RectCoverage& coverage,
                    const Paint& how,
                    const Canvas::PixelBox& box,
                    int fromRow = 0,
                    int toRow = std::numeric_limits<int>::max());
-    void coverBox(const Canvas::MaskWindow& coverage,
+    void coverBox(const Canvas::RectCoverage& coverage,
                   Paint how,
                   const Canvas::PixelBox& frame);
     void enqueue(Fill& fill);
@@ -530,6 +545,14 @@ public:
     void beginLayer();
     void beginLayer(const Canvas::Rect& rect);
     void endLayer();
+
+    // Finishes what was drawn so far; blocks until the GPU has.
+    void flush() const;
+
+    // Submits what was drawn so far, then draws the canvas in a pass of its own: premultiplied, a canvas
+    // pixel to a pixel of the frame from the top left, transparent outside it. Draw
+    // on the canvas before the frame opens or within a Frame::Pause.
+    void drawInto(GPU::Frame& frame, int sampleCount = 1) const;
 
     // Reads the canvas back.
     Canvas::ColorBitmap getBitmap() const;

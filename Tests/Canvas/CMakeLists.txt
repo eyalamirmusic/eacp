@@ -36,7 +36,8 @@ if (TARGET eacp-canvas-gpu)
     target_link_libraries(CanvasComputeReplay PRIVATE eacp-canvas-gpu NanoTest)
 
     add_executable(CanvasComputeBench ComputeBench.cpp)
-    target_link_libraries(CanvasComputeBench PRIVATE eacp-canvas-gpu NanoTest)
+    target_link_libraries(CanvasComputeBench PRIVATE
+            eacp-canvas-gpu eacp-test-support NanoTest)
 
     # The compute canvas against eacp-canvas, byte for byte, on the CPU executor
     # and on the GPU; the device cases print [SKIPPED] with no adapter. The
@@ -45,10 +46,11 @@ if (TARGET eacp-canvas-gpu)
     nano_add_executable(CanvasComputeTests
             NO_MAIN
             SOURCES ComputeTests.cpp ComputeBadInputTests.cpp ComputeBlendTests.cpp
-                ComputeBoundTests.cpp ComputeGradientTests.cpp ComputeImageTests.cpp
+                ComputeBoundTests.cpp ComputeCrossingTests.cpp
+                ComputeGradientTests.cpp ComputeImageTests.cpp
                 ComputeLayerTests.cpp ComputeShadowTests.cpp ComputeThinTests.cpp
-                ComputeTieTests.cpp ComputeTestsMain.cpp
-            TARGETS eacp-canvas-gpu
+                ComputeTieTests.cpp ComputeWaitTests.cpp ComputeTestsMain.cpp
+            TARGETS eacp-canvas-gpu eacp-test-support
             GROUP_BY CASE
             NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|LayerArithmetic|LayerScenes|RandomLayers|ShadowScenes|RandomShadows|RandomImagesPart[1-4]|Image(Neighbours|Reductions|Transforms|Clips)|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial|WideThinLines)$)"
             PROPERTIES SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")

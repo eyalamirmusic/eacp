@@ -4,13 +4,15 @@ add_library(eacp-canvas-gpu STATIC)
 
 target_sources(eacp-canvas-gpu PRIVATE
         BlendKernels.cpp
+        CanvasDisplay.cpp
         ComputeCanvas.cpp
         CoverageKernels.cpp
         GradientKernels.cpp
         ImageKernels.cpp
         ImageReductionKernels.cpp
         LayerKernels.cpp
-        ShadowKernels.cpp)
+        ShadowKernels.cpp
+        SubmissionQueue.cpp)
 
 target_link_libraries(eacp-canvas-gpu PUBLIC eacp-canvas eacp-gpu eacp-cpu-compute)
 

@@ -57,25 +57,37 @@ Mask rasterizeFillRect(const Rect& rect,
                        int height,
                        const std::optional<PixelBox>& shadowedClip = {});
 
-// The part of a width x height coverage mask that holds every pixel other
-// than zero: `mask`, its top-left pixel at column `left` and row `top` from
-// the top; an empty mask when every pixel is zero.
-struct MaskWindow
+// The 8-bit coverage of a column or a row of pixels along its own axis; `widened`
+// is what counts where the other axis is full.
+struct LineCoverage
 {
-    Mask mask;
+    int plain = 0;
+    int widened = 0;
+};
+
+// The coverage of the pixel where a column and a row, in either order, cross.
+int crossedCoverage(const LineCoverage& column, const LineCoverage& row);
+
+// The mask of a function above as its columns and its rows from the top, the first
+// of them at column `left` and row `top` of the mask.
+struct RectCoverage
+{
+    Vector<LineCoverage> columns;
+    Vector<LineCoverage> rows;
     int left = 0;
     int top = 0;
 };
 
-// The functions above, each giving the same pixels within its window only.
-MaskWindow rasterizeBoxWindow(const SubpixelBox& box, int width, int height);
-MaskWindow rasterizeFillRectWindow(const Rect& rect, int width, int height);
-MaskWindow rasterizeBoxWindow(const SubpixelBox& box,
-                              const Rect& clip,
-                              int width,
-                              int height);
-MaskWindow rasterizeFillRectWindow(const Rect& rect,
-                                   const Rect& clip,
-                                   int width,
-                                   int height);
+RectCoverage coverageOfBox(const SubpixelBox& box, int width, int height);
+RectCoverage coverageOfFillRect(const Rect& rect, const PixelBox& box, int height);
+RectCoverage coverageOfBox(const SubpixelBox& box,
+                           const Rect& clip,
+                           int width,
+                           int height,
+                           const std::optional<PixelBox>& shadowedClip = {});
+RectCoverage coverageOfFillRect(const Rect& rect,
+                                const Rect& clip,
+                                int width,
+                                int height,
+                                const std::optional<PixelBox>& shadowedClip = {});
 } // namespace eacp::Canvas

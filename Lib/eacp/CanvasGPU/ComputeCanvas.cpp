@@ -1,10 +1,12 @@
 #include "ComputeCanvas.h"
+#include "CanvasDisplay.h"
 #include "CoverageKernels.h"
 #include "Elapsed.h"
 #include "GradientKernels.h"
 #include "ImageKernels.h"
 #include "LayerKernels.h"
 #include "ShadowKernels.h"
+#include "SubmissionQueue.h"
 
 #include <eacp/Canvas/ImageCaster.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
@@ -53,7 +55,7 @@ struct ComputeCanvas::TargetPixels
 
 // One paint dispatch series: pixels [first, first + count) of a rectangle of
 // the canvas (rows from the top), whose coverage within the window comes from
-// the kernel's coverage or the uploaded words at `base`.
+// the kernel's coverage or a rectangle's uploaded lineWords at `base`.
 // A gradient: that rectangle, counted in the target's own box, its record at word
 // `base` of the gradient records.
 // A hairline: the kernel's items [first, first + count) of a thin stroke's block at
@@ -144,6 +146,7 @@ void setPaint(Kernel& kernel, const PaintCall& paint, std::int64_t first)
     kernel.windowWidth = (unsigned) paint.windowWidth;
     kernel.windowRows = (unsigned) paint.windowRows;
     kernel.coverageBase = paint.base;
+    kernel.coverageIsLines = paint.uploaded ? 1u : 0u;
     kernel.mode = paint.how.mode;
     kernel.clipRule = paint.how.clipRule;
     kernel.color = paint.how.color;
@@ -324,13 +327,26 @@ bool isSecondReduction(const PaintCall& call)
 }
 } // namespace
 
+// The coverage of one submission: the slots it runs and the fuel each may spend, as
+// the kernel's items, every slot's work bound before it, the pixels painted with it
+// and the upload that holds the rows' state.
+struct GrantedRows
+{
+    std::int64_t grantOf(int item) const { return items[2 * item + 1]; }
+
+    Vector<std::uint32_t> items;
+    Vector<double> bounds;
+    std::int64_t paintPixels = 0;
+    std::int64_t state = 0;
+};
+
 struct ComputeCanvas::Engine
 {
     virtual ~Engine() = default;
 
     // The rows of the next submissions, their state zeroed, the coverage words
     // they write (kept from earlier submissions when it does not grow), the
-    // coverage words uploaded from the CPU and thin strokes' blocks (kept when
+    // words uploaded from the CPU and thin strokes' blocks (kept when
     // there are none).
     virtual void upload(const Vector<std::int32_t>& pieces,
                         const Vector<std::uint32_t>& rows,
@@ -340,12 +356,23 @@ struct ComputeCanvas::Engine
                         const Vector<std::uint32_t>& uploaded,
                         const Vector<std::uint32_t>& hairline) = 0;
 
-    // One submission: the coverage kernel over `items`, then every paint in
-    // order; waits for it and returns its seconds, commit to completion.
-    virtual double submit(const Vector<std::uint32_t>& items,
-                          const Vector<PaintCall>& paints) = 0;
+    // Whether a submission can be left running.
+    virtual bool runsAhead() const { return false; }
 
-    virtual Vector<std::int32_t> readState(int slots) = 0;
+    // One submission: the coverage kernel over `items`, then every paint in
+    // order. Waits for it and returns its seconds, commit to completion; or where
+    // the engine runs ahead and `waits` is not asked for, returns zero at once.
+    virtual double submit(const Vector<std::uint32_t>& items,
+                          const Vector<PaintCall>& paints,
+                          bool waits) = 0;
+
+    // Waits for every submission so far.
+    virtual void finish() {}
+
+    // Uploads of row state are numbered; those before the last are held for a while.
+    virtual std::int64_t lastState() const { return 0; }
+    virtual bool holdsState(std::int64_t) const { return true; }
+    virtual Vector<std::int32_t> readState(std::int64_t upload, int slots) = 0;
 
     // Gradient records and ramps (the dither ranks first) for the next
     // submissions; kept when there are no records.
@@ -366,8 +393,19 @@ struct ComputeCanvas::Engine
     virtual void addSurface(std::int64_t words) = 0;
     virtual Vector<std::uint32_t> readTarget() = 0;
 
-    // GPU seconds the API reported for the submissions so far.
-    double gpuSeconds = 0;
+    // The canvas's pixels on GPU::Device::shared(), as of the call.
+    virtual const GPU::Buffer& targetBuffer() = 0;
+
+    // Waits for the GPU that finish and readTarget did not ask for.
+    virtual int blockingWaits() const { return 0; }
+
+    // GPU seconds the API reported for the submissions seen to finish.
+    virtual double gpuSeconds() const { return 0; }
+
+    CanvasDisplay display;
+
+    // Submissions of rows left running, whose state is still to be checked.
+    Vector<GrantedRows> unchecked;
 };
 
 namespace
@@ -420,7 +458,8 @@ public:
     }
 
     double submit(const Vector<std::uint32_t>& items,
-                  const Vector<PaintCall>& paints) override
+                  const Vector<PaintCall>& paints,
+                  bool) override
     {
         auto started = Time::Instant::now();
 
@@ -442,7 +481,7 @@ public:
         return secondsSince(started);
     }
 
-    Vector<std::int32_t> readState(int) override { return state; }
+    Vector<std::int32_t> readState(std::int64_t, int) override { return state; }
 
     void uploadGradients(const Vector<std::uint32_t>& records,
                          const Vector<std::uint32_t>& ramps) override
@@ -484,6 +523,17 @@ public:
     }
 
     Vector<std::uint32_t> readTarget() override { return surfaces[0]; }
+
+    const GPU::Buffer& targetBuffer() override
+    {
+        auto& device = GPU::Device::shared();
+        const auto& words = surfaces[0];
+
+        uploadedTarget.emplace(
+            words.empty() ? device.makeBuffer(4)
+                          : device.makeBuffer(words, GPU::BufferUsage::Storage));
+        return *uploadedTarget;
+    }
 
 private:
     template <typename Kernel>
@@ -752,40 +802,7 @@ private:
     Vector<std::uint32_t> uploaded;
     Vector<std::uint32_t> clip;
     Vector<Vector<std::uint32_t>> surfaces;
-};
-
-// A buffer that grows as needed and is otherwise reused.
-struct GrowingBuffer
-{
-    explicit GrowingBuffer(GPU::Device& device)
-        : buffer(device.makeBuffer(smallest))
-    {
-    }
-
-    // A whole uint4, which a kernel may read at index 0.
-    static constexpr std::int64_t smallest = 16;
-
-    void reserve(GPU::Device& device, std::int64_t bytes)
-    {
-        if (bytes > capacity)
-        {
-            buffer = device.makeBuffer(bytes);
-            capacity = bytes;
-        }
-    }
-
-    template <typename T>
-    void write(GPU::Device& device, const Vector<T>& values)
-    {
-        if (values.empty())
-            return;
-
-        reserve(device, 4 * values.size());
-        buffer.update(values.data(), 4 * values.size());
-    }
-
-    GPU::Buffer buffer;
-    std::int64_t capacity = smallest;
+    std::optional<GPU::Buffer> uploadedTarget;
 };
 
 class DeviceEngine final : public ComputeCanvas::Engine
@@ -796,31 +813,32 @@ public:
         , height(heightToUse)
         , device(GPU::Device::shared())
         , pixelBytes(4 * std::max(width * height, 1))
+        , queue(device)
         , clip(device.makeBuffer(pixelBytes))
-        , pieces(device)
-        , rows(device)
-        , items(device)
+        , pieces(device, queue, spareMemory)
+        , rows(device, queue, spareMemory)
+        , items(device, queue, spareMemory)
         , scratch(device)
-        , state(device)
+        , state(device, queue, spareMemory, SubmissionQueue::mostInFlight)
         , coverage(device)
-        , uploaded(device)
-        , gradientRecords(device)
-        , gradientRamps(device)
-        , hairline(device)
+        , uploaded(device, queue, spareMemory)
+        , gradientRecords(device, queue, spareMemory)
+        , gradientRamps(device, queue, spareMemory)
+        , hairline(device, queue, spareMemory)
         , sums(device.makeBuffer(4 * hairlineSumWords))
     {
-        auto zeros = Vector<std::uint32_t> {};
-        zeros.resize(std::max(width * height, 1), 0u);
-        clip.update(zeros.data(), pixelBytes);
+        auto blank = Vector<std::uint32_t> {};
+        blank.resize(std::max(width * height, 1), 0u);
+        clip.updateUnordered(blank.data(), pixelBytes);
         surfaces.add(device.makeBuffer(pixelBytes));
-        surfaces[0].update(zeros.data(), pixelBytes);
+        surfaces[0].updateUnordered(blank.data(), pixelBytes);
         auto record = Vector<std::uint32_t> {};
         record.resize(gradientRecordWords, 0u);
         uploadGradients(record, gradientDitherWordsOf());
         auto table = Vector<std::uint32_t> {};
         table.resize(hairlineTableWords, 0u);
-        hairline.write(device, table);
-        sums.update(table.data(), 4 * hairlineSumWords);
+        hairline.write(table);
+        sums.updateUnordered(table.data(), 4 * hairlineSumWords);
         coverageKernel.prepare(device);
         paintKernel.prepare(device);
         gradientKernel.prepare(device);
@@ -835,25 +853,27 @@ public:
                 const Vector<std::uint32_t>& uploadedToUse,
                 const Vector<std::uint32_t>& hairlineToUse) override
     {
-        pieces.write(device, piecesToUse);
-        rows.write(device, rowsToUse);
-        uploaded.write(device, uploadedToUse);
-        hairline.write(device, hairlineToUse);
+        pieces.write(piecesToUse);
+        rows.write(rowsToUse);
+        uploaded.write(uploadedToUse);
+        hairline.write(hairlineToUse);
         scratch.reserve(device, 4 * std::max(scratchWords, std::int64_t {1}));
         coverage.reserve(device, 4 * std::max(coverageWords, std::int64_t {1}));
 
         if (slots > 0)
         {
             zeros.resize(std::max(zeros.size(), slots * coverageStateWords), 0);
-            state.reserve(device, 4 * slots * coverageStateWords);
-            state.buffer.update(zeros.data(), 4 * slots * coverageStateWords);
+            state.writeBytes(zeros.data(), 4 * slots * coverageStateWords);
         }
     }
 
+    bool runsAhead() const override { return true; }
+
     double submit(const Vector<std::uint32_t>& itemsToUse,
-                  const Vector<PaintCall>& paints) override
+                  const Vector<PaintCall>& paints,
+                  bool waits) override
     {
-        items.write(device, itemsToUse);
+        items.write(itemsToUse);
 
         auto prepareFor = [&](auto& kernel, bool (*isDrawnBy)(const PaintCall&))
         {
@@ -875,17 +895,17 @@ public:
         prepareFor(secondReductionKernel, isSecondReduction);
 
         auto started = Time::Instant::now();
-        auto commands = device.makeCommandBuffer();
+        auto submission = makeOwned<SubmissionQueue::Submission>(device);
 
         {
-            auto pass = commands.beginCompute("canvas");
+            auto pass = submission->commands.beginCompute("canvas");
 
             if (!itemsToUse.empty())
             {
-                coverageKernel.pieces = pieces.buffer;
-                coverageKernel.rows = rows.buffer;
-                coverageKernel.items = items.buffer;
-                coverageKernel.state = state.buffer;
+                coverageKernel.pieces = pieces.get();
+                coverageKernel.rows = rows.get();
+                coverageKernel.items = items.get();
+                coverageKernel.state = state.get();
                 coverageKernel.scratch = scratch.buffer;
                 coverageKernel.coverage = coverage.buffer;
                 pass.dispatch(coverageKernel, itemsToUse.size() / 2);
@@ -895,16 +915,35 @@ public:
                 dispatch(pass, paint);
         }
 
-        commands.commit();
-        gpuSeconds += commands.timings().milliseconds / 1000;
+        queue.submit(std::move(submission));
+
+        if (!waits)
+            return 0;
+
+        queue.noteWait();
+        queue.finish();
         return secondsSince(started);
     }
 
-    Vector<std::int32_t> readState(int slots) override
+    void finish() override { queue.finish(); }
+    int blockingWaits() const override { return queue.waits(); }
+    double gpuSeconds() const override { return queue.gpuSeconds(); }
+
+    std::int64_t lastState() const override { return state.lastWrite(); }
+
+    bool holdsState(std::int64_t upload) const override
+    {
+        return state.findWrite(upload) != nullptr;
+    }
+
+    Vector<std::int32_t> readState(std::int64_t upload, int slots) override
     {
         auto words = Vector<std::int32_t> {};
         words.resize(std::max(slots, 1) * coverageStateWords, 0);
-        state.buffer.read(words.data(), 4 * words.size());
+
+        if (auto* held = state.findWrite(upload))
+            held->read(words.data(), 4 * words.size());
+
         return words;
     }
 
@@ -914,26 +953,27 @@ public:
         if (records.empty())
             return;
 
-        gradientRecords.write(device, records);
-        gradientRamps.write(device, ramps);
+        gradientRecords.write(records);
+        gradientRamps.write(ramps);
     }
 
     void growSums(std::int64_t words) override
     {
-        auto zeros = Vector<std::uint32_t> {};
-        zeros.resize((int) std::max<std::int64_t>(words, hairlineSumWords), 0u);
-        sums = device.makeBuffer(4 * zeros.size());
-        sums.update(zeros.data(), 4 * zeros.size());
+        auto blank = Vector<std::uint32_t> {};
+        blank.resize((int) std::max<std::int64_t>(words, hairlineSumWords), 0u);
+        sums = device.makeBuffer(4 * blank.size());
+        sums.updateUnordered(blank.data(), 4 * blank.size());
     }
 
     void growClip(std::int64_t words) override
     {
         auto kept = Vector<std::uint32_t> {};
         kept.resize((int) clipWords, 0u);
+        queue.noteWait();
         clip.read(kept.data(), 4 * clipWords);
         kept.resize((int) words, 0u);
         clip = device.makeBuffer(4 * words);
-        clip.update(kept.data(), 4 * words);
+        clip.updateUnordered(kept.data(), 4 * words);
         clipWords = words;
     }
 
@@ -943,15 +983,24 @@ public:
         words.resize(count, 0u);
 
         if (count > 0)
+        {
+            queue.noteWait();
             clip.read(words.data(), 4 * (std::int64_t) count, 4 * first);
+        }
 
         return words;
     }
 
     void writeClip(std::int64_t first, const Vector<std::uint32_t>& words) override
     {
-        if (!words.empty())
-            clip.update(words.data(), 4 * words.size(), 4 * first);
+        if (words.empty())
+            return;
+
+        // Buffer::update waits on some backends.
+        if (queue.completed() < queue.submitted())
+            queue.noteWait();
+
+        clip.update(words.data(), 4 * words.size(), 4 * first);
     }
 
     void addSurface(std::int64_t words) override
@@ -960,6 +1009,8 @@ public:
     }
 
     Vector<std::uint32_t> readTarget() override { return read(surfaces[0]); }
+
+    const GPU::Buffer& targetBuffer() override { return surfaces[0]; }
 
 private:
     void dispatch(GPU::ComputePass& pass, const PaintCall& paint)
@@ -1020,7 +1071,7 @@ private:
 
     void dispatchHairline(GPU::ComputePass& pass, const PaintCall& paint)
     {
-        hairlineKernel.hairline = hairline.buffer;
+        hairlineKernel.hairline = hairline.get();
         hairlineKernel.sums = sums;
 
         auto dispatchPart = [&](std::int64_t first, int threads)
@@ -1038,7 +1089,7 @@ private:
             case BlurSource::clip:
                 return clip;
             case BlurSource::uploaded:
-                return uploaded.buffer;
+                return uploaded.get();
             case BlurSource::layer:
                 break;
         }
@@ -1049,7 +1100,7 @@ private:
     template <typename Kernel>
     void dispatchBlur(GPU::ComputePass& pass, Kernel& kernel, const PaintCall& paint)
     {
-        kernel.weights = uploaded.buffer;
+        kernel.weights = uploaded.get();
         kernel.coverage = coverage.buffer;
 
         auto dispatchPart = [&](std::int64_t first, int threads)
@@ -1065,7 +1116,7 @@ private:
                            Kernel& kernel,
                            const PaintCall& paint)
     {
-        kernel.uploaded = uploaded.buffer;
+        kernel.uploaded = uploaded.get();
         kernel.reduced = coverage.buffer;
 
         auto dispatchPart = [&](std::int64_t first, int threads)
@@ -1109,8 +1160,8 @@ private:
     void
         dispatchImage(GPU::ComputePass& pass, Kernel& kernel, const PaintCall& paint)
     {
-        kernel.image = uploaded.buffer;
-        kernel.samples = paint.uploaded ? uploaded.buffer : coverage.buffer;
+        kernel.image = uploaded.get();
+        kernel.samples = paint.uploaded ? uploaded.get() : coverage.buffer;
         kernel.clip = clip;
         kernel.target = surfaces[paint.target.surface];
 
@@ -1126,11 +1177,11 @@ private:
     void
         dispatchPaint(GPU::ComputePass& pass, Kernel& kernel, const PaintCall& paint)
     {
-        kernel.coverage = paint.uploaded ? uploaded.buffer : coverage.buffer;
+        kernel.coverage = paint.uploaded ? uploaded.get() : coverage.buffer;
         kernel.clip = clip;
         kernel.target = surfaces[paint.target.surface];
         kernel.sums = sums;
-        kernel.hairline = hairline.buffer;
+        kernel.hairline = hairline.get();
 
         auto dispatch = [&](std::int64_t first, int threads)
         {
@@ -1145,8 +1196,8 @@ private:
                           Kernel& kernel,
                           const PaintCall& paint)
     {
-        kernel.records = gradientRecords.buffer;
-        kernel.ramps = gradientRamps.buffer;
+        kernel.records = gradientRecords.get();
+        kernel.ramps = gradientRamps.get();
         kernel.clip = clip;
         kernel.target = surfaces[paint.target.surface];
 
@@ -1174,18 +1225,20 @@ private:
     GPU::Device& device;
     std::int64_t pixelBytes;
     std::int64_t clipWords = pixelBytes / 4;
+    SubmissionQueue queue;
+    SpareMemory spareMemory;
     GPU::Buffer clip;
     Vector<GPU::Buffer> surfaces;
-    GrowingBuffer pieces;
-    GrowingBuffer rows;
-    GrowingBuffer items;
+    RotatingBuffer pieces;
+    RotatingBuffer rows;
+    RotatingBuffer items;
     GrowingBuffer scratch;
-    GrowingBuffer state;
+    RotatingBuffer state;
     GrowingBuffer coverage;
-    GrowingBuffer uploaded;
-    GrowingBuffer gradientRecords;
-    GrowingBuffer gradientRamps;
-    GrowingBuffer hairline;
+    RotatingBuffer uploaded;
+    RotatingBuffer gradientRecords;
+    RotatingBuffer gradientRamps;
+    RotatingBuffer hairline;
     GPU::Buffer sums;
     Vector<std::int32_t> zeros;
     CoverageKernel coverageKernel;
@@ -1285,26 +1338,26 @@ Rect rectWithin(const Rect& rect, const BitmapPlace& place)
 
 // A box fill's coverage of the frame, inside a clip of rects alone where there is
 // one. The rule for a shape with a shadow needs every pixel of the frame.
-MaskWindow boxCoverage(const SubpixelBox& box,
-                       const std::optional<Rect>& clip,
-                       const BitmapPlace& frame,
-                       const std::optional<PixelBox>& shadowedClip)
+RectCoverage boxCoverage(const SubpixelBox& box,
+                         const std::optional<Rect>& clip,
+                         const BitmapPlace& frame,
+                         const std::optional<PixelBox>& shadowedClip)
 {
     auto within = boxWithin(box, frame);
 
     if (!clip)
-        return rasterizeBoxWindow(within, frame.width(), frame.height());
+        return coverageOfBox(within, frame.width(), frame.height());
 
     auto clipWithin = rectWithin(*clip, frame);
 
-    if (shadowedClip && !isWholePixels(box) && !hasWholeSides(clipWithin))
-        return {rasterizeBox(within,
+    if (shadowedClip && !isWholePixels(box))
+        return coverageOfBox(within,
                              clipWithin,
                              frame.width(),
                              frame.height(),
-                             frame.toBitmap(*shadowedClip))};
+                             frame.toBitmap(*shadowedClip));
 
-    return rasterizeBoxWindow(within, clipWithin, frame.width(), frame.height());
+    return coverageOfBox(within, clipWithin, frame.width(), frame.height());
 }
 
 // Columns or rows of [from, to) a side falls in, one more on each side.
@@ -1314,11 +1367,8 @@ int pixelAround(double side, int from, int to)
 }
 
 // rasterizeFillRect's coverage of the frame.
-MaskWindow rectCoverage(const Rect& rect, const BitmapPlace& frame)
+RectCoverage rectCoverage(const Rect& rect, const BitmapPlace& frame)
 {
-    if (frame.isWholeCanvas())
-        return rasterizeFillRectWindow(rect, frame.width(), frame.height());
-
     constexpr auto margin = 2.0;
     const auto& box = frame.box;
     auto r = quantizedFillRect(rect);
@@ -1332,15 +1382,16 @@ MaskWindow rectCoverage(const Rect& rect, const BitmapPlace& frame)
     if (around.left >= around.right || around.top >= around.bottom)
         return {};
 
-    return {rasterizeFillRect(rect, around, frame.canvasHeight),
-            around.left - box.left,
-            around.top - box.top};
+    auto coverage = coverageOfFillRect(rect, around, frame.canvasHeight);
+    coverage.left = around.left - box.left;
+    coverage.top = around.top - box.top;
+    return coverage;
 }
 
-MaskWindow rectCoverage(const Rect& rect,
-                        const std::optional<Rect>& clip,
-                        const BitmapPlace& frame,
-                        const std::optional<PixelBox>& shadowedClip)
+RectCoverage rectCoverage(const Rect& rect,
+                          const std::optional<Rect>& clip,
+                          const BitmapPlace& frame,
+                          const std::optional<PixelBox>& shadowedClip)
 {
     if (!clip)
         return rectCoverage(rect, frame);
@@ -1348,15 +1399,36 @@ MaskWindow rectCoverage(const Rect& rect,
     auto within = rectWithin(rect, frame);
     auto clipWithin = rectWithin(*clip, frame);
 
-    if (shadowedClip && !hasWholeSides(clipWithin))
-        return {rasterizeFillRect(within,
+    if (shadowedClip)
+        return coverageOfFillRect(within,
                                   clipWithin,
                                   frame.width(),
                                   frame.height(),
-                                  frame.toBitmap(*shadowedClip))};
+                                  frame.toBitmap(*shadowedClip));
 
-    return rasterizeFillRectWindow(
-        within, clipWithin, frame.width(), frame.height());
+    return coverageOfFillRect(within, clipWithin, frame.width(), frame.height());
+}
+
+bool isBlankAcross(const LineCoverage& line, std::span<const LineCoverage> crossing)
+{
+    auto isBlank = [&](const LineCoverage& other)
+    { return crossedCoverage(line, other) == 0; };
+
+    return (line.plain == 0 && line.widened == 0)
+           || std::all_of(crossing.begin(), crossing.end(), isBlank);
+}
+
+// `lines` without those at its ends that are blank all across `crossing`.
+std::span<const LineCoverage> trimmed(std::span<const LineCoverage> lines,
+                                      std::span<const LineCoverage> crossing)
+{
+    while (!lines.empty() && isBlankAcross(lines.front(), crossing))
+        lines = lines.subspan(1);
+
+    while (!lines.empty() && isBlankAcross(lines.back(), crossing))
+        lines = lines.first(lines.size() - 1);
+
+    return lines;
 }
 
 Path moved(const Path& path, const ShadowShift& shift)
@@ -1422,7 +1494,7 @@ std::optional<SubpixelBox> boxRouteOf(const Path& path,
 
 // One fill or clip as it waits: the band of rows (from the bottom) and the
 // window of columns of `box` where its coverage can be other than zero, and either
-// the edge pieces for the kernel or coverage the CPU worked out.
+// the edge pieces for the kernel or a rectangle's lineWords.
 struct ComputeCanvas::Fill
 {
     Paint how;
@@ -1434,6 +1506,9 @@ struct ComputeCanvas::Fill
     int columns = 0;
     const EdgePieces* edges = nullptr;
     Vector<std::uint32_t> uploaded;
+
+    // coveragePairs' indices, row after row of the band.
+    Vector<std::int32_t> byLeft;
 
     // Per row of the band.
     Vector<std::int64_t> crossings;
@@ -1515,6 +1590,12 @@ struct ComputeCanvas::Batch
             for (auto i: order)
                 pieces.add(i);
 
+            const auto& starts = fill.edges->rowStarts;
+            auto byLeftAt = starts[row] - starts[fill.firstRow];
+
+            for (auto i = 0; i < rowPieces.size(); ++i)
+                pieces.add(fill.byLeft[byLeftAt + i]);
+
             for (auto value:
                  {first,
                   (std::uint32_t) rowPieces.size(),
@@ -1576,12 +1657,6 @@ bool ComputeCanvas::Paint::paints() const
            || mode == PaintKernel::ribbonMode;
 }
 
-const CoverageStatistics& ComputeCanvas::statistics() const
-{
-    flush();
-    return stats;
-}
-
 namespace
 {
 // The coverage of a fill, its window on the canvas; what it paints is still to be
@@ -1613,15 +1688,18 @@ void paintBox(PaintCall& paint, const PixelBox& box)
 
 void recordSubmission(CoverageStatistics& stats,
                       const CoverageLimits& limits,
-                      double seconds,
-                      std::int64_t bound,
-                      std::int64_t used)
+                      std::int64_t bound)
 {
     require(bound <= limits.submissionFuel,
             "eacp-canvas-gpu: submission bound exceeded");
     ++stats.submissions;
-    stats.coverageSeconds += seconds;
     stats.largestSubmissionBound = std::max(stats.largestSubmissionBound, bound);
+}
+
+// `seconds`: zero for a submission that was not waited for.
+void recordWork(CoverageStatistics& stats, double seconds, std::int64_t used)
+{
+    stats.coverageSeconds += seconds;
     stats.largestSubmissionUsed = std::max(stats.largestSubmissionUsed, used);
 
     if (seconds > stats.longestSubmission)
@@ -1631,15 +1709,88 @@ void recordSubmission(CoverageStatistics& stats,
     }
 }
 
-double submitCounted(ComputeCanvas::Engine& engine,
-                     CoverageStatistics& stats,
-                     const Vector<std::uint32_t>& items,
-                     const Vector<PaintCall>& paints)
+Vector<std::int32_t> readState(ComputeCanvas::Engine& engine,
+                               CoverageStatistics& stats,
+                               const GrantedRows& granted)
 {
-    auto gpuBefore = engine.gpuSeconds;
-    auto seconds = engine.submit(items, paints);
-    stats.gpuSeconds += engine.gpuSeconds - gpuBefore;
-    return seconds;
+    auto started = Time::Instant::now();
+    auto state = engine.readState(granted.state, granted.bounds.size());
+    stats.readbackSeconds += secondsSince(started);
+    ++stats.stateReadbacks;
+    return state;
+}
+
+bool isFinished(const Vector<std::int32_t>& state, int slot)
+{
+    return state[slot * coverageStateWords + coveragePhaseWord] == coverageDone;
+}
+
+std::int64_t fuelSpentBy(const Vector<std::int32_t>& state, int slot)
+{
+    return state[slot * coverageStateWords + coverageUsedWord];
+}
+
+// Checks what the submission's rows spent against their grants and bounds; returns
+// what the submission spent.
+std::int64_t checkedFuel(CoverageStatistics& stats,
+                         const GrantedRows& granted,
+                         const Vector<std::int32_t>& state)
+{
+    auto total = granted.paintPixels;
+
+    for (auto k = 0; k < granted.items.size() / 2; ++k)
+    {
+        auto slot = (int) granted.items[2 * k];
+        auto grant = granted.grantOf(k);
+        auto used = fuelSpentBy(state, slot);
+        auto phase = state[slot * coverageStateWords + coveragePhaseWord];
+
+        require(phase != coverageOverflow,
+                "eacp-canvas-gpu: a row found more crossings than its bound");
+        require(used >= 0 && used < grant + CoverageCost::maxStep,
+                "eacp-canvas-gpu: a thread overran its fuel");
+        require(isFinished(state, slot) || (double) grant < granted.bounds[slot],
+                "eacp-canvas-gpu: a row exceeded its work bound");
+
+        total += used;
+        stats.largestGrant = std::max(stats.largestGrant, grant);
+        stats.largestThreadUsed = std::max(stats.largestThreadUsed, used);
+    }
+
+    return total;
+}
+
+void checkLater(ComputeCanvas::Engine& engine,
+                CoverageStatistics& stats,
+                GrantedRows granted)
+{
+    auto& unchecked = engine.unchecked;
+
+    while (!unchecked.empty() && !engine.holdsState(unchecked.front().state))
+    {
+        unchecked.removeAt(0);
+        ++stats.uncheckedSubmissions;
+    }
+
+    unchecked.add(std::move(granted));
+}
+
+// Waits for the GPU, then checks the rows of the submissions left running.
+void settle(ComputeCanvas::Engine& engine, CoverageStatistics& stats)
+{
+    engine.finish();
+
+    for (const auto& granted: std::exchange(engine.unchecked, {}))
+    {
+        if (!engine.holdsState(granted.state))
+        {
+            ++stats.uncheckedSubmissions;
+            continue;
+        }
+
+        auto state = readState(engine, stats, granted);
+        recordWork(stats, 0, checkedFuel(stats, granted, state));
+    }
 }
 
 // Paints of at most submissionFuel pixels in all, in one submission.
@@ -1649,16 +1800,18 @@ void paintAll(ComputeCanvas::Engine& engine,
               const Vector<PaintCall>& paints,
               std::int64_t pixels)
 {
-    auto seconds = submitCounted(engine, stats, {}, paints);
-    recordSubmission(stats, limits, seconds, pixels, pixels);
+    recordSubmission(stats, limits, pixels);
+    recordWork(stats, engine.submit({}, paints, false), pixels);
 }
 
 // Runs the uploaded rows to the end. Each submission grants every unfinished
-// row an equal share of the submission's fuel, at most threadFuel and never
-// more than the row's remaining work bound, and holds only as many rows as the
-// submission's bound allows. After each submission the kernel's own count of
-// what each row spent comes back and is checked against its grant and the
-// work bound. The paints join the first submission when its grants cover
+// row its remaining work bound, at most threadFuel; when those exceed the
+// submission's fuel, at most an equal share of it, and holds only as many rows
+// as the submission's bound allows. A submission whose grants cover every unfinished
+// row's whole bound is the last, and is left running where the engine runs ahead. After
+// any other the kernel's own count of what each row spent comes back and is checked
+// against its grant and the work bound. The paints join the first submission when its
+// grants cover
 // every row's whole bound and the submission's bound allows them; returns
 // whether they did.
 bool coverRows(ComputeCanvas::Engine& engine,
@@ -1679,11 +1832,23 @@ bool coverRows(ComputeCanvas::Engine& engine,
 
     while (unfinished > 0)
     {
-        auto share = std::clamp(limits.submissionFuel / unfinished - maxStep,
-                                std::int64_t {1},
-                                limits.threadFuel);
-        auto items = Vector<std::uint32_t> {};
-        auto grants = Vector<std::int64_t> {};
+        auto wholeOf = [&](int slot)
+        { return (std::int64_t) std::max(1.0, std::ceil(remaining[slot])); };
+
+        auto fullGrants = std::int64_t {0};
+
+        for (auto slot = 0; slot < slots; ++slot)
+            if (!done[slot])
+                fullGrants += std::min(limits.threadFuel, wholeOf(slot)) + maxStep;
+
+        auto equalShare = std::clamp(limits.submissionFuel / unfinished - maxStep,
+                                     std::int64_t {1},
+                                     limits.threadFuel);
+        auto share =
+            fullGrants <= limits.submissionFuel ? limits.threadFuel : equalShare;
+        auto granted = GrantedRows {};
+        granted.bounds = remaining;
+        granted.state = engine.lastState();
         auto bound = std::int64_t {0};
         auto coversAll = true;
 
@@ -1692,7 +1857,7 @@ bool coverRows(ComputeCanvas::Engine& engine,
             if (done[slot])
                 continue;
 
-            auto whole = (std::int64_t) std::max(1.0, std::ceil(remaining[slot]));
+            auto whole = wholeOf(slot);
             auto grant = std::min(share, whole);
 
             if (bound + grant + maxStep > limits.submissionFuel)
@@ -1702,61 +1867,60 @@ bool coverRows(ComputeCanvas::Engine& engine,
             }
 
             coversAll = coversAll && grant >= whole;
-            items.add((std::uint32_t) slot);
-            items.add((std::uint32_t) grant);
-            grants.add(grant);
+            granted.items.add((std::uint32_t) slot);
+            granted.items.add((std::uint32_t) grant);
             bound += grant + maxStep;
         }
 
-        require(!grants.empty(), "eacp-canvas-gpu: a submission holds no row");
+        require(!granted.items.empty(),
+                "eacp-canvas-gpu: a submission holds no row");
 
         auto withPaints = first && !paints.empty() && coversAll
                           && bound + paintPixels <= limits.submissionFuel;
-        auto seconds = submitCounted(
-            engine, stats, items, withPaints ? paints : Vector<PaintCall> {});
-        auto readStarted = Time::Instant::now();
-        auto state = engine.readState(slots);
-        stats.readbackSeconds += secondsSince(readStarted);
-        auto submissionUsed = withPaints ? paintPixels : std::int64_t {0};
+        granted.paintPixels = withPaints ? paintPixels : 0;
+        painted = painted || withPaints;
+        first = false;
 
-        for (auto k = 0; k < grants.size(); ++k)
+        auto isLeftRunning = coversAll && engine.runsAhead();
+        recordSubmission(stats, limits, bound + granted.paintPixels);
+        auto seconds = engine.submit(granted.items,
+                                     withPaints ? paints : Vector<PaintCall> {},
+                                     !isLeftRunning);
+
+        if (isLeftRunning)
         {
-            auto slot = (int) items[2 * k];
-            auto at = slot * coverageStateWords;
-            auto used = (std::int64_t) state[at + coverageUsedWord];
-            auto finished = state[at + coveragePhaseWord] == coverageDone;
+            checkLater(engine, stats, std::move(granted));
+            break;
+        }
 
-            require(state[at + coveragePhaseWord] != coverageOverflow,
-                    "eacp-canvas-gpu: a row found more crossings than its bound");
-            require(used >= 0 && used < grants[k] + maxStep,
-                    "eacp-canvas-gpu: a thread overran its fuel");
-            require(finished || (double) grants[k] < remaining[slot],
-                    "eacp-canvas-gpu: a row exceeded its work bound");
+        auto state = readState(engine, stats, granted);
+        recordWork(stats, seconds, checkedFuel(stats, granted, state));
 
-            remaining[slot] -= (double) used;
-            submissionUsed += used;
-            stats.largestGrant = std::max(stats.largestGrant, grants[k]);
-            stats.largestThreadUsed = std::max(stats.largestThreadUsed, used);
+        for (auto k = 0; k < granted.items.size() / 2; ++k)
+        {
+            auto slot = (int) granted.items[2 * k];
+            remaining[slot] -= (double) fuelSpentBy(state, slot);
 
-            if (finished)
+            if (isFinished(state, slot))
             {
                 done[slot] = true;
                 --unfinished;
             }
         }
-
-        recordSubmission(stats,
-                         limits,
-                         seconds,
-                         bound + (withPaints ? paintPixels : 0),
-                         submissionUsed);
-        painted = painted || withPaints;
-        first = false;
     }
 
     return painted;
 }
 } // namespace
+
+const CoverageStatistics& ComputeCanvas::statistics() const
+{
+    flush();
+    settle(*engine, stats);
+    stats.gpuSeconds = engine->gpuSeconds();
+    stats.blockingWaits = engine->blockingWaits();
+    return stats;
+}
 
 void ComputeCanvas::coverEdges(const EdgePieces& edges,
                                FillRule rule,
@@ -1812,74 +1976,60 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges,
     for (auto k = 0; k < fill.rows(); ++k)
     {
         auto rowPieces = edges.row(fill.firstRow + k);
-        auto crossings = coverageCrossingBound(rowPieces);
-        auto words = coverageScratchWords(rowPieces.size(), crossings, fill.columns);
+        auto pairs = coveragePairs(rowPieces, fill.byLeft);
+        auto words =
+            coverageScratchWords(rowPieces.size(), pairs.crossings, fill.columns);
 
         if (words > limits.scratchWords)
             throw std::length_error("eacp-canvas-gpu: a row's coverage scratch "
                                     "exceeds CoverageLimits::scratchWords");
 
-        fill.crossings.add(crossings);
+        fill.crossings.add(pairs.crossings);
         fill.scratchWords.add(words);
-        fill.bounds.add(coverageWorkBound(rowPieces, crossings, fill.columns));
+        fill.bounds.add(coverageWorkBound(
+            rowPieces.size(), pairs, coverageSlabs(rowPieces), fill.columns));
     }
 
     stats.planSeconds += secondsSince(planned);
     enqueue(fill);
 }
 
-// Coverage worked out on the CPU, uploaded within its nonzero bounds.
-void ComputeCanvas::coverMask(const MaskWindow& window,
+// Uploads the columns and rows of the coverage's nonzero box.
+void ComputeCanvas::coverRect(const RectCoverage& coverage,
                               const Paint& how,
                               const PixelBox& box,
                               int fromRow,
                               int toRow)
 {
-    auto boxHeight = box.bottom - box.top;
+    auto boxHeight = (std::int64_t) box.bottom - box.top;
     auto fill = Fill {};
     fill.how = how;
     fill.box = box;
 
-    const auto& coverage = window.mask;
-    auto top = coverage.height;
-    auto bottom = -1;
-    auto leftmost = coverage.width;
-    auto rightmost = -1;
-    auto firstY = (int) std::max<std::int64_t>(
-        0, (std::int64_t) boxHeight - toRow - window.top);
-    auto endY = (int) std::min<std::int64_t>(
-        coverage.height, (std::int64_t) boxHeight - fromRow - window.top);
+    auto rowCount = (std::int64_t) coverage.rows.size();
+    auto firstY =
+        std::clamp(boxHeight - toRow - coverage.top, std::int64_t {0}, rowCount);
+    auto endY = std::clamp(boxHeight - fromRow - coverage.top, firstY, rowCount);
 
-    for (auto y = firstY; y < endY; ++y)
+    auto rows =
+        trimmed(constSpanOf(coverage.rows)
+                    .subspan((std::size_t) firstY, (std::size_t) (endY - firstY)),
+                constSpanOf(coverage.columns));
+    auto columns = trimmed(constSpanOf(coverage.columns), rows);
+
+    if (!rows.empty())
     {
-        const auto* row = coverage.pixels.data() + (std::int64_t) y * coverage.width;
-        auto end = row + coverage.width;
-        auto first = std::find_if(row, end, [](auto v) { return v != 0; });
+        auto top = coverage.top + (int) (rows.data() - coverage.rows.data());
+        fill.lastRow = (int) boxHeight - 1 - top;
+        fill.firstRow = fill.lastRow - (int) rows.size() + 1;
+        fill.firstColumn =
+            coverage.left + (int) (columns.data() - coverage.columns.data());
+        fill.columns = (int) columns.size();
+        fill.uploaded.reserve((int) (columns.size() + rows.size()));
 
-        if (first == end)
-            continue;
-
-        auto last = end - 1;
-
-        while (*last == 0)
-            --last;
-
-        top = std::min(top, y);
-        bottom = y;
-        leftmost = std::min(leftmost, (int) (first - row));
-        rightmost = std::max(rightmost, (int) (last - row));
-    }
-
-    if (bottom >= 0)
-    {
-        fill.firstRow = boxHeight - 1 - (window.top + bottom);
-        fill.lastRow = boxHeight - 1 - (window.top + top);
-        fill.firstColumn = window.left + leftmost;
-        fill.columns = rightmost - leftmost + 1;
-
-        for (auto y = top; y <= bottom; ++y)
-            for (auto x = leftmost; x <= rightmost; ++x)
-                fill.uploaded.add(coverage.at(x, y));
+        for (auto lines: {columns, rows})
+            for (const auto& line: lines)
+                fill.uploaded.add(PaintKernel::lineWord(line));
     }
 
     enqueue(fill);
@@ -2580,7 +2730,7 @@ void ComputeCanvas::drawPath(const Path& path,
 }
 
 // A rectangle route's coverage, within the clip already while that is a rect.
-void ComputeCanvas::coverBox(const MaskWindow& coverage,
+void ComputeCanvas::coverBox(const RectCoverage& coverage,
                              Paint how,
                              const PixelBox& frame)
 {
@@ -2590,7 +2740,7 @@ void ComputeCanvas::coverBox(const MaskWindow& coverage,
     if (!clipRect)
         readClip(how, true);
 
-    coverMask(coverage, how, frame);
+    coverRect(coverage, how, frame);
 }
 
 // A general path's edges, cut at the sides of the target's box and rounded from its
@@ -3002,9 +3152,9 @@ void ComputeCanvas::drawThinBand(const Vector<ThinRibbon>& ribbons,
 
         if (shape.box)
         {
-            auto coverage = rasterizeBoxWindow(*shape.box, boxWidth, boxHeight);
+            auto coverage = coverageOfBox(*shape.box, boxWidth, boxHeight);
             stats.edgeSeconds += secondsSince(started);
-            coverMask(coverage, ribbon, box, fromRow, toRow);
+            coverRect(coverage, ribbon, box, fromRow, toRow);
             continue;
         }
 
@@ -3229,7 +3379,7 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
         stats.edgeSeconds += secondsSince(started);
         hasClip = true;
         how.mode = PaintKernel::setClipMode;
-        coverMask(coverage, how, frame);
+        coverRect(coverage, how, frame);
         return;
     }
 
@@ -3240,7 +3390,7 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
     {
         auto coverage = boxCoverage(*box, {}, framePlace, {});
         stats.edgeSeconds += secondsSince(started);
-        coverMask(coverage, how, frame);
+        coverRect(coverage, how, frame);
         return;
     }
 
@@ -3335,7 +3485,7 @@ void ComputeCanvas::coverTargetWithClip()
     if (clipRect)
     {
         auto framePlace = BitmapPlace {frame, frame, width, height};
-        coverMask(rectCoverage(*clipRect, framePlace), how, frame);
+        coverRect(rectCoverage(*clipRect, framePlace), how, frame);
     }
     else
     {
@@ -3696,6 +3846,7 @@ void ComputeCanvas::enqueueImage(PaintCall call, ImagePlan& plan)
 Vector<std::uint32_t> ComputeCanvas::readPixels() const
 {
     flush();
+    settle(*engine, stats);
     return engine->readTarget();
 }
 
@@ -4125,6 +4276,25 @@ std::optional<ComputeCanvas::Paint> ComputeColorCanvas::imageShadowInk() const
 
     const auto& shadow = *state.shadow;
     return paint({shadow.red, shadow.green, shadow.blue, shadow.alpha});
+}
+
+void ComputeColorCanvas::flush() const
+{
+    canvas.flush();
+    canvas.engine->finish();
+}
+
+void ComputeColorCanvas::drawInto(GPU::Frame& frame, int sampleCount) const
+{
+    if (!canvas.batch->paints.empty())
+    {
+        auto pause = GPU::Frame::Pause {frame};
+        canvas.flush();
+    }
+
+    auto& engine = *canvas.engine;
+    engine.display.draw(
+        frame, engine.targetBuffer(), canvas.width, canvas.height, sampleCount);
 }
 
 ColorBitmap ComputeColorCanvas::getBitmap() const

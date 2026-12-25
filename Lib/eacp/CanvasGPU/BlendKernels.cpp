@@ -21,9 +21,27 @@ UInt multiplyRounding(const UInt& a, const UInt& b)
     return (a * b + 127u) / 255u;
 }
 
+// Neither operand may be negative: FXC warns about a signed divide.
+Int divideNonNegative(const Int& numerator, const Int& denominator)
+{
+    return toInt(toUInt(numerator) / toUInt(denominator));
+}
+
+Int divideBy255(const Int& nonNegative)
+{
+    return toInt(toUInt(nonNegative) / 255u);
+}
+
+// Truncates toward zero, as a signed divide does; the denominator is positive.
+Int divideSigned(const Int& numerator, const Int& denominator)
+{
+    auto magnitude = divideNonNegative(abs(numerator), denominator);
+    return select(numerator < 0, -magnitude, magnitude);
+}
+
 Int multiplyRounding(const Int& a, const Int& b)
 {
-    return (a * b + 127) / 255;
+    return divideBy255(a * b + 127);
 }
 
 Bool isMode(const UInt& mode, BlendMode named)
@@ -351,7 +369,7 @@ UInt BlendKernelBase::porterDuffBlend(const Pixels& pixels, const Channels& chan
         auto channel = var(integer(0));
 
         auto mix = [&](const Int& sourceShare, const Int& destinationShare)
-        { return (faded * sourceShare + d * destinationShare + 127) / 255; };
+        { return divideBy255(faded * sourceShare + d * destinationShare + 127); };
 
         auto drawIn = [&](BlendMode named, const Int& value)
         { ifThen(isMode(mode, named), [&] { channel = value; }); };
@@ -422,8 +440,9 @@ Int BlendKernelBase::overlapOf(const Channels& channels,
     overlapIn(BlendMode::colorDodge,
               [&]
               {
-                  auto quotient = var(destinationShare.get() * sourceAlpha
-                                      / max(sourceAlpha - s, 1));
+                  auto quotient =
+                      var(divideNonNegative(destinationShare.get() * sourceAlpha,
+                                            max(sourceAlpha - s, 1)));
                   return select(
                       d == 0,
                       integer(0),
@@ -434,8 +453,8 @@ Int BlendKernelBase::overlapOf(const Channels& channels,
         [&]
         {
             auto darkness = var(destinationAlpha - d);
-            auto quotient =
-                var(max(darkness.get(), 0) * sourceAlpha * sourceAlpha / max(s, 1));
+            auto quotient = var(divideNonNegative(
+                max(darkness.get(), 0) * sourceAlpha * sourceAlpha, max(s, 1)));
             return select(
                 darkness.get() <= 0,
                 both.get(),
@@ -447,8 +466,9 @@ Int BlendKernelBase::overlapOf(const Channels& channels,
                   auto lightness = var(s * 2 - sourceAlpha);
                   auto change =
                       var(abs(lightness.get()) * d * (destinationAlpha - d));
-                  auto roundedUp = var((change.get() + destinationAlpha - 1)
-                                       / max(destinationAlpha, 1));
+                  auto roundedUp =
+                      var(divideSigned(change.get() + destinationAlpha - 1,
+                                       max(destinationAlpha, 1)));
                   return select(destinationAlpha == 0,
                                 integer(0),
                                 destinationShare.get()
@@ -488,7 +508,8 @@ UInt BlendKernelBase::separableBlend(const Pixels& pixels, const Channels& chann
             auto apart = var(channels.faded[c] * (255 - destinationAlpha)
                              + channels.destination[c] * (255 - sourceAlpha));
             auto sum = var(apart.get() + overlapOf(channels, c, pixels.mode));
-            auto channel = var(min((max(sum.get(), 0) + 127) / 255, limit.get()));
+            auto channel =
+                var(min(divideBy255(max(sum.get(), 0) + 127), limit.get()));
             packed = packed.get()
                      | ((toUInt(channel.get()) & 255u) << (unsigned) (8 * c));
         }
@@ -511,8 +532,8 @@ UInt BlendKernelBase::hslBlend(const Pixels& pixels, const Channels& channels)
     auto scaleByRatio =
         [&](const Int& value, const Int& numerator, const Int& denominator)
     {
-        auto ratio = var((numerator << 16)
-                         / select(denominator == 0, integer(1), denominator));
+        auto ratio = var(divideSigned(
+            numerator << 16, select(denominator == 0, integer(1), denominator)));
         auto scaled = var(select(
             denominator == 0, integer(0), (value * ratio.get() + (1 << 15)) >> 16));
         return scaled.get();
@@ -612,9 +633,9 @@ UInt BlendKernelBase::hslBlend(const Pixels& pixels, const Channels& channels)
                                    high.get() - luminosity.get());
                    });
 
-            auto apart = var((source[c] * (255 - destinationAlpha)
-                              + destination[c] * (255 - sourceAlpha) + 127)
-                             / 255);
+            auto apart =
+                var(divideBy255(source[c] * (255 - destinationAlpha)
+                                + destination[c] * (255 - sourceAlpha) + 127));
             packed = packed.get()
                      | ((toUInt(apart.get() + channel.get()) & 255u)
                         << (unsigned) (8 * c));
@@ -681,9 +702,9 @@ UInt BlendKernelBase::porterDuffLayerBlend(const Pixels& pixels,
     {
         auto fromSource = var(channels.faded[c] * sourceShare.get());
         auto fromDestination = var(channels.destination[c] * destinationShare.get());
-        auto together = (fromSource.get() + fromDestination.get() + 127) / 255;
-        auto apart =
-            (fromSource.get() + 127) / 255 + (fromDestination.get() + 127) / 255;
+        auto together = divideBy255(fromSource.get() + fromDestination.get() + 127);
+        auto apart = divideBy255(fromSource.get() + 127)
+                     + divideBy255(fromDestination.get() + 127);
         auto channel = var(select(roundsOnce.get(), together, apart));
         result =
             result.get() | ((toUInt(channel.get()) & 255u) << (unsigned) (8 * c));
@@ -703,7 +724,7 @@ UInt BlendKernelBase::separableLayerBlend(const Pixels& pixels,
 
     auto divideHalfToEven = [&](const Int& numerator, const Int& denominator)
     {
-        auto quotient = var(numerator / denominator);
+        auto quotient = var(divideNonNegative(numerator, denominator));
         auto twiceRest = var((numerator - quotient.get() * denominator) * 2);
         auto isOdd = (toUInt(quotient.get()) & 1u) != 0u;
         auto roundsUp = twiceRest.get() > denominator
@@ -731,12 +752,11 @@ UInt BlendKernelBase::separableLayerBlend(const Pixels& pixels,
 
         auto alphaApart = var(apartOf(alphaChannel));
         auto multipliedAlpha =
-            (alphaApart.get() + 127) / 255 + (both.get() + 127) / 255;
-        auto hardLitAlpha =
-            min((alphaApart.get() + both.get()
-                 + select(sourceAlpha <= 1, both.get(), integer(0)) + 127)
-                    / 255,
-                255);
+            divideBy255(alphaApart.get() + 127) + divideBy255(both.get() + 127);
+        auto hardLitAlpha = min(
+            divideBy255(alphaApart.get() + both.get()
+                        + select(sourceAlpha <= 1, both.get(), integer(0)) + 127),
+            255);
         auto drawnAlpha = var(select(
             isMultiply.get(),
             multipliedAlpha,
@@ -764,11 +784,12 @@ UInt BlendKernelBase::separableLayerBlend(const Pixels& pixels,
             {
                 auto divisor = var(max(s, 1));
                 auto shade = var((destinationAlpha - d) * sourceAlpha * sourceAlpha);
-                auto halfDown =
-                    (shade.get() * 2 + divisor.get() - 1) / (divisor.get() * 2);
+                auto halfDown = divideNonNegative(
+                    shade.get() * 2 + divisor.get() - 1, divisor.get() * 2);
                 auto burned = var(apart.get() + both.get() - halfDown);
                 auto rest =
-                    shade.get() - shade.get() / divisor.get() * divisor.get();
+                    shade.get()
+                    - divideNonNegative(shade.get(), divisor.get()) * divisor.get();
                 auto shadeIsHalf = var(rest * 2 == divisor.get());
                 auto roundsDown =
                     var(burned.get() == 128 || burned.get() == 64 * 255 + 128
@@ -792,8 +813,9 @@ UInt BlendKernelBase::separableLayerBlend(const Pixels& pixels,
             ifThen(isMode(mode, BlendMode::softLight) && destinationAlpha != 0,
                    soften);
 
-            auto rounded = min((max(sum.get(), 0) + 127) / 255, limit.get());
-            auto multiplied = (apart.get() + 127) / 255 + multiplyRounding(s, d);
+            auto rounded = min(divideBy255(max(sum.get(), 0) + 127), limit.get());
+            auto multiplied =
+                divideBy255(apart.get() + 127) + multiplyRounding(s, d);
             auto channel = var(select(isMultiply.get(), multiplied, rounded));
             packed = packed.get()
                      | ((toUInt(channel.get()) & 255u) << (unsigned) (8 * c));
