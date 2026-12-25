@@ -46,7 +46,8 @@ endif ()
 if (WIN32)
     target_sources(TextTests PRIVATE
             CanvasEngine-WindowsTests.cpp
-            FontResolution-WindowsTests.cpp)
+            FontResolution-WindowsTests.cpp
+            PlatformItalic-WindowsTests.cpp)
 endif ()
 
 # Text and off-screen snapshots with no DirectComposition device, the state a

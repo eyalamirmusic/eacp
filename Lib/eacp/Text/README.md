@@ -138,7 +138,10 @@ another pixel row than CoreText, so whole rows differ:
 `Font::weight` and `FontVariant::weight` are on CSS's 100 to 900 scale. An
 italic asked of a family with no italic face is sheared by
 `syntheticItalicAngle` unless `synthesizeItalic` is false; the shear moves no
-advance. `letterSpacing` is added between clusters, so ligatures and marks
+advance. On Windows, DirectWrite leans it by about 19 degrees under `Platform`,
+variable fonts such as Bahnschrift included, at the weight asked for; under
+`Canvas` an installed variable font with no italic stays upright.
+`letterSpacing` is added between clusters, so ligatures and marks
 keep their positions, and costs no glyphs.
 
 `defaultMonospaceFamily()` is the platform's stock fixed-pitch face.

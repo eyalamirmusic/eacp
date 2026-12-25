@@ -426,7 +426,11 @@ struct GlyphRasterizer::Native
 
         const auto simulations = missingTraits(font.Get(), variant);
 
-        if (auto varied = alongItsOwnAxes(face, font.Get(), variant, simulations))
+        const auto variedSimulations = static_cast<DWRITE_FONT_SIMULATIONS>(
+            simulations | matchedOblique(font.Get(), variant));
+
+        if (auto varied =
+                alongItsOwnAxes(face, font.Get(), variant, variedSimulations))
             return varied;
 
         auto simulated = withSimulations(face.Get(), simulations);
@@ -435,6 +439,19 @@ struct GlyphRasterizer::Native
             return withoutOblique(simulated);
 
         return simulated;
+    }
+
+    bool leansVariableFonts() const
+    {
+        return request.engine == GlyphEngine::Platform;
+    }
+
+    int matchedOblique(IDWriteFont* matched, const FontVariant& variant) const
+    {
+        if (!leansVariableFonts() || withholdsSyntheticItalic(variant))
+            return DWRITE_FONT_SIMULATIONS_NONE;
+
+        return matched->GetSimulations() & DWRITE_FONT_SIMULATIONS_OBLIQUE;
     }
 
     static ComPtr<IDWriteFontFace>
@@ -614,6 +631,17 @@ struct GlyphRasterizer::Native
         float emSize = 0.f;
     };
 
+    bool isRequestedWithoutItsLean(IDWriteFontFace* face,
+                                   IDWriteFontFace* requested) const
+    {
+        const auto leans =
+            (requested->GetSimulations() & DWRITE_FONT_SIMULATIONS_OBLIQUE) != 0;
+
+        return leansVariableFonts() && leans
+               && sameFontFace(face, requested, DWRITE_FONT_SIMULATIONS_OBLIQUE)
+               && sameAxisValues(face, requested);
+    }
+
     int fontIndexOf(IDWriteFontFace* face,
                     float emSize,
                     IDWriteFontFace* requested,
@@ -623,15 +651,12 @@ struct GlyphRasterizer::Native
                                  ? DWRITE_FONT_SIMULATIONS_OBLIQUE
                                  : DWRITE_FONT_SIMULATIONS_NONE;
 
-        if (face == nullptr || sameFontFace(face, requested, ignored))
+        if (face == nullptr || sameFontFace(face, requested, ignored)
+            || isRequestedWithoutItsLean(face, requested))
             return 0;
 
         const auto isFallback = [&](IDWriteFontFace* fallback)
-        {
-            return sameFontFace(fallback, face)
-                   && (request.engine != GlyphEngine::Canvas
-                       || sameAxisValues(fallback, face));
-        };
+        { return sameFontFace(fallback, face) && sameAxisValues(fallback, face); };
 
         for (auto index = 0; index < fallbacks.size(); ++index)
             if (isFallback(fallbacks[index].face.Get()))
