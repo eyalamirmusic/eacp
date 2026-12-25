@@ -38,6 +38,10 @@ const auto& mask = canvas.getMask();
 | `ClipBounds.h` | `ClipExtent`, `pixelsOfRect`, `pixelsOfOutline`: the box of the pixels a clip touches, where a gradient's dither tile starts. |
 | `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `BitmapAlpha`, `ColorBitmap`. |
 | `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `drawLinearGradient`, `drawRadialGradient`, `setShadow`, `clip`, `save`/`restore` on an RGBA bitmap. |
+| `Image.h` | `ImageSampler`, an image resampled over a rectangle a row at a time. |
+| `TransformedImage.h` | `TransformedImageSampler`, the same for an image rotated, sheared, mirrored or turned by quarters. |
+| `ImagePosition.h` | The fixed-point positions both samplers step, and how neighbouring samples mix. |
+| `ImageReduction.h` | `ImageView`, `Interpolation`; `AxisReduction` (the weights that average an axis down), `ImageRows` (an image's premultiplied rows, reduced for medium and high). |
 | `Shadow.h` | `Shadow`, `shadowWeights`, `castShadow`: a shape's coverage blurred and moved. |
 | `Gradient.h` | `GradientStop`, `GradientExtent`; `GradientRamp` (a gradient's colours per cell), `dither`, `LinearField`, `RadialField`, `LinearGradientCells` and `RadialGradientCells`: the pieces of CoreGraphics' gradient shading. |
 | `Glyph.h` | `rasterizeGlyph(outline, style, pen, w, h)`: a glyph from its outline, as CoreText draws it with subpixel positioning, plain or with font smoothing. `GlyphStyle`. |
@@ -500,6 +504,129 @@ shapes' coverage matches (203 of 6,519,857 pixels):
 - Boxes and polygons under a rect clip with a side between pixels can differ
   along the clip's sides (105 pixels in four scenes, by up to 170).
 - The other 41 pixels differ by at most 4 but for one by 61, mostly by 1.
+
+## Images
+
+`ColorCanvas::drawImage(view, destination, transform)` draws an image as
+`CGContextDrawImage` does under a CTM, its first row at the top of `destination`,
+which is in user space. The transform is the identity by default. An
+`ImageView` points at 8-bit sRGB RGBA with straight alpha, such as
+`Graphics::Image`'s, without copying it:
+
+```cpp
+auto view = ImageView {image.pixels().data(), image.width(), image.height(), image.width() * 4};
+canvas.setInterpolation(Interpolation::low);
+auto drawn = canvas.drawImage(view, {10, 10, 200, 100});
+```
+
+It returns false, with nothing drawn, while a shadow is set, for an image or a
+destination without a positive finite size, and for a transform without an
+inverse. `standard` (the default) draws as `low`. `ComputeColorCanvas` has no
+`drawImage`.
+
+These are the rules of an upright image, whose transform only moves it and scales
+it by positive factors:
+
+- Samples are premultiplied first, as `(c * a + 127) / 255`. An unscaled image at
+  whole pixels, at a global alpha of 1, composites as a layer does
+  (`blendLayer`); any other as a shading does (`blendShading`).
+- Nothing outside the rectangle changes, in any mode, and samples clamp to the
+  image: an edge never mixes with clear pixels.
+- Positions are 32.32 fixed point, stepped from the first pixel drawn. The scales
+  are floats, inverted together as a matrix is, so a scale of one axis can
+  decide a tie on the other, as at an exact half, where every centre is one:
+  `a = sy * (1 / (sx * sy))`, and pixel `p` is at `(p + 0.5) * a - x0 * a`, each
+  step rounded to a double and never fused.
+- Rows of the image that the clip or the bitmap leaves out are cropped away first:
+  those below when they are more than 16, those above when they are 16 or more
+  and more than 16 go in all. Positions then start at the first row kept, and
+  the rows kept clamp as the image's own do. Columns are not cropped.
+- The top row's edge is `y + h * (h * (1 / h))` up from the bitmap's bottom. For a
+  height `h` such as 49, 98 or 103, whose product with its inverse is below 1,
+  that can fall short, which sends the ties of its rows to the sample before.
+- `none` takes the sample under the pixel's centre. `low` mixes in one neighbour
+  on each axis, rows first, by 1/2, 1/4, 1/8, 1/16 or nothing. It does the same
+  when reducing, with no prefilter, and takes the nearest sample on an axis
+  reduced 4 times or more. A pixel an end cuts through takes the end sample.
+- A partly covered pixel has `floor(256 * x * y)` of coverage, at most 255, `x` and
+  `y` the shares covered, `x` less 1/32768 when partial. Clip coverage multiplies
+  it, rounded down.
+
+`medium` and `high` draw as `low` after averaging down each axis whose size is below
+0.995 of its samples, `n` samples to `m = ceil(size - 1/256)`:
+
+- Columns come first, then rows, rounded to 8 bits after each:
+  `(sum + 8192) >> 14`, held to 0 to 255. The weights are in 16384ths.
+- `medium` averages the box `[d * n / m, (d + 1) * n / m]`. Tap `count / 2` takes
+  what rounding leaves, `count` including a sample an end only just reaches.
+- `high` weighs with Lanczos-2, `sinc(t) * sinc(t / 2)`, over centres that put the
+  first and last samples on the ends. The nearest tap counts as 1 and takes what
+  rounding leaves; taps outside add to the end samples. To one sample it averages
+  as `medium` does. At the end alpha is raised to the pixel's largest colour.
+- Which tap is nearest to a centre half-way between two follows from the doubles:
+  `i = (m - 1) / (n - 1)`, centres stepped by `1 / i` from 0, and distances
+  stepped by `i` from `(ceil(centre - 2 / i) - centre) * i`. Where both come out
+  equal, neither counts as 1 and they share what rounding leaves.
+- The whole image decides the reduction, whatever the clip, and no rows of a
+  reduced image are cropped away. Only the rows and columns drawn are computed.
+- Reduced to exactly its size at whole pixels, under a hard clip and at a global
+  alpha of 1, `normal` and `sourceAtop` set an opaque bitmap's ignored fourth byte
+  to 255.
+
+Any other transform, mirrored axes and quarter turns among them, goes through
+`TransformedImageSampler`:
+
+- The matrix from samples to pixels is rounded to floats and inverted in doubles.
+  The first pixel drawn has its position rounded down to 32.32 fixed point; the
+  steps along a row and between rows are cut towards zero.
+- Samples mix as above, along the image's own axes, its rows first. An axis takes
+  the nearest sample only where every step that moves along it is 4 samples or
+  more. The share of 1/16 is left out only on an unscaled axis of an image that is
+  mirrored or turned by quarters, not of a sheared one.
+- `medium` and `high` first reduce to the lengths of the matrix's columns.
+- Coverage is `floor(256 * u * v)`, at most 255. `u` and `v` are ramps across the
+  sides, `clamp(0.5 + d / (|nx| + |ny|))` for a distance `d` and a normal `n`, less
+  1/32768 when partial. A pixel that a side's ramp cuts through takes the end
+  sample of that axis, and one the parallelogram does not touch is left alone.
+- It always composites as a shading, even unscaled at whole pixels.
+- No rows are cropped away.
+
+Nothing is kept between draws: each reduces the image again.
+
+Known differences for these transforms, over 3,024 held-out scenes:
+
+- Rotated and sheared: 71 of 2.3 million pixels inside the images, 55 of them in
+  one row of one scene. The causes are not known.
+- Mirrored and turned by quarters: 7,553 of 2.1 million pixels, about three quarters
+  of them in two scenes, by up to 14: there the transform is a sine and cosine
+  whose zeros are only nearly so, and one axis alone is unscaled. Most others are
+  ties between samples, as at exact halves.
+- Edges: 1,179 of 391,940 partly covered pixels, most by a level.
+- Sides under 2 pixels: about 4 pixels in 10, by up to 242 levels. The rule is not
+  known.
+
+Known differences for `medium` and `high`, over 1,150 held-out scenes each:
+
+- Whole-pixel destinations: one row of one scene by up to 4 for `medium`, 3 pixels
+  of one scene by a level for `high`. The causes are not known.
+- Sides at multiples of 1/4: an edge row can be a level of coverage off, as for
+  `low`, in 11 and 10 of 300 scenes. In the scenes the rules were checked with,
+  one column of a `high` one also differs, by up to 4.
+
+Known differences for the other qualities, over 3,748 held-out scenes:
+
+- Whole-pixel destinations: 5 of 1,680 scenes, and one of 12 larger ones, mostly
+  in one row or column. Of 616 more scenes at exact ratios, half above all, one
+  differs, by a level.
+- Exact halves can still take the neighbouring sample in every column, when rows
+  are cropped away and the width is one whose product with its inverse is below
+  1: about a quarter of such images. Which ones is not known.
+- Destinations with sides between pixels, 2 pixels or more: 7 of 840 scenes.
+- Sides at exact multiples of 1/256 (halves and quarters among them): the edge
+  rows can be a level of coverage off, in 53 of 300 scenes.
+- Destinations less than 2 pixels wide or high: 84 of 300 scenes. Below one
+  pixel CoreGraphics covers pixels by a rule not worked out, up to 212 levels
+  away.
 
 ## Glyphs
 

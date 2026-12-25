@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -323,6 +324,108 @@ concept CastsShadows = requires(CanvasType canvas) {
     canvas.setShadow(Point {}, 0.0, 0.0, 0.0, 0.0, 1.0);
 };
 
+template <typename CanvasType>
+concept DrawsImages = requires(CanvasType canvas) {
+    canvas.setInterpolation(Interpolation::none);
+    canvas.drawImage(ImageView {}, Rect {}, Transform {});
+};
+
+inline bool usesImages(const Scene& scene)
+{
+    return std::any_of(scene.commands.begin(),
+                       scene.commands.end(),
+                       [](const auto& words) { return words[0] == "image"; });
+}
+
+// CGInterpolationQuality's values.
+inline std::optional<Interpolation> interpolationNamed(int quality)
+{
+    constexpr Interpolation qualities[] = {Interpolation::standard,
+                                           Interpolation::none,
+                                           Interpolation::low,
+                                           Interpolation::high,
+                                           Interpolation::medium};
+
+    if (quality < 0 || quality >= (int) std::size(qualities))
+        return std::nullopt;
+
+    return qualities[quality];
+}
+
+struct TestImage
+{
+    ImageView view() const { return {bytes.data(), width, height, width * 4}; }
+
+    int width = 0;
+    int height = 0;
+    Vector<std::uint8_t> bytes;
+};
+
+// The bytes Oracle-macOS.cpp's noiseBytes gives the same seed.
+inline TestImage noiseImage(int width, int height, std::uint32_t seed, bool opaque)
+{
+    auto image = TestImage {width, height};
+    image.bytes.resize(width * height * 4);
+
+    for (auto i = 0; i < image.bytes.size(); ++i)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        image.bytes[i] =
+            opaque && i % 4 == 3 ? std::uint8_t {255} : (std::uint8_t) (seed >> 24);
+    }
+
+    return image;
+}
+
+// The bytes Oracle-macOS.cpp's rampBytes gives the same size.
+inline TestImage rampImage(int width, int height)
+{
+    auto image = TestImage {width, height};
+    image.bytes.reserve(width * height * 4);
+
+    for (auto y = 0; y < height; ++y)
+        for (auto x = 0; x < width; ++x)
+            for (auto value: {x * 255 / std::max(width - 1, 1),
+                              y * 255 / std::max(height - 1, 1),
+                              (x * 7 + y * 13) & 255,
+                              255 - ((x * y) & 127)})
+                image.bytes.add((std::uint8_t) value);
+
+    return image;
+}
+
+// "pixels w h rrggbbaa...", "noise w h seed opaque" or "ramp w h".
+inline std::optional<TestImage> imageNamed(const Vector<std::string>& words)
+{
+    if (words.size() < 3)
+        return std::nullopt;
+
+    auto number = [&](int i) { return std::strtoul(words[i].c_str(), nullptr, 10); };
+    auto width = (int) number(1);
+    auto height = (int) number(2);
+
+    if (words[0] == "ramp")
+        return rampImage(width, height);
+
+    if (words[0] == "noise" && words.size() == 5)
+        return noiseImage(width, height, (std::uint32_t) number(3), number(4) != 0);
+
+    if (words[0] != "pixels" || (int) words.size() != 3 + width * height)
+        return std::nullopt;
+
+    auto image = TestImage {width, height};
+
+    for (auto i = 3; i < (int) words.size(); ++i)
+    {
+        auto rgba = std::strtoul(words[i].c_str(), nullptr, 16);
+
+        for (auto shift: {24, 16, 8, 0})
+            image.bytes.add((std::uint8_t) (rgba >> shift));
+    }
+
+    return image;
+}
+
 // The graphics state a scene's stroke commands set, saved and restored with the
 // canvas's own.
 struct StrokeState
@@ -402,6 +505,7 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
     auto text = TextState {};
     auto strokeState = StrokeState {};
     auto savedStrokeStates = Vector<StrokeState> {};
+    auto image = TestImage {};
     auto inDevice = [&](const Path& userPath)
     { return transformed(userPath, strokeState.transform); };
     auto restoreStrokeState = [&]
@@ -546,6 +650,35 @@ bool replayOn(CanvasType& canvas, const Scene& scene, const Records& records)
             if constexpr (CastsShadows<CanvasType>)
                 canvas.setShadow(
                     point(1), number(3), number(4), number(5), number(6), number(7));
+            else
+                return false;
+        }
+        else if (command == "pixels" || command == "noise" || command == "ramp")
+        {
+            auto named = imageNamed(words);
+
+            if (!named)
+                return false;
+
+            image = std::move(*named);
+        }
+        else if (command == "interpolation")
+        {
+            auto quality = interpolationNamed((int) number(1));
+
+            if (!quality)
+                return false;
+
+            if constexpr (DrawsImages<CanvasType>)
+                canvas.setInterpolation(*quality);
+        }
+        else if (command == "image")
+        {
+            if constexpr (DrawsImages<CanvasType>)
+            {
+                if (!canvas.drawImage(image.view(), rect(1), strokeState.transform))
+                    return false;
+            }
             else
                 return false;
         }
@@ -874,12 +1007,17 @@ inline std::optional<Vector<std::uint8_t>>
     }
 }
 
+// Clears the pixels of a scene, 1 each to compare, that a comparison leaves out.
+using PixelFilter = std::function<void(const Scene&, Vector<std::uint8_t>&)>;
+
 // compareGroup over the pixels of each colour scene whose coverage is exact.
-inline GroupResult compareExactCoverage(const Vector<Scene>& scenes,
-                                        const Records& records,
-                                        const std::string& group,
-                                        const std::string& colourRoot,
-                                        const std::string& coverageRoot)
+inline GroupResult compareExactCoverage(
+    const Vector<Scene>& scenes,
+    const Records& records,
+    const std::string& group,
+    const std::string& colourRoot,
+    const std::string& coverageRoot,
+    const PixelFilter& leaveOut = [](const Scene&, Vector<std::uint8_t>&) {})
 {
     auto byName = std::map<std::string, const Scene*> {};
 
@@ -903,6 +1041,7 @@ inline GroupResult compareExactCoverage(const Vector<Scene>& scenes,
             continue;
         }
 
+        leaveOut(scene, *exact);
         auto bitmap = replayColor(scene, records);
 
         if (!bitmap)

@@ -143,6 +143,55 @@ std::string pathText(CGPathRef path)
     return out.str();
 }
 
+// The bytes ../Common.h's noiseImage gives the same seed.
+std::vector<std::uint8_t>
+    noiseBytes(int width, int height, std::uint32_t seed, bool opaque)
+{
+    auto bytes = std::vector<std::uint8_t>((std::size_t) width * height * 4);
+
+    for (auto i = std::size_t {0}; i < bytes.size(); ++i)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        bytes[i] =
+            opaque && i % 4 == 3 ? std::uint8_t {255} : (std::uint8_t) (seed >> 24);
+    }
+
+    return bytes;
+}
+
+// The bytes ../Common.h's rampImage gives the same size.
+std::vector<std::uint8_t> rampBytes(int width, int height)
+{
+    auto bytes = std::vector<std::uint8_t> {};
+
+    for (auto y = 0; y < height; ++y)
+        for (auto x = 0; x < width; ++x)
+            for (auto value: {x * 255 / std::max(width - 1, 1),
+                              y * 255 / std::max(height - 1, 1),
+                              (x * 7 + y * 13) & 255,
+                              255 - ((x * y) & 127)})
+                bytes.push_back((std::uint8_t) value);
+
+    return bytes;
+}
+
+std::vector<std::uint8_t> hexBytes(int pixelCount, std::istream& words)
+{
+    auto bytes = std::vector<std::uint8_t> {};
+
+    for (auto i = 0; i < pixelCount; ++i)
+    {
+        auto word = std::string {};
+        words >> word;
+        auto rgba = std::strtoul(word.c_str(), nullptr, 16);
+
+        for (auto shift: {24, 16, 8, 0})
+            bytes.push_back((std::uint8_t) (rgba >> shift));
+    }
+
+    return bytes;
+}
+
 class Interpreter
 {
 public:
@@ -468,6 +517,37 @@ private:
         CTFontDrawGlyphs(font, &glyph, &position, 1, context);
     }
 
+    void setImage(const std::string& kind, std::istream& words)
+    {
+        auto width = (int) next(words);
+        auto height = (int) next(words);
+        auto bytes = std::vector<std::uint8_t> {};
+
+        if (kind == "noise")
+        {
+            auto seed = (std::uint32_t) next(words);
+            bytes = noiseBytes(width, height, seed, next(words) != 0);
+        }
+        else
+            bytes = kind == "ramp" ? rampBytes(width, height)
+                                   : hexBytes(width * height, words);
+
+        Ref<CFDataRef> data(
+            CFDataCreate(nullptr, bytes.data(), (CFIndex) bytes.size()));
+        Ref<CGDataProviderRef> provider(CGDataProviderCreateWithCFData(data));
+        image = CGImageCreate((size_t) width,
+                              (size_t) height,
+                              8,
+                              32,
+                              (size_t) width * 4,
+                              sRGB,
+                              (CGBitmapInfo) kCGImageAlphaLast,
+                              provider,
+                              nullptr,
+                              false,
+                              kCGRenderingIntentDefault);
+    }
+
     void setDash(std::istream& words)
     {
         auto phase = next(words);
@@ -669,6 +749,9 @@ private:
             CGContextSetShadowWithColor(
                 context, {offset.x, offset.y}, blur, color(words));
         }
+        else if (command == "interpolation")
+            CGContextSetInterpolationQuality(context,
+                                             (CGInterpolationQuality) next(words));
         else if (command == "layer")
             CGContextBeginTransparencyLayer(context, nullptr);
         else if (command == "layerrect")
@@ -687,6 +770,10 @@ private:
             CGContextFillRect(context, rect(words));
         else if (command == "clearrect")
             CGContextClearRect(context, rect(words));
+        else if (command == "pixels" || command == "noise" || command == "ramp")
+            setImage(command, words);
+        else if (command == "image")
+            CGContextDrawImage(context, rect(words), image);
         else if (command == "linear")
         {
             auto from = point(words);
@@ -750,6 +837,7 @@ private:
     Ref<CGColorSpaceRef> sRGB;
     Ref<CTFontRef> font;
     Ref<CGMutablePathRef> path;
+    Ref<CGImageRef> image;
 
     Record scene;
     CGContextRef context = nullptr;

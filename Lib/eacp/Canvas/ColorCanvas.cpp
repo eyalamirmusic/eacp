@@ -369,6 +369,130 @@ void ColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     paintShading({colourAt, tileColumn, plan->tileOrigin}, *box);
 }
 
+void ColorCanvas::setInterpolation(Interpolation quality)
+{
+    state.interpolation = quality;
+}
+
+bool ColorCanvas::drawImage(const ImageView& image,
+                            const Rect& destination,
+                            const Transform& transform)
+{
+    if (hasShadow())
+        return false;
+
+    auto place = getPlace();
+    auto clipBox = getClipPixelBox();
+    auto area = clipBox ? place.toBitmap(*clipBox) : PixelBox {};
+    auto isUpright = transform.b == 0.0 && transform.c == 0.0 && transform.a > 0.0
+                     && transform.d > 0.0;
+
+    if (isUpright)
+    {
+        auto corner = transform.apply({destination.x, destination.y});
+        auto size = Point {transform.a * destination.width,
+                           transform.d * destination.height};
+        auto fromTop = Rect {corner.x - place.box.left,
+                             (double) (height - place.box.top) - corner.y - size.y,
+                             size.x,
+                             size.y};
+
+        if (!ImageSampler::canSample(image, fromTop))
+            return false;
+
+        if (clipBox)
+        {
+            auto sampler =
+                ImageSampler {image, fromTop, corner.y, state.interpolation, area};
+            paintImage(sampler, sampler.isWhole(), sampler.isReducedToPixels());
+        }
+
+        return true;
+    }
+
+    auto toBitmap = Transform {1.0,
+                               0.0,
+                               0.0,
+                               -1.0,
+                               (double) -place.box.left,
+                               (double) (height - place.box.top)}
+                        .after(transform);
+
+    if (!TransformedImageSampler::canSample(image, destination, toBitmap))
+        return false;
+
+    if (clipBox)
+    {
+        auto sampler = TransformedImageSampler {
+            image, destination, toBitmap, state.interpolation, area};
+        paintImage(sampler, false, false);
+    }
+
+    return true;
+}
+
+template <typename Sampler>
+void ColorCanvas::paintImage(Sampler& sampler, bool isWhole, bool isReducedToPixels)
+{
+    auto place = getPlace();
+    auto box = sampler.getPixelBox();
+
+    if (box == PixelBox {})
+        return;
+
+    auto onCanvas = PixelBox {box.left + place.box.left,
+                              box.top + place.box.top,
+                              box.right + place.box.left,
+                              box.bottom + place.box.top};
+    auto clipCoverage = getClipCoverageOf({onCanvas, onCanvas, width, height});
+    auto alpha = alphaByteOf(state.globalAlpha);
+    auto isFaded = (float) state.globalAlpha < 1.0f;
+    auto landsAsLayer = !isFaded && isWhole;
+    auto meetsPixels = !isFaded && (isWhole || isReducedToPixels);
+    auto edges = meetsPixels ? state.clip.getEdgesWithin(onCanvas) : ClipEdges::soft;
+    auto& target = getTarget();
+    auto replacesPixels =
+        alpha == 255
+        && (state.mode == BlendMode::normal || state.mode == BlendMode::copy);
+    auto fillsIgnoredAlpha =
+        meetsPixels && !landsAsLayer && edges == ClipEdges::hard
+        && target.alpha == BitmapAlpha::ignored
+        && (state.mode == BlendMode::normal || state.mode == BlendMode::sourceAtop);
+
+    auto blended = [&](Rgba8 pixel, Rgba8 source, int covered)
+    {
+        if (replacesPixels && covered == 255 && source.a == 255)
+            return source;
+
+        return landsAsLayer
+                   ? blendLayer(
+                         pixel, source, covered, edges, state.mode, target.alpha)
+                   : blendShading(
+                         pixel, source, alpha, covered, state.mode, target.alpha);
+    };
+
+    for (auto row = box.top; row < box.bottom; ++row)
+    {
+        sampler.setRow(row);
+        auto [left, right] = sampler.getColumns();
+
+        for (auto x = left; x < right; ++x)
+        {
+            auto throughClip = (int) clipCoverage.at(x - box.left, row - box.top);
+            auto covered = sampler.coverageAt(x) * throughClip / 255;
+
+            if (covered == 0)
+                continue;
+
+            auto& pixel = target.bitmap.at(x, row);
+            pixel = blended(pixel, sampler.at(x), covered);
+
+            if (fillsIgnoredAlpha)
+                pixel.a = 255;
+        }
+    }
+}
+
 Mask ColorCanvas::getClipCoverage() const
 {
     return getClipCoverageOf({width, height});

@@ -4,8 +4,10 @@
 #include "Color.h"
 #include "Glyph.h"
 #include "Gradient.h"
+#include "Image.h"
 #include "Shadow.h"
 #include "Stroke.h"
+#include "TransformedImage.h"
 
 #include <functional>
 
@@ -72,10 +74,22 @@ public:
                             GradientExtent extent,
                             const Transform& transform = {});
 
+    // CGContextSetInterpolationQuality, for drawImage.
+    void setInterpolation(Interpolation quality);
+
+    // CGContextDrawImage, the image's first row at the top of `destination`, which is
+    // in user space, mapped by `transform`. Returns false with nothing drawn while a
+    // shadow is set, for an image or destination without a positive finite size, and
+    // for a transform without an inverse.
+    [[nodiscard]] bool drawImage(const ImageView& image,
+                                 const Rect& destination,
+                                 const Transform& transform = {});
+
     // Intersects the clip with the path's coverage until the matching restore.
     void clip(const Path& path, FillRule rule = FillRule::nonZero);
 
-    // Saves and restores the clip, colours, alpha, blend mode and shadow.
+    // Saves and restores the clip, colours, alpha, blend mode, shadow and
+    // interpolation.
     void save();
     void restore();
 
@@ -121,6 +135,7 @@ private:
         double globalAlpha = 1.0;
         BlendMode mode = BlendMode::normal;
         std::optional<Shadow> shadow;
+        Interpolation interpolation = Interpolation::standard;
     };
 
     struct Shape
@@ -191,6 +206,11 @@ private:
         std::function<int(int x, int rowFromTop)> tileColumn;
         std::array<int, 2> tileOrigin;
     };
+
+    // Composites what an ImageSampler or TransformedImageSampler of the target's
+    // bitmap gives through the clip.
+    template <typename Sampler>
+    void paintImage(Sampler& sampler, bool isWhole, bool isReducedToPixels);
 
     // The pixels a gradient is laid out over: the clip's, and those that would cast
     // a shadow on them.

@@ -89,6 +89,36 @@ at a fill's own shadow or at a gradient, the other 7 where a layer lands, those
 by 1. `bytesOfALinearGradient`, `bytesOfARadialGradient` and
 `bytesOfALayerOnAnOpaqueBitmap` hold recorded bytes and need no recordings.
 
+The image cases (`Canvas/Image/...`) replay `i1-probe1` (seed 52001) and
+`i1-heldout1` (seed 640093, recorded after the last code change and bounded at
+its first run) from `EACP_CANVAS_HELDOUT_DIR`, both from
+`Oracle/MakeImageScenes.py`, compared where the clip's coverage matches. `noise w
+h seed opaque`, `ramp w h` or `pixels w h rrggbbaa...` sets the current image,
+the first two computed alike by the oracle and `Common.h`; `interpolation n`
+takes `CGInterpolationQuality`'s number and `image x y w h` draws, under the `ctm`
+in force. An image with a shadow is unsupported. `ComputeColorCanvas` cases
+skip image scenes. The groups are whole-pixel destinations, sides between
+pixels, sides at multiples of 1/256, sides under 2 pixels, and larger images.
+`probeRatios`, `probeHalves` and their held-out twins replay `i2-probe1` (seed
+52117) and `i2-heldout1` (seed 731906, recorded after the last code change),
+written with `ratios` after the seed: 600 scenes at exact ratios such as a half,
+and 16 larger ones halved. `...TiesOfHalves` hold values and need no recordings.
+`probeMedium`, `probeHigh` and their held-out twins replay `i3-probe1` (seed
+53003) and `i3-heldout1` (seed 918273, recorded after the last code change),
+written with `reductions` after the seed: for each quality 840 scenes at whole
+pixels, 300 between pixels and 10 larger ones. `bytesOfMedium`, `bytesOfHigh`,
+`highCentreBetweenTwoSamples` and `oneAxisReducedTheOtherEnlarged` hold recorded
+bytes, and `weightsAreTheSameEverywhere` a hash of the weights of some 15,000
+reductions; none needs recordings.
+`probeRotated`, `probeSheared`, `probeMirrored`, `probeQuarterTurns`,
+`probeThinRotated` and their held-out twins replay `i4-probe1` (seed 54001) and
+`i4-heldout2` (seed 908171, recorded after the last code change and bounded at its
+first run), written with `transforms` after the seed: for each quality 168 scenes
+of each kind, and 84 with a side under 2 pixels. Each prints three lines a quality:
+the pixels outside the images, which have to be exact, those inside, and those a
+side cuts through. The `bytesOf...` cases of rotated, sheared, mirrored and turned
+images hold recorded bytes.
+
 The layer cases (`Canvas/Layer/...`) also replay `l1-probe1` (every mode,
 seed 40961, exact) and `l1-heldout2` (random nested layers, and gradients in
 layers, seed 418853) from `EACP_CANVAS_HELDOUT_DIR`, both from

@@ -12,13 +12,16 @@ target_sources(eacp-canvas PRIVATE
         Glyph.cpp
         Gradient.cpp
         Hairline.cpp
+        Image.cpp
+        ImageReduction.cpp
         Mask.cpp
         ParallelRasterizer.cpp
         Path.cpp
         Rasterizer.cpp
         RectRaster.cpp
         Shadow.cpp
-        Stroke.cpp)
+        Stroke.cpp
+        TransformedImage.cpp)
 
 target_link_libraries(eacp-canvas PUBLIC eacp-core)
 
