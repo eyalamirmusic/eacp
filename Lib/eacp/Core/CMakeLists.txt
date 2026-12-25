@@ -7,6 +7,7 @@ target_link_libraries(eacp-core PUBLIC ResEmbed Miro)
 
 target_link_libraries(eacp-core PRIVATE miniz)
 target_link_libraries(eacp-core PRIVATE fmt)
+target_link_libraries(eacp-core PRIVATE ESIMD)
 
 if (MSVC)
     set_source_files_properties(Utils/Format.cpp PROPERTIES

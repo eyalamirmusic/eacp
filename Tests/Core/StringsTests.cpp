@@ -615,6 +615,93 @@ auto tSanitizeUtf8 = test("Strings/sanitizeUtf8 replaces only what is invalid") 
                                                   "x\xC0")));
 };
 
+namespace
+{
+struct Utf8Case
+{
+    std::string_view bytes;
+    int replacements = 0;
+};
+
+constexpr auto utf8Cases = std::array {
+    Utf8Case {"\xC3\xA9"},
+    Utf8Case {"\xE2\x82\xAC"},
+    Utf8Case {"\xF0\x9F\x98\x80"},
+    Utf8Case {"\xD7\xA9\xD7\x9C"},
+    Utf8Case {"\xC3", 1},
+    Utf8Case {"\xE2\x82", 1},
+    Utf8Case {"\xF0\x9F\x98", 1},
+    Utf8Case {"\xC0\x80", 2},
+    Utf8Case {"\xE0\x80\x80", 3},
+    Utf8Case {"\xF0\x80\x80\x80", 4},
+    Utf8Case {"\xED\xA0\x80", 3},
+    Utf8Case {"\xF4\x90\x80\x80", 4},
+    Utf8Case {"\x80", 1},
+    Utf8Case {"\xBF\x80", 2},
+    Utf8Case {"\xFF", 1},
+};
+
+constexpr auto longestAsciiRun = 70;
+
+std::string asciiRun(int length)
+{
+    constexpr auto stride = 37;
+    auto text = std::string {};
+
+    for (auto index = 0; index < length; ++index)
+        text += static_cast<char>(index * stride % 0x80);
+
+    return text;
+}
+
+std::string sanitizedForm(const Utf8Case& entry)
+{
+    if (entry.replacements == 0)
+        return std::string {entry.bytes};
+
+    auto text = std::string {};
+
+    for (auto count = 0; count < entry.replacements; ++count)
+        text += replacementUtf8;
+
+    return text;
+}
+
+void checkUtf8Text(const std::string& text, const std::string& sanitized)
+{
+    check(eacp::Strings::isValidUtf8(text) == (text == sanitized));
+    check(eacp::Strings::sanitizeUtf8(text) == sanitized);
+}
+} // namespace
+
+auto tUtf8AsciiRuns = test("Strings/ASCII of any length is valid UTF-8") = []
+{
+    for (auto length = 0; length <= longestAsciiRun; ++length)
+        checkUtf8Text(asciiRun(length), asciiRun(length));
+};
+
+auto tUtf8AfterAsciiRun =
+    test("Strings/UTF-8 is checked after an ASCII run of any length") = []
+{
+    for (const auto& entry: utf8Cases)
+    {
+        const auto bytes = std::string {entry.bytes};
+        const auto sanitized = sanitizedForm(entry);
+
+        for (auto length = 0; length <= longestAsciiRun; ++length)
+        {
+            const auto before = asciiRun(length);
+            const auto after = asciiRun(longestAsciiRun - length);
+
+            checkUtf8Text(before + bytes, before + sanitized);
+            checkUtf8Text(before + bytes + after, before + sanitized + after);
+            checkUtf8Text("\xFF" + before + bytes + after,
+                          std::string {replacementUtf8} + before + sanitized
+                              + after);
+        }
+    }
+};
+
 auto tTruncateUtf8 = test("Strings/truncateUtf8 never splits a sequence") = []
 {
     using eacp::Strings::truncateUtf8;

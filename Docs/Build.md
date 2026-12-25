@@ -16,7 +16,8 @@ committer names Claude or Anthropic, and `commit-msg` refuses a message with a
 Dependencies are fetched by [CPM](https://github.com/cpm-cmake/CPM.cmake) at
 configure time — `ea_data_structures`, `Miro`, `ResEmbed`,
 [`ESIMD`](https://github.com/eyalamirmusic/ESIMD) (the SIMD kernels behind
-`Graphics`' image operations and the camera frame conversion, namespace
+`Graphics`' image operations, the camera frame conversion and `Core`'s UTF-8
+validation, namespace
 `esimd`, `<ESIMD/ESIMD.h>`, a library of its own so other projects can take it
 without eacp — it was `Lib/eacp/SIMD` until it became a repo of its own, and
 its tests live there; `CMake/FindESIMD.cmake`, the
