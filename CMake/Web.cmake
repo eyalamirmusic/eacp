@@ -19,6 +19,19 @@ if (EACP_WEB_ATOMICS)
     add_compile_options(-matomics -mbulk-memory)
 endif ()
 
+# SIMD128 in every object, ESIMD's kernels included. Unlike threads it is one
+# choice for the whole build, not per executable: an engine without SIMD128
+# refuses to load a module holding any of it, and wasm cannot ask at run time.
+option(EACP_WEB_SIMD "Compile the web build with SIMD128" ON)
+
+if (EACP_WEB_SIMD)
+    add_compile_options(-msimd128)
+    add_link_options(-msimd128)
+endif ()
+
+set(ESIMD_WASM_SIMD ${EACP_WEB_SIMD} CACHE BOOL
+        "Follows EACP_WEB_SIMD in an eacp build" FORCE)
+
 set(EACP_WEB_PTHREAD_POOL_SIZE 4 CACHE STRING
         "Workers a THREADS web executable starts with (-sPTHREAD_POOL_SIZE)")
 

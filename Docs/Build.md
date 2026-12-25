@@ -491,6 +491,11 @@ cache variables are the target's own:
   `-matomics -mbulk-memory`, so the one build of `eacp-core` links into both
   one-thread executables and `THREADS` ones (`-pthread`), the thread mode
   being chosen at link time. `OFF` makes `THREADS` a configure error.
+- `EACP_WEB_SIMD` (default `ON`) — compiles every web object with
+  `-msimd128`, and sets `ESIMD_WASM_SIMD` to match, so ESIMD uses its SIMD128
+  kernels. It is chosen for the whole build, not per app: a browser without
+  WebAssembly SIMD refuses to load the module at all. `OFF` is a scalar build
+  for such a browser.
 - `EACP_WEB_PTHREAD_POOL_SIZE` (default `4`) — the workers a `THREADS`
   executable starts with (`-sPTHREAD_POOL_SIZE`). A browser cannot start
   another without its main thread yielding, so size it to the threads the
