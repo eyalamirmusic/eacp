@@ -1073,6 +1073,46 @@ void checkShadowExtremes(const std::string& test, Backend backend)
     comparison.report(test);
 }
 
+// Enlarged so that more than 16 rows of the image are above the clip and as many
+// below, which is when rows are cropped. The first row of pixels in the clip mixes in
+// a row of the image that only the box grown for the shadow keeps.
+void checkShadowCrops(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto image = noiseImage(5, 48, 115u, false);
+    auto comparison = Comparison {backend};
+
+    constexpr Rect destinations[] = {{2.0, -84.0, 20.0, 192.0},
+                                     {1.3, -85.1, 21.4, 187.3}};
+    constexpr ShadowSetting shadows[] = {{{0.0, 0.0}, 0.0, 0.6, 1.0},
+                                         {{5.0, 0.0}, 0.0, 0.6, 1.0},
+                                         {{0.0, 6.0}, 0.0, 0.6, 1.0},
+                                         {{0.0, -6.0}, 0.0, 0.6, 1.0},
+                                         {{-4.0, 3.0}, 3.0, 0.8, 0.7}};
+
+    for (const auto& destination: destinations)
+        for (const auto& shadow: shadows)
+        {
+            auto draw = [&](auto& canvas)
+            {
+                canvas.clip(rectPath({4.0, 8.0, 15.0, 8.0}));
+                canvas.setInterpolation(Interpolation::low);
+                setTestShadow(canvas, shadow);
+                return canvas.drawImage(image.view(), destination);
+            };
+            auto name = Strings::format("{} offset {} {} blur {}",
+                                        sceneName(destination, Interpolation::low),
+                                        shadow.offset.x,
+                                        shadow.offset.y,
+                                        shadow.blur);
+            comparison.check(name, 24, 24, draw);
+        }
+
+    comparison.report(test);
+}
+
 void checkShadowBatch()
 {
     auto image = noiseImage(9, 7, 114u, false);
@@ -1518,6 +1558,19 @@ auto tDeviceShadowExtremes =
 {
     checkShadowExtremes("Canvas/Compute/quick/deviceImageShadowExtremes",
                         Backend::device);
+};
+
+auto tExecutorShadowCrops =
+    nano::test("Canvas/Compute/quick/executorImageShadowCrops") = []
+{
+    checkShadowCrops("Canvas/Compute/quick/executorImageShadowCrops",
+                     Backend::executor);
+};
+
+auto tDeviceShadowCrops =
+    nano::test("Canvas/Compute/quick/deviceImageShadowCrops") = []
+{
+    checkShadowCrops("Canvas/Compute/quick/deviceImageShadowCrops", Backend::device);
 };
 
 auto tShadowedImagesShareABatch =
