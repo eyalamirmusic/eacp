@@ -60,15 +60,61 @@ Coverage is grayscale, never subpixel LCD.
 ## Glyph engines
 
 `GlyphEngine` picks what rasterizes mask glyphs: `Platform`, the default, or
-`Canvas`, which fills CoreText's outlines with `eacp-canvas`. Set it with
+`Canvas`, which fills the font's outlines with `eacp-canvas` for CoreGraphics'
+look on every platform that supports it. Set it with
 `TextRenderer::setGlyphEngine`, `GlyphAtlas::setGlyphEngine` or
-`FontRequest::engine`; a change clears the atlas. It changes pixels only:
-shaping, metrics and each glyph's bitmap bounds stay CoreText's, as do colour
-glyphs and glyphs without an outline.
+`FontRequest::engine`; a change clears the atlas. Shaping stays the platform's,
+as do glyphs without an outline and every glyph of a colour font.
 
-Only Apple platforms support `Canvas`; elsewhere it draws as `Platform`, and
+| Platform | `Canvas` | Outlines |
+|---|---|---|
+| Apple | yes | CoreText |
+| Desktop Linux, web | yes | FreeType, unhinted |
+| Windows | yes | DirectWrite, unhinted |
+| Android | no, draws as `Platform` | |
+
 `supportsGlyphEngine` tells which. `Canvas` always smooths glyphs, at the
-weight CoreText gives the tone.
+weight CoreText gives the tone, and `drawsAsCoreGraphics` tells whether glyphs
+take CoreGraphics' subpixel positions and tones, as under either engine on
+Apple. There a glyph's bitmap bounds are the same under both engines; elsewhere
+they follow the smoothed and fitted outline.
+
+Synthetic styles look the same on every platform `Canvas` supports, whatever
+`Platform` draws there:
+
+- An italic leans by `syntheticItalicAngle` and is never fitted. DirectWrite
+  leans one by about 19 degrees.
+- A bold widens stems by `syntheticBoldRatio` of the em and keeps every height.
+  DirectWrite raises the tops of glyphs as well. Apple makes no bold of its own.
+
+Under `Canvas` a font's ascent, descent and leading are CoreText's on every
+platform, so a line is as tall as on a Mac. `Platform` keeps its own, which on
+Windows are often the `OS/2` table's:
+
+1. The `hhea` table's ascender, descender and line gap, unless the ascender is
+   zero, or the font both sets `USE_TYPO_METRICS` and has a `STAT` table.
+2. Otherwise the `OS/2` table's typographic three, unless that ascender is zero.
+3. Otherwise its `usWinAscent` and `usWinDescent`, with no leading.
+
+A descent is positive whatever its sign in the font, and a leading may be
+negative. A variable font's `MVAR` changes to these are not applied; CoreText
+applies them.
+
+A font with an `opsz` axis is shaped, measured and drawn at its point size,
+clamped to the axis, whatever the device scale. On Windows only `Canvas` does
+this, so there such a font's advances differ from `Platform`'s; every other
+advance is the same under both engines. Fallback faces keep the optical size the
+platform gives them.
+
+From one font file, DejaVu Sans or DejaVu Sans Bold, the masks on Windows and
+Linux are within 6/255 of each other. DejaVu Sans' synthetic styles from 7 to 48
+pixels per em are within 8/255, but for 8 masks in about 20,000, which differ by
+up to 43/255.
+
+A new platform supplies outlines without synthetic styles and
+`Canvas::GlyphZones`; `CanvasGlyphs.h` has the rest: `withSyntheticStyles`, the
+style, the fit from the font's `meta` table, the knot widths, and
+`drawCanvasMask`, which sizes and fills the bitmap.
 
 At whole sizes from 7 to 18 device pixels per em glyphs are fitted to the
 pixel grid (`Lib/eacp/Canvas/README.md`, "Grid fitting"). San Francisco, SF

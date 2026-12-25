@@ -184,14 +184,17 @@ host.setGlyphEngine(Text::GlyphEngine::Canvas);
 ```
 
 A change rasterizes the glyphs again on the next frame, along with every layer
-drawn by `onPaint` or `setContent`. Only the text's pixels change: measuring,
-layout, colour glyphs, and text a `GPUComponent` or a layer's `onRender` draws
-itself all stay the same.
+drawn by `onPaint` or `setContent`. Colour glyphs, and text a `GPUComponent` or a
+layer's `onRender` draws itself, stay the same. Text measures as wide under either
+engine, but for fonts with an optical size axis on Windows. Off Apple platforms
+`getAscent`, `getDescent` and `getLineHeight` may change, as `Canvas` takes them
+from the font as CoreText does, so lay text out again after a change.
 
-Only Apple platforms support `Canvas`; elsewhere text draws as `Platform`, and
-`Text::supportsGlyphEngine` tells which. Small text, at whole sizes from 7 to 18
-device pixels per em, closely matches CoreText's in most fonts and sizes; the
-exceptions are listed in `Lib/eacp/Text/README.md`, "Glyph engines".
+Every platform but Android supports `Canvas`; there text draws as `Platform`, and
+`Text::supportsGlyphEngine` tells which. Small text, at
+whole sizes from 7 to 18 device pixels per em, closely matches CoreText's in most
+fonts and sizes; the exceptions are listed in `Lib/eacp/Text/README.md`, "Glyph
+engines".
 
 ## Painting
 

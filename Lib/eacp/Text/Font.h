@@ -103,6 +103,9 @@ struct FontRequest
 
 bool supportsGlyphEngine(GlyphEngine engine);
 
+// Whether glyphs take CoreGraphics' subpixel positions and text tones.
+bool drawsAsCoreGraphics(GlyphEngine engine);
+
 // A face in logical points, independent of the device scale.
 struct Font
 {

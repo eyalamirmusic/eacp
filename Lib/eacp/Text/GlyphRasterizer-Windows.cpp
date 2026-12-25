@@ -1,4 +1,5 @@
 #include "GlyphRasterizer.h"
+#include "CanvasGlyphs-Windows.h"
 #include "Utf8.h"
 
 #include <eacp/Core/Utils/WinInclude.h>
@@ -135,6 +136,18 @@ Vector<DWRITE_FONT_AXIS_VALUE> axisValuesOf(IDWriteFontFace* face)
         values.clear();
 
     return values;
+}
+
+bool sameAxisValues(IDWriteFontFace* a, IDWriteFontFace* b)
+{
+    const auto first = axisValuesOf(a);
+    const auto second = axisValuesOf(b);
+    const auto isSame =
+        [](const DWRITE_FONT_AXIS_VALUE& x, const DWRITE_FONT_AXIS_VALUE& y)
+    { return x.axisTag == y.axisTag && x.value == y.value; };
+
+    return std::equal(
+        first.begin(), first.end(), second.begin(), second.end(), isSame);
 }
 
 struct CollectedRun
@@ -526,19 +539,27 @@ struct GlyphRasterizer::Native
         return derived ? derived : ComPtr<IDWriteFontFace>(face);
     }
 
-    IDWriteFontFace* faceFor(const FontVariant& variant) const
+    const WindowsText::WindowsLayoutFace&
+        layoutFaceFor(const FontVariant& variant) const
     {
         const auto key = faceKeyOf(variant);
-        auto found = variants.find(key);
+        const auto found = variants.find(key);
 
         if (found != variants.end())
-            return found->second.Get();
+            return found->second;
 
-        auto face = createFace(variant);
-        auto* result = face.Get();
-        variants.emplace(key, std::move(face));
+        auto created =
+            WindowsText::WindowsLayoutFace {createFace(variant), collection, family};
 
-        return result;
+        if (request.engine == GlyphEngine::Canvas)
+            created = WindowsText::windowsAtOpticalSize(created, request.pointSize);
+
+        return variants.emplace(key, created).first->second;
+    }
+
+    IDWriteFontFace* faceFor(const FontVariant& variant) const
+    {
+        return layoutFaceFor(variant).face.Get();
     }
 
     FontMetrics metrics(const FontVariant& variant) const
@@ -565,6 +586,10 @@ struct GlyphRasterizer::Native
 
         if (SUCCEEDED(face->GetGlyphIndices(&reference, 1, &glyph)) && glyph != 0)
             result.advance = advanceOf(face, glyph, request.pixelSize());
+
+        if (request.engine == GlyphEngine::Canvas)
+            return WindowsText::windowsCanvasMetricsOf({face, request.pixelSize()},
+                                                       result);
 
         return result;
     }
@@ -601,8 +626,15 @@ struct GlyphRasterizer::Native
         if (face == nullptr || sameFontFace(face, requested, ignored))
             return 0;
 
+        const auto isFallback = [&](IDWriteFontFace* fallback)
+        {
+            return sameFontFace(fallback, face)
+                   && (request.engine != GlyphEngine::Canvas
+                       || sameAxisValues(fallback, face));
+        };
+
         for (auto index = 0; index < fallbacks.size(); ++index)
-            if (sameFontFace(fallbacks[index].face.Get(), face))
+            if (isFallback(fallbacks[index].face.Get()))
                 return index + 1;
 
         if (fallbacks.size() >= 255)
@@ -636,15 +668,16 @@ struct GlyphRasterizer::Native
     {
         auto result = ShapedRun {};
         auto* factory = dwriteFactory();
-        auto* requested = faceFor(variant);
+        const auto& layoutFace = layoutFaceFor(variant);
+        auto* requested = layoutFace.face.Get();
 
         if (factory == nullptr || requested == nullptr || text.empty())
             return result;
 
         auto format = ComPtr<IDWriteTextFormat>();
 
-        if (FAILED(factory->CreateTextFormat(family.c_str(),
-                                             collection.Get(),
+        if (FAILED(factory->CreateTextFormat(layoutFace.family.c_str(),
+                                             layoutFace.collection.Get(),
                                              weightFor(variant),
                                              slantFor(variant),
                                              DWRITE_FONT_STRETCH_NORMAL,
@@ -734,10 +767,20 @@ struct GlyphRasterizer::Native
         run.glyphAdvances = &advance;
         run.glyphOffsets = &offset;
 
-        if (!drawColorGlyph(run, result))
+        if (!drawColorGlyph(run, result)
+            && !drawCanvasGlyph(at, glyph, requestToUse, result))
             drawMask(run, result, requestToUse.subpixelX);
 
         return result;
+    }
+
+    bool drawCanvasGlyph(const FaceAt& at,
+                         UINT16 glyph,
+                         const RasterRequest& raster,
+                         GlyphBitmap& bitmap) const
+    {
+        return request.engine == GlyphEngine::Canvas
+               && canvasGlyphs.draw(bitmap, {at.face, at.emSize}, glyph, raster);
     }
 
     ComPtr<IDWriteGlyphRunAnalysis>
@@ -949,8 +992,9 @@ struct GlyphRasterizer::Native
     FontRequest request;
     ComPtr<IDWriteFontCollection> collection;
     std::wstring family;
-    mutable std::map<int, ComPtr<IDWriteFontFace>> variants;
+    mutable std::map<int, WindowsText::WindowsLayoutFace> variants;
     mutable Vector<FallbackFace> fallbacks;
+    mutable WindowsText::WindowsCanvasGlyphs canvasGlyphs;
     bool valid = false;
 };
 

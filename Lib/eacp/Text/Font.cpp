@@ -18,6 +18,12 @@ const char* defaultMonospaceFamily()
 
 bool supportsGlyphEngine(GlyphEngine engine)
 {
-    return engine == GlyphEngine::Platform || Platform::isApple();
+    return engine == GlyphEngine::Platform || !Platform::isAndroid();
+}
+
+bool drawsAsCoreGraphics(GlyphEngine engine)
+{
+    return Platform::isApple()
+           || (engine == GlyphEngine::Canvas && supportsGlyphEngine(engine));
 }
 } // namespace eacp::Text

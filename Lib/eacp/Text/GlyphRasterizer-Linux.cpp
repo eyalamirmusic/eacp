@@ -1,5 +1,6 @@
 #include "GlyphRasterizer.h"
 #include "Bidi.h"
+#include "CanvasGlyphs-Linux.h"
 #include "FontDiscovery-Linux.h"
 #include "UnicodeEmoji.h"
 #include "Utf8.h"
@@ -82,9 +83,6 @@ constexpr float linuxObliqueSlant = -syntheticItalicAngle;
 const float linuxObliqueShear =
     std::tan(syntheticItalicAngle * std::numbers::pi_v<float> / 180.f);
 
-// Fraction of the em; what HarfBuzz measures and FreeType draws share it.
-constexpr float linuxSyntheticBoldRatio = 0.02f;
-
 // By CSS Fonts' matching; smaller is nearer.
 int linuxWeightDistance(int wanted, int have)
 {
@@ -146,6 +144,17 @@ struct LinuxSizedFace
     bool color = false;
 
     float bitmapScale = 1.f;
+
+    LinuxSyntheticStyles syntheticStyles() const
+    {
+        return {syntheticOblique ? linuxObliqueShear : 0.f,
+                syntheticBold ? syntheticBoldRatio : 0.f};
+    }
+
+    LinuxCanvasFace canvasFace() const
+    {
+        return {face.get(), pixelSize, syntheticStyles()};
+    }
 
     bool isSameFile(const LinuxFamilyFace& other) const
     {
@@ -311,10 +320,8 @@ void linuxAttachShaper(LinuxSizedFace& sized)
 
 #if HB_VERSION_ATLEAST(7, 0, 0)
     if (sized.syntheticBold)
-        hb_font_set_synthetic_bold(sized.font.get(),
-                                   linuxSyntheticBoldRatio,
-                                   linuxSyntheticBoldRatio,
-                                   false);
+        hb_font_set_synthetic_bold(
+            sized.font.get(), syntheticBoldRatio, syntheticBoldRatio, false);
 #endif
 
 #if HB_VERSION_ATLEAST(3, 3, 0)
@@ -585,6 +592,9 @@ struct GlyphRasterizer::Native
         result.leading = std::max(0.f, result.leading);
 
         result.advance = advanceOf(*sized, FT_Get_Char_Index(face, 'M'));
+
+        if (request.engine == GlyphEngine::Canvas)
+            return linuxCanvasMetricsOf(face, sized->pixelSize, result);
 
         return result;
     }
@@ -902,11 +912,27 @@ struct GlyphRasterizer::Native
         return result;
     }
 
+    void drawGlyph(const LinuxSizedFace& sized,
+                   std::uint32_t glyph,
+                   const RasterRequest& raster,
+                   GlyphBitmap& bitmap) const
+    {
+        const auto drawsWithCanvas = request.engine == GlyphEngine::Canvas
+                                     && supportsGlyphEngine(GlyphEngine::Canvas)
+                                     && !sized.color;
+
+        if (drawsWithCanvas
+            && canvasGlyphs.draw(bitmap, sized.canvasFace(), glyph, raster))
+            return;
+
+        drawFreeTypeGlyph(sized, glyph, raster, bitmap);
+    }
+
     // FreeType has no light-text thickening; both RasterRequest masks are one.
-    static void drawGlyph(const LinuxSizedFace& sized,
-                          std::uint32_t glyph,
-                          const RasterRequest& raster,
-                          GlyphBitmap& bitmap)
+    static void drawFreeTypeGlyph(const LinuxSizedFace& sized,
+                                  std::uint32_t glyph,
+                                  const RasterRequest& raster,
+                                  GlyphBitmap& bitmap)
     {
         auto* face = sized.face.get();
 
@@ -948,24 +974,7 @@ struct GlyphRasterizer::Native
                               const RasterRequest& raster,
                               FT_Outline& outline)
     {
-        if (sized.syntheticOblique)
-        {
-            auto shear =
-                FT_Matrix {0x10000,
-                           (FT_Fixed) std::lround(linuxObliqueShear * 65536.0),
-                           0,
-                           0x10000};
-
-            FT_Outline_Transform(&outline, &shear);
-        }
-
-        if (sized.syntheticBold)
-        {
-            const auto strength = (FT_Pos) std::lround(linuxSyntheticBoldRatio
-                                                       * sized.pixelSize * 64.0);
-
-            FT_Outline_EmboldenXY(&outline, strength, 0);
-        }
+        sized.syntheticStyles().applyTo(outline, sized.pixelSize);
 
         const auto shift = std::clamp(raster.subpixelX, 0.f, 1.f);
 
@@ -1158,6 +1167,7 @@ struct GlyphRasterizer::Native
     mutable std::map<int, std::unique_ptr<LinuxFallbackFonts>> untrimmedFonts;
     mutable Vector<std::unique_ptr<LinuxSizedFace>> fallbacks;
     mutable std::map<std::uint64_t, int> fallbackChoices;
+    mutable LinuxCanvasGlyphs canvasGlyphs;
     bool valid = false;
 };
 

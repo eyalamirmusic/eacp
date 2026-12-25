@@ -1,7 +1,5 @@
 #include "GlyphRasterizer.h"
 
-#include <eacp/Core/Platform/Platform.h>
-
 #include <algorithm>
 #include <cmath>
 
@@ -27,7 +25,7 @@ FontMetrics GlyphRasterizer::metrics(FontStyle style) const
 
 SubpixelGrid GlyphRasterizer::subpixelGrid() const
 {
-    if (Platform::isApple())
+    if (drawsAsCoreGraphics(request().engine))
         return coreGraphicsGrid(request().pixelSize());
 
     return {};

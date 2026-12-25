@@ -1,7 +1,6 @@
 #include "TextRenderer.h"
 #include "GlyphAtlas.h"
 
-#include <eacp/Core/Platform/Platform.h>
 #include <eacp/GPU/Frame/RenderPass.h>
 
 #include <algorithm>
@@ -229,9 +228,9 @@ TextTone coreGraphicsTone(const Graphics::Color& colour)
     return luminance >= middleMinLuminance ? TextTone::Middle : TextTone::Dark;
 }
 
-TextTone toneOf(const Graphics::Color& colour)
+TextTone toneOf(const Graphics::Color& colour, GlyphEngine engine)
 {
-    if (Platform::isApple())
+    if (drawsAsCoreGraphics(engine))
         return coreGraphicsTone(colour);
 
     return colour.luminance() >= lightTextMinLuminance ? TextTone::Light
@@ -285,7 +284,7 @@ void TextRenderer::queueGlyph(Graphics::Point pen,
     const auto grid = atlas->subpixelGrid(face);
     auto snapped = snapPen(pen, builtAtScale, grid);
     const auto slot =
-        atlas->glyph(key, variant, face, snapped.phase, toneOf(color));
+        atlas->glyph(key, variant, face, snapped.phase, toneOf(color, engine));
 
     if (!slot.valid || slot.empty)
         return;

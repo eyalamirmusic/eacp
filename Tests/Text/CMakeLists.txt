@@ -17,8 +17,17 @@ nano_add_executable(TextTests
             FontPresenceTests.cpp
             EmojiPresentationTests.cpp
             BidiTests.cpp
+            CanvasEngineTests.cpp
+            CanvasFontInstanceTests.cpp
             TestMain.cpp
         TARGETS eacp-text)
+
+res_embed_add(TextTests
+        FILES
+            "${PROJECT_SOURCE_DIR}/ThirdParty/DejaVu/DejaVuSans.ttf"
+            "${PROJECT_SOURCE_DIR}/Apps/GPU/VariableFont/InterVariable-Subset.ttf"
+        NAMESPACE TextTestFonts
+        CATEGORY TextTestFonts)
 
 # The end-to-end rendering tests draw through the sprite renderer.
 target_link_libraries(TextTests PRIVATE eacp-sprites)
@@ -35,7 +44,9 @@ endif ()
 # The shared font registry (memory fonts + PostScript-name resolution) is a
 # Windows construction — CoreText gives the Apple side both for free.
 if (WIN32)
-    target_sources(TextTests PRIVATE FontResolution-WindowsTests.cpp)
+    target_sources(TextTests PRIVATE
+            CanvasEngine-WindowsTests.cpp
+            FontResolution-WindowsTests.cpp)
 endif ()
 
 # Text and off-screen snapshots with no DirectComposition device, the state a

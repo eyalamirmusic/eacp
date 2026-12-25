@@ -212,6 +212,9 @@ auto tOnlyTextChanges = test("GlyphEngine/onlyTextDiffersUnderCanvas") = []
     check(samePixels(withoutText(platformTree, platform),
                      withoutText(canvasTree, canvas)));
 
+    if (!Platform::isApple())
+        return;
+
     constexpr auto smoothedCurveNotch = 47;
     constexpr auto notchPixelsPerLine = 12;
     constexpr auto notchPixels = 3 * notchPixelsPerLine;
@@ -296,7 +299,7 @@ auto tDeviceRestore = test("GlyphEngine/theEngineOutlivesADeviceRestore") = []
     check(samePixels(tree.render(), before));
 };
 
-auto tMeasuring = test("GlyphEngine/textMeasuresTheSameUnderEitherEngine") = []
+auto tMeasuring = test("GlyphEngine/textMeasuresAsWideUnderEitherEngine") = []
 {
     auto platform = ComponentHost {};
     auto canvas = ComponentHost {};
@@ -314,12 +317,12 @@ auto tMeasuring = test("GlyphEngine/textMeasuresTheSameUnderEitherEngine") = []
         check(canvas.measureText(sample, font) == width);
         check(switched.measureText(sample, font) == width);
 
-        for (auto* host: {&canvas, &switched})
-        {
-            check(host->getAscent(font) == platform.getAscent(font));
-            check(host->getDescent(font) == platform.getDescent(font));
-            check(host->getLineHeight(font) == platform.getLineHeight(font));
-        }
+        auto& sameEngine =
+            switched.getGlyphEngine() == GlyphEngine::Canvas ? canvas : platform;
+
+        check(switched.getAscent(font) == sameEngine.getAscent(font));
+        check(switched.getDescent(font) == sameEngine.getDescent(font));
+        check(switched.getLineHeight(font) == sameEngine.getLineHeight(font));
 
         switched.setGlyphEngine(switched.getGlyphEngine() == GlyphEngine::Canvas
                                     ? GlyphEngine::Platform
@@ -329,6 +332,9 @@ auto tMeasuring = test("GlyphEngine/textMeasuresTheSameUnderEitherEngine") = []
 
 auto tGlyphBounds = test("GlyphEngine/glyphsKeepTheirBoundsUnderEitherEngine") = []
 {
+    if (canvasIsSupported() && !Platform::isApple())
+        return;
+
     auto platform = Text::TextRenderer {};
     auto canvas = Text::TextRenderer {};
     canvas.setGlyphEngine(GlyphEngine::Canvas);

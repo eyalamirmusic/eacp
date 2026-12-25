@@ -539,14 +539,11 @@ auto tSubpixelOffsetMovesTheInk =
     check(Maths::nearlyEqual(after.mass, before.mass, before.mass * 0.05));
 };
 
-// The platform thickens light text more than dark - CoreGraphics by a sixth
-// at this size, DirectWrite not at all - so a mask for light text has at
-// least the ink of one for dark, and on Apple visibly more.
 auto tUnsupportedEngineDrawsAsThePlatform =
     test("GlyphRasterizer/anUnsupportedEngineDrawsAsThePlatform") = []
 {
     check(supportsGlyphEngine(GlyphEngine::Platform));
-    check(supportsGlyphEngine(GlyphEngine::Canvas) == Platform::isApple());
+    check(supportsGlyphEngine(GlyphEngine::Canvas) == !Platform::isAndroid());
 
     if (supportsGlyphEngine(GlyphEngine::Canvas))
         return;
@@ -560,6 +557,9 @@ auto tUnsupportedEngineDrawsAsThePlatform =
           == platform.rasterize(U'g', FontStyle::Regular).pixels);
 };
 
+// The platform thickens light text more than dark - CoreGraphics by a sixth
+// at this size, DirectWrite not at all - so a mask for light text has at
+// least the ink of one for dark, and on Apple visibly more.
 auto tLightTextIsThickened =
     test("GlyphRasterizer/lightTextHasAtLeastTheInkOfDark") = []
 {

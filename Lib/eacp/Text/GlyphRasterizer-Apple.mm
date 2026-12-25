@@ -2,6 +2,7 @@
 #import <CoreText/CoreText.h>
 
 #include "CanvasGlyphs-Apple.h"
+#include "CanvasGlyphs.h"
 #include "GlyphRasterizer.h"
 #include "Utf8.h"
 
@@ -32,21 +33,6 @@ constexpr float obliqueSlant = -14.f;
 
 // Font smoothing paints up to a pixel outside a glyph's bounding box.
 constexpr int smoothingMargin = 1;
-
-constexpr CGFloat inkFor(TextTone tone)
-{
-    switch (tone)
-    {
-        case TextTone::Dark:
-            return 0.0;
-        case TextTone::Middle:
-            return 0.5;
-        case TextTone::Light:
-            return 1.0;
-    }
-
-    return 0.0;
-}
 
 struct AxisRange
 {
@@ -711,7 +697,7 @@ struct GlyphRasterizer::Native
         result.bearingX = (float) left;
         result.bearingY = (float) top;
 
-        const auto ink = inkFor(request.tone);
+        const auto ink = inkOf(request.tone);
         auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
 
         if (!colored && this->request.engine == GlyphEngine::Canvas
