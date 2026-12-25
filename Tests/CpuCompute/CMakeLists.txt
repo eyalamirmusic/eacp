@@ -6,7 +6,7 @@ nano_add_executable(CpuComputeTests
                 ExecutorTests.cpp Float16Tests.cpp FunctionTests.cpp GroupTests.cpp
                 HelperTests.cpp
                 KernelBuiltInTests.cpp KernelTests.cpp OverrideTests.cpp
-                SimdMatrixTests.cpp StructTests.cpp TypesTests.cpp
+                SimdMathTests.cpp SimdMatrixTests.cpp StructTests.cpp TypesTests.cpp
                 WgslBuiltinTests.cpp
         TARGETS eacp-cpu-compute)
 

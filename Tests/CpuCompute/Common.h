@@ -9,7 +9,9 @@
 
 #include <atomic>
 #include <bit>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <string_view>
 #include <type_traits>
 
@@ -54,6 +56,54 @@ inline bool sameBits(float a, float b)
 inline std::int32_t signedOf(std::uint32_t word)
 {
     return std::bit_cast<std::int32_t>(word);
+}
+
+// How many floats lie between the two, either way; two NaNs are equal.
+inline std::int64_t ulpsBetween(float a, float b)
+{
+    if (a != a && b != b)
+        return 0;
+
+    auto ordered = [](float value)
+    {
+        auto bits = signedOf(bitsOf(value));
+        auto magnitude = std::int64_t {bits & 0x7fffffff};
+        return bits < 0 ? -magnitude : magnitude;
+    };
+
+    return std::abs(ordered(a) - ordered(b));
+}
+
+// Between a transcendental the executor evaluates and the std:: one, whose own
+// error depends on the C library.
+constexpr auto transcendentalToleranceUlps = std::int64_t {4};
+
+// The absolute difference allowed between the executor's sin or cos of
+// `argument` and std::'s.
+inline double sineTolerance(double argument)
+{
+    constexpr auto ulpBelowOne = 0x1p-24;
+    constexpr auto largestAccurateArgument = 65536.0;
+
+    auto magnitude = std::fabs(argument);
+    return ulpBelowOne * (magnitude <= largestAccurateArgument ? 3.0 : magnitude);
+}
+
+// Both sides' rounding of the few additions and products that combine sines.
+constexpr auto sineSumRounding = 0x1p-22;
+
+// sin(phase) + sin(phase * 2) / 2 + sin(phase * 3) / 3
+inline double toneTolerance(double phase)
+{
+    return sineTolerance(phase) + sineTolerance(phase * 2.0) / 2.0
+           + sineTolerance(phase * 3.0) / 3.0 + sineSumRounding;
+}
+
+// sin(x) * cos(x * 1.7) + sin(x * 0.3) / 2, shaped by a slope of at most one
+inline double mixTolerance(double x)
+{
+    return sineTolerance(x) + sineTolerance(x * 1.7) + sineTolerance(x * 0.3) / 2.0
+           + sineSumRounding;
 }
 
 // The element at `index`, or `fallback` past either end: an unsigned index

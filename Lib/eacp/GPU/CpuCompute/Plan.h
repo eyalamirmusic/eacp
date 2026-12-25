@@ -325,6 +325,13 @@ public:
     constexpr int groupsPerBatch() const { return groupsInBatch; }
     constexpr int batchLanes() const { return laneCount * groupsInBatch; }
     constexpr int laneStride() const { return stride; }
+
+    static constexpr int alignLanes(int lanes)
+    {
+        constexpr auto alignment = 16;
+        return (lanes + alignment - 1) / alignment * alignment;
+    }
+
     constexpr bool guardsBounds() const { return boundsGuard; }
 
     constexpr int storageSlotCount() const { return slotCount; }

@@ -1319,7 +1319,7 @@ stress test.
 
 `eacp-cpu-compute` (namespace `eacp::GPU::CpuCompute`, force-optimised in
 every configuration) interprets the `ShaderGraph` a compute kernel records, on
-the calling thread over plain arrays, linking `eacp-gpu-codegen` alone. It rests
+the calling thread over plain arrays, linking `eacp-gpu-codegen` and ESIMD alone. It rests
 on `ComputeKernel` (`Codegen/ComputeKernel.h`), the device-free half that
 `ComputeProgram` derives from, so every existing kernel runs unchanged and a
 CPU-only one derives from `ComputeKernel`. `Bindings` is a fixed table of

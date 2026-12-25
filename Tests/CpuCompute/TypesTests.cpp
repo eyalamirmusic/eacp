@@ -1,3 +1,4 @@
+#include "Common.h"
 #include "CountingHeap.h"
 
 #include <NanoTest/NanoTest.h>
@@ -6,7 +7,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 // The types of WGSL's stage 9, part A, on the CPU executor: every non-square
@@ -343,6 +347,251 @@ void checkShape(
     }
 }
 
+// Per thread: A and B (C x R), v (C), w, u and t (R) in. Everything the
+// interpreter sums a row at a time out, the last value through a variable that
+// each assignment reads back.
+template <int Columns, int Rows>
+struct RowSumKernel final : ComputeKernel
+{
+    static constexpr int inputStride = 2 * Columns * Rows + Columns + 3 * Rows;
+    static constexpr int outputStride =
+        Rows + Columns + Columns * Columns + 3 + 5 * Rows + (Rows == 3 ? Rows : 0);
+
+    RowSumKernel() { compile(); }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto first = id * (unsigned) inputStride;
+        auto cr = (unsigned) (Columns * Rows);
+        auto rows = (unsigned) Rows;
+        auto vectors = first + 2u * cr + (unsigned) Columns;
+
+        auto a = readMatrix<Columns, Rows>(values, first);
+        auto b = readMatrix<Columns, Rows>(values, first + cr);
+        auto v = readVector<Columns>(values, first + 2u * cr);
+        auto w = readVector<Rows>(values, vectors);
+        auto u = readVector<Rows>(values, vectors + rows);
+        auto t = readVector<Rows>(values, vectors + 2u * rows);
+
+        auto store = [&](const UInt& at, const Float& value)
+        { write(output, at, value); };
+        auto out = Emitter<decltype(store)> {store, id * (unsigned) outputStride};
+
+        out.put(a * v);
+        out.put(w * a);
+        out.put(transpose(a) * b);
+        out.put(dot(w, u));
+        out.put(length(w));
+        out.put(distance(w, u));
+        out.put(normalize(w));
+        out.put(reflect(w, u));
+        out.put(refract(w, u, t.x()));
+        out.put(faceforward(w, u, t));
+
+        if constexpr (Rows == 3)
+            out.put(cross(w, u));
+
+        auto kept = var(w);
+        kept = reflect(kept.get(), u);
+        kept = normalize(kept.get());
+        out.put(kept.get());
+    }
+
+    Uniform<InputBuffer> values;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(values, output)
+};
+
+constexpr auto rowSumThreads = 1500;
+
+std::uint32_t scrambled(int thread, int element)
+{
+    auto bits = (std::uint32_t) thread * 0x9e3779b1u + (std::uint32_t) element;
+    bits = (bits ^ (bits >> 15)) * 0x85ebca6bu;
+    bits = (bits ^ (bits >> 13)) * 0xc2b2ae35u;
+    return bits ^ (bits >> 16);
+}
+
+// By thread: finite values that round, signed zeros alone, one special value
+// in sixteen, one in two.
+float rowSumInput(int thread, int element)
+{
+    using Limits = std::numeric_limits<float>;
+    constexpr auto specials = std::array {0.f,
+                                          -0.f,
+                                          Limits::infinity(),
+                                          -Limits::infinity(),
+                                          Limits::quiet_NaN(),
+                                          Limits::max(),
+                                          -Limits::denorm_min(),
+                                          1.f};
+
+    auto bits = scrambled(thread, element);
+    auto finite = ((float) (bits >> 12) / 1048576.f - 0.5f) * 3.7f;
+    auto special = specials[(bits >> 8) % specials.size()];
+
+    switch (thread % 4)
+    {
+        case 1:
+            return bits % 2 == 0 ? 0.f : -0.f;
+        case 2:
+            return bits % 16 == 0 ? special : finite;
+        case 3:
+            return bits % 2 == 0 ? special : finite;
+        default:
+            return finite;
+    }
+}
+
+// Vectors are one column.
+float dotOf(const Matrix& a, const Matrix& b)
+{
+    auto sum = a.elements[0] * b.elements[0];
+
+    for (auto i = 1; i < a.rows; ++i)
+        sum = sum + a.elements[i] * b.elements[i];
+
+    return sum;
+}
+
+float distanceOf(const Matrix& a, const Matrix& b)
+{
+    auto minus = [](float x, float y) { return x - y; };
+    auto difference = elementwise(a, b, minus);
+    return std::sqrt(dotOf(difference, difference));
+}
+
+Matrix normalizeOf(const Matrix& a)
+{
+    auto scale = 1.f / std::sqrt(dotOf(a, a));
+    return elementwise(a, a, [&](float x, float) { return x * scale; });
+}
+
+Matrix reflectOf(const Matrix& incident, const Matrix& normal)
+{
+    auto twice = 2.f * dotOf(normal, incident);
+    return elementwise(
+        incident, normal, [&](float x, float n) { return x - twice * n; });
+}
+
+Matrix refractOf(const Matrix& incident, const Matrix& normal, float eta)
+{
+    auto cosine = dotOf(normal, incident);
+    auto k = 1.f - eta * eta * (1.f - cosine * cosine);
+    auto refracted = [&](float x, float n)
+    { return k < 0.f ? 0.f : eta * x - (eta * cosine + std::sqrt(k)) * n; };
+    return elementwise(incident, normal, refracted);
+}
+
+Matrix faceforwardOf(const Matrix& normal,
+                     const Matrix& incident,
+                     const Matrix& reference)
+{
+    auto facing = dotOf(reference, incident) < 0.f;
+    return elementwise(
+        normal, normal, [&](float n, float) { return facing ? n : -n; });
+}
+
+Matrix crossOf(const Matrix& a, const Matrix& b)
+{
+    auto result = Matrix {1, 3};
+
+    for (auto i = 0; i < 3; ++i)
+    {
+        auto next = (i + 1) % 3;
+        auto last = (i + 2) % 3;
+        result.elements[i] = a.elements[next] * b.elements[last]
+                             - a.elements[last] * b.elements[next];
+    }
+
+    return result;
+}
+
+template <int Columns, int Rows>
+Vector<float> expectedRowSums(const Vector<float>& values)
+{
+    auto reference = Reference {};
+    auto cr = Columns * Rows;
+
+    for (auto thread = 0; thread < rowSumThreads; ++thread)
+    {
+        auto first = thread * RowSumKernel<Columns, Rows>::inputStride;
+        auto vectors = first + 2 * cr + Columns;
+        auto a = readReference(values, first, Columns, Rows);
+        auto b = readReference(values, first + cr, Columns, Rows);
+        auto v = readReference(values, first + 2 * cr, 1, Columns);
+        auto w = readReference(values, vectors, 1, Rows);
+        auto u = readReference(values, vectors + Rows, 1, Rows);
+        auto t = readReference(values, vectors + 2 * Rows, 1, Rows);
+
+        reference.put(product(a, v));
+        reference.put(product(transposed(w), a));
+        reference.put(product(transposed(a), b));
+        reference.put(dotOf(w, u));
+        reference.put(std::sqrt(dotOf(w, w)));
+        reference.put(distanceOf(w, u));
+        reference.put(normalizeOf(w));
+        reference.put(reflectOf(w, u));
+        reference.put(refractOf(w, u, t.elements[0]));
+        reference.put(faceforwardOf(w, u, t));
+
+        if constexpr (Rows == 3)
+            reference.put(crossOf(w, u));
+
+        reference.put(normalizeOf(reflectOf(w, u)));
+    }
+
+    return reference.values;
+}
+
+// IEEE 754 leaves a NaN's sign and payload open, so any NaN matches any other.
+bool sameBitsOrBothNaN(const Vector<float>& a, const Vector<float>& b)
+{
+    if (a.size() != b.size())
+        return false;
+
+    for (auto i = 0; i < a.size(); ++i)
+        if (!CpuComputeTests::sameBits(a[i], b[i])
+            && !(std::isnan(a[i]) && std::isnan(b[i])))
+            return false;
+
+    return true;
+}
+
+template <int Columns, int Rows>
+void checkRowSums(
+    const std::source_location& location = std::source_location::current())
+{
+    using Kernel = RowSumKernel<Columns, Rows>;
+
+    auto values = Vector<float> {};
+
+    for (auto thread = 0; thread < rowSumThreads; ++thread)
+        for (auto element = 0; element < Kernel::inputStride; ++element)
+            values.add(rowSumInput(thread, element));
+
+    auto expected = expectedRowSums<Columns, Rows>(values);
+
+    for (const auto& options: batchings)
+    {
+        auto kernel = Kernel {};
+        auto executor = Executor {kernel, options};
+        check(executor.isValid(), executor.reason(), location);
+
+        auto output = Vector<float> {};
+        output.resize(rowSumThreads * Kernel::outputStride, sentinel);
+
+        auto bindings = Bindings {};
+        bindings.set(kernel.values, values);
+        bindings.set(kernel.output, output);
+        check(executor.dispatch(bindings, rowSumThreads), "dispatch", location);
+        check(sameBitsOrBothNaN(output, expected),
+              Strings::format("row sums {}x{}", Columns, Rows),
+              location);
+    }
+}
+
 // Eight values a lane loads, insertion-sorts in a private array and writes
 // back: every lane's loops run a different number of times and read and
 // write different elements.
@@ -530,6 +779,119 @@ Vector<T> filled(int count, T value)
     values.resize(count, value);
     return values;
 }
+
+// Each input word read as a float, a signed and an unsigned integer.
+struct SaturatingConversionKernel final : ComputeKernel
+{
+    static constexpr auto outputs = 4;
+
+    SaturatingConversionKernel() { compile(); }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto word = input[id];
+        auto value = asFloat(word);
+        auto at = id * (unsigned) outputs;
+
+        write(output, at, toUInt(toInt(value)));
+        write(output, at + 1u, toUInt(value));
+        write(output, at + 2u, asUInt(toFloat(toInt(word))));
+        write(output, at + 3u, asUInt(toFloat(word)));
+    }
+
+    Uniform<UIntInputBuffer> input;
+    Uniform<UIntOutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+template <typename Integer>
+std::uint32_t saturatedReference(float value)
+{
+    using Limits = std::numeric_limits<Integer>;
+
+    if (std::isnan(value))
+        return 0u;
+
+    auto clamped =
+        std::clamp((double) value, (double) Limits::min(), (double) Limits::max());
+    return (std::uint32_t) (Integer) std::trunc(clamped);
+}
+
+// Rounds the magnitude to 24 significant bits, ties to even, in integers.
+std::uint32_t nearestEvenReference(std::uint32_t magnitude, bool negative)
+{
+    if (magnitude == 0u)
+        return 0u;
+
+    auto excess = std::max((int) std::bit_width(magnitude) - 24, 0);
+    auto unit = std::uint64_t {1} << excess;
+    auto kept = std::uint64_t {magnitude} / unit;
+    auto twiceRemainder = 2u * (std::uint64_t {magnitude} % unit);
+
+    if (twiceRemainder > unit || (twiceRemainder == unit && kept % 2u == 1u))
+        ++kept;
+
+    auto rounded = std::ldexp((float) kept, excess);
+    return std::bit_cast<std::uint32_t>(negative ? -rounded : rounded);
+}
+
+Vector<std::uint32_t> conversionInputs()
+{
+    using Limits = std::numeric_limits<float>;
+    auto words = Vector<std::uint32_t> {};
+
+    auto addBothSigns = [&](float value)
+    {
+        words.add(std::bit_cast<std::uint32_t>(value));
+        words.add(std::bit_cast<std::uint32_t>(-value));
+    };
+
+    for (auto value: {0.f,
+                      Limits::denorm_min(),
+                      Limits::min(),
+                      Limits::max(),
+                      Limits::infinity(),
+                      Limits::quiet_NaN()})
+        addBothSigns(value);
+
+    for (auto edge: {0.5f, 1.f, 2.f, 0x1p23f, 0x1p24f, 0x1p31f, 0x1p32f})
+    {
+        addBothSigns(std::nextafter(edge, 0.f));
+        addBothSigns(edge);
+        addBothSigns(std::nextafter(edge, Limits::infinity()));
+    }
+
+    for (auto word: {0x007fffffu,
+                     0x7f800001u,
+                     0xff800001u,
+                     0x7fffffffu,
+                     0xffffffffu,
+                     0x80000001u})
+        words.add(word);
+
+    for (auto shift = 24; shift < 32; ++shift)
+        for (auto offset = -3; offset <= 3; ++offset)
+        {
+            auto halfUnit = 1u << (shift - 24);
+            auto word = (1u << shift) + (std::uint32_t) offset * halfUnit;
+
+            for (auto nudge: {0u, 1u, ~0u})
+            {
+                words.add(word + nudge);
+                words.add(0u - (word + nudge));
+            }
+        }
+
+    for (auto i = 0; i < 2048; ++i)
+    {
+        words.add(scrambled(i, 0));
+        addBothSigns((float) scrambled(i, 1) * 0x1p-20f);
+        addBothSigns((float) scrambled(i, 2) * 1.25f);
+    }
+
+    return words;
+}
 } // namespace
 
 auto tShapes2 = test("Types/matricesWithTwoColumnsMatchTheReference") = []
@@ -551,6 +913,19 @@ auto tShapes4 = test("Types/matricesWithFourColumnsMatchTheReference") = []
     checkShape<4, 2>();
     checkShape<4, 3>();
     checkShape<4, 4>();
+};
+
+auto tRowSums = test("Types/rowSumsMatchAScalarReferenceBitForBit") = []
+{
+    checkRowSums<2, 2>();
+    checkRowSums<2, 3>();
+    checkRowSums<2, 4>();
+    checkRowSums<3, 2>();
+    checkRowSums<3, 3>();
+    checkRowSums<3, 4>();
+    checkRowSums<4, 2>();
+    checkRowSums<4, 3>();
+    checkRowSums<4, 4>();
 };
 
 auto tSort = test("Types/eachLaneSortsItsOwnPrivateArray") = []
@@ -686,6 +1061,45 @@ auto tIntBuffers = test("Types/intBuffersReadAndWriteSignedRecords") = []
                 mismatches += triples[3 * t + c] != input[3 * t + c];
 
             mismatches += scalars[threadCount + t] != -input[4 * t] + 7;
+        }
+
+        check(mismatches == 0);
+    }
+};
+
+auto tSaturatingConversions =
+    test("Types/conversionsMatchAScalarReferenceBitForBit") = []
+{
+    using Kernel = SaturatingConversionKernel;
+    auto input = conversionInputs();
+
+    for (const auto& options: batchings)
+    {
+        auto kernel = Kernel {};
+        auto executor = Executor {kernel, options};
+        check(executor.isValid(), executor.reason());
+
+        auto output = filled(input.size() * Kernel::outputs, 0xdeadbeefu);
+        auto bindings = Bindings {};
+        bindings.set(kernel.input, input);
+        bindings.set(kernel.output, output);
+        check(executor.dispatch(bindings, input.size()));
+
+        auto mismatches = 0;
+
+        for (auto i = 0; i < input.size(); ++i)
+        {
+            auto word = input[i];
+            auto value = std::bit_cast<float>(word);
+            auto negative = word >= 0x80000000u;
+            auto magnitude = negative ? 0u - word : word;
+            auto at = i * Kernel::outputs;
+
+            mismatches += output[at] != saturatedReference<std::int32_t>(value);
+            mismatches += output[at + 1] != saturatedReference<std::uint32_t>(value);
+            mismatches +=
+                output[at + 2] != nearestEvenReference(magnitude, negative);
+            mismatches += output[at + 3] != nearestEvenReference(word, false);
         }
 
         check(mismatches == 0);

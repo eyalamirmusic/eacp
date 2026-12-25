@@ -6,14 +6,8 @@ namespace eacp::GPU::CpuCompute
 {
 namespace
 {
-constexpr int laneAlignment = 16;
 constexpr int mostComponents = 255;
 constexpr std::uint64_t wordRange = std::uint64_t {1} << 32;
-
-std::uint32_t roundUp(int value, int multiple)
-{
-    return static_cast<std::uint32_t>((value + multiple - 1) / multiple * multiple);
-}
 
 bool ownsScratch(const Expr& expr)
 {
@@ -291,7 +285,7 @@ void PlanBuilder::chooseBatchWidth()
     }
 
     plan.groupsInBatch = static_cast<int>(groups);
-    plan.stride = static_cast<int>(roundUp(plan.batchLanes(), laneAlignment));
+    plan.stride = Plan::alignLanes(plan.batchLanes());
 }
 
 void PlanBuilder::markRamps()

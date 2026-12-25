@@ -145,11 +145,6 @@ float shaderErfc(float x)
     return a == 0.0f ? 1.0f : (x < 0.0f ? 2.0f - e : e);
 }
 
-float shaderSaturatingTanh(float x)
-{
-    return x >= 10.0f ? 1.0f : (x <= -10.0f ? -1.0f : std::tanh(x));
-}
-
 // -12..12 in steps of 1/512, plus the specials.
 Vector<float> transcendentalInputs()
 {
@@ -539,7 +534,7 @@ auto tErfc = test("Helpers/erfcIsTheShaderFormula") = []
     check(std::isnan(complementaryErrorFunction(NAN)));
 };
 
-auto tTanh = test("Helpers/saturatingTanhIsTheShaderFormula") = []
+auto tTanh = test("Helpers/saturatingTanhIsTanhAndSaturates") = []
 {
     auto failures = 0;
     auto worst = 0.0;
@@ -547,7 +542,7 @@ auto tTanh = test("Helpers/saturatingTanhIsTheShaderFormula") = []
     for (auto x: transcendentalInputs())
     {
         auto value = saturatingTanh(x);
-        failures += !sameBits(value, shaderSaturatingTanh(x));
+        failures += ulpsBetween(value, std::tanh(x)) > transcendentalToleranceUlps;
         worst = std::fmax(worst, std::fabs((double) value - std::tanh((double) x)));
     }
 
@@ -556,8 +551,9 @@ auto tTanh = test("Helpers/saturatingTanhIsTheShaderFormula") = []
     check(saturatingTanh(10.f) == 1.f);
     check(saturatingTanh(-10.f) == -1.f);
     check(saturatingTanh(990.f) == 1.f);
-    check(saturatingTanh(std::nextafter(10.f, 0.f))
-          == std::tanh(std::nextafter(10.f, 0.f)));
+    check(saturatingTanh(std::nextafter(10.f, 0.f)) == 1.f);
+    check(sameBits(saturatingTanh(-0.f), -0.f));
+    check(std::isnan(saturatingTanh(NAN)));
 };
 
 // ---------------------------------------------------------------------------

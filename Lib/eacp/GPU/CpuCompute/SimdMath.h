@@ -1,0 +1,20 @@
+#pragma once
+
+#include "Word.h"
+
+namespace eacp::GPU::CpuCompute::SimdMath
+{
+// Rows of float bits. A lane's result depends on its input alone, never on its
+// position or on the count. `out` may equal `in`, but not overlap it otherwise.
+void sin(Word* out, const Word* in, int count);
+void cos(Word* out, const Word* in, int count);
+void tanh(Word* out, const Word* in, int count);
+void exp(Word* out, const Word* in, int count);
+void exp2(Word* out, const Word* in, int count);
+void log(Word* out, const Word* in, int count);
+void log2(Word* out, const Word* in, int count);
+
+// Detects the CPU, which may lock the first time. Call before a realtime thread
+// evaluates a row; constructing a Plan does.
+void selectKernels();
+} // namespace eacp::GPU::CpuCompute::SimdMath

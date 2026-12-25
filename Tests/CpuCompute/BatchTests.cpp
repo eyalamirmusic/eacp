@@ -896,4 +896,296 @@ auto tBatchHalved = test("Batch/aBatchOverTheBudgetIsHalvedUntilItFits") = []
 
     check(sameWords(graph.run(executor), graph.twin(), groups));
 };
+
+// ----------------------------------------------------------- partial batches
+
+namespace
+{
+// Wide dispatches between narrow ones, so each count meets rows a dispatch of
+// another width left behind.
+constexpr auto partialCounts =
+    std::array {1025, 1, 1024, 15, 1023, 16, 65, 17, 1025, 64, 63};
+constexpr auto partialShapes = std::array {64, 24, 5, 1};
+constexpr auto partialSpare = 100;
+
+struct PartialUniforms
+{
+    std::uint32_t scale = 0;
+    std::uint32_t bias = 0;
+};
+
+PartialUniforms partialUniformsOf(int round)
+{
+    return {(std::uint32_t) round * 7u + 3u, (std::uint32_t) round * 1000u + 11u};
+}
+
+struct PartialFlowKernel final : ComputeKernel
+{
+    explicit PartialFlowKernel(int groupWidth)
+        : ComputeKernel({groupWidth})
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto perDispatch = scale * 3u + bias;
+        auto perGroup = groupId() * scale + perDispatch;
+        auto table = moduleArray(perDispatch, perGroup, i * 2u);
+        auto total = var(perDispatch);
+        auto steps = var(0u);
+
+        ifThen(
+            i % 3u == 0u,
+            [&] { total += i * scale; },
+            [&] { total = total.get() ^ perGroup; });
+
+        loop(steps.get() < i % 7u,
+             [&]
+             {
+                 steps += 1u;
+                 ifThen(steps.get() == 5u, [&] { breakLoop(); });
+                 total += steps.get() * (localId() + bias);
+             });
+
+        write(output, i, total.get() + table[toInt(i % 3u)]);
+        write(copies, i, input[i] + bias);
+    }
+
+    Uniform<UIntInputBuffer> input;
+    Uniform<UIntOutputBuffer> output;
+    Uniform<UIntOutputBuffer> copies;
+    Uniform<UInt> scale;
+    Uniform<UInt> bias;
+
+    EACP_SHADER(input, output, copies, scale, bias)
+};
+
+Words partialInput()
+{
+    auto input = Words {};
+
+    for (auto k = 0u; k < 1000u; ++k)
+        input.add(k * 2654435761u);
+
+    return input;
+}
+
+struct PartialFlowTwin
+{
+    static std::uint32_t
+        outputAt(std::uint32_t i, std::uint32_t groupWidth, PartialUniforms uniforms)
+    {
+        auto [scale, bias] = uniforms;
+        auto perDispatch = scale * 3u + bias;
+        auto perGroup = i / groupWidth * scale + perDispatch;
+        auto table = std::array {perDispatch, perGroup, i * 2u};
+        auto total = i % 3u == 0u ? perDispatch + i * scale : perDispatch ^ perGroup;
+
+        for (auto step = 1u; step <= i % 7u && step != 5u; ++step)
+            total += step * (i % groupWidth + bias);
+
+        return total + table[i % 3u];
+    }
+
+    static Words run(int groupWidth, int count, PartialUniforms uniforms)
+    {
+        auto input = partialInput();
+        auto output = makeUInts(count + partialSpare, sentinelBits);
+        auto copies = output;
+
+        for (auto i = 0; i < count; ++i)
+        {
+            output[i] =
+                outputAt((std::uint32_t) i, (std::uint32_t) groupWidth, uniforms);
+            copies[i] = elementOr(input, i) + uniforms.bias;
+        }
+
+        return joined(output, copies);
+    }
+};
+
+struct PartialSumKernel final : ComputeKernel
+{
+    explicit PartialSumKernel(int groupWidth)
+        : ComputeKernel({groupWidth})
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto value = i * scale + bias;
+        auto masked = var(0u);
+
+        ifThen(i % 4u != 1u, [&] { masked = groupSum(value); });
+        write(output, i, masked.get());
+        write(whole, i, groupSum(value));
+    }
+
+    Uniform<UIntOutputBuffer> output;
+    Uniform<UIntOutputBuffer> whole;
+    Uniform<UInt> scale;
+    Uniform<UInt> bias;
+
+    EACP_SHADER(output, whole, scale, bias)
+};
+
+// A group reduction is a barrier, so no bounds guard: the last group runs whole.
+Words partialSumTwin(int groupWidth, int count, PartialUniforms uniforms)
+{
+    auto output = makeUInts(count + partialSpare, sentinelBits);
+    auto whole = output;
+
+    for (auto first = 0; first < count; first += groupWidth)
+    {
+        auto end = first + groupWidth;
+        auto maskedSum = 0u;
+        auto wholeSum = 0u;
+
+        for (auto i = first; i < end; ++i)
+        {
+            auto value = (std::uint32_t) i * uniforms.scale + uniforms.bias;
+            wholeSum += value;
+            maskedSum += i % 4 != 1 ? value : 0u;
+        }
+
+        for (auto i = first; i < end; ++i)
+        {
+            output[i] = i % 4 != 1 ? maskedSum : 0u;
+            whole[i] = wholeSum;
+        }
+    }
+
+    return joined(output, whole);
+}
+
+PlanOptions defaultWidthWithoutBudget()
+{
+    return lanesWithoutBudget(PlanOptions::defaultBatchLanes);
+}
+
+// The last group first, so a workspace goes from its narrowest batch to its
+// widest.
+Vector<GroupRange> lastGroupThenTheRest(std::int64_t groups)
+{
+    auto ranges = Vector<GroupRange> {};
+    ranges.add({groups - 1, 1});
+    ranges.add({0, groups - 1});
+    return ranges;
+}
+} // namespace
+
+auto tBatchPartialFlow = test("Batch/aPartialBatchMatchesTheThreadsRunOneByOne") = []
+{
+    auto input = partialInput();
+
+    for (auto width: partialShapes)
+    {
+        auto kernel = PartialFlowKernel {width};
+        auto executor = Executor {kernel, defaultWidthWithoutBudget()};
+        auto workspace = Workspace {executor.plan()};
+        auto groupsPerBatch = executor.plan().groupsPerBatch();
+        check(executor.isValid(), executor.reason());
+        check(groupsPerBatch == PlanOptions::defaultBatchLanes / width);
+
+        auto round = 0;
+
+        for (auto count: partialCounts)
+        {
+            auto uniforms = partialUniformsOf(round++);
+            kernel.scale = uniforms.scale;
+            kernel.bias = uniforms.bias;
+
+            auto checkRun = [&](auto&& run)
+            {
+                auto output = makeUInts(count + partialSpare, sentinelBits);
+                auto copies = output;
+                auto bindings = Bindings {};
+                bindings.set(kernel.input, input);
+                bindings.set(kernel.output, output);
+                bindings.set(kernel.copies, copies);
+                run(bindings);
+                check(sameWords(joined(output, copies),
+                                PartialFlowTwin::run(width, count, uniforms),
+                                groupsPerBatch));
+            };
+
+            checkRun([&](const Bindings& bindings)
+                     { check(executor.dispatch(bindings, count)); });
+
+            checkRun(
+                [&](const Bindings& bindings)
+                {
+                    auto prepared = executor.prepareDispatch(bindings, count);
+
+                    for (auto range: lastGroupThenTheRest(prepared.groupCount()))
+                        check(executor.dispatchGroups(
+                            prepared, range.first, range.count, workspace));
+                });
+
+            checkRun(
+                [&](const Bindings& bindings)
+                {
+                    auto prepared = executor.prepareDispatch(bindings, count);
+                    check(runOnThreads(
+                        executor, prepared, evenRanges(prepared.groupCount(), 3)));
+                });
+        }
+    }
+};
+
+auto tBatchPartialSums = test("Batch/groupSumsOverAPartialGroupMatch") = []
+{
+    for (auto width: {64, 24, 5, 100})
+    {
+        auto kernel = PartialSumKernel {width};
+        auto executor = Executor {kernel, defaultWidthWithoutBudget()};
+        check(executor.isValid(), executor.reason());
+
+        auto round = 0;
+
+        for (auto count: partialCounts)
+        {
+            auto uniforms = partialUniformsOf(round++);
+            kernel.scale = uniforms.scale;
+            kernel.bias = uniforms.bias;
+
+            auto output = makeUInts(count + partialSpare, sentinelBits);
+            auto whole = output;
+            auto bindings = Bindings {};
+            bindings.set(kernel.output, output);
+            bindings.set(kernel.whole, whole);
+            check(executor.dispatch(bindings, count));
+            check(sameWords(
+                joined(output, whole), partialSumTwin(width, count, uniforms), 1));
+        }
+    }
+};
+
+auto tBatchPartialPlane = test("Batch/aPartialRowOfShapedGroupsMatches") = []
+{
+    constexpr auto height = 5;
+
+    for (auto shape: {ThreadGroupShape {4, 2}, ThreadGroupShape {3, 3}})
+    {
+        auto kernel = PlaneKernel {shape};
+        auto executor = Executor {kernel, defaultWidthWithoutBudget()};
+        check(executor.isValid(), executor.reason());
+
+        for (auto width: partialCounts)
+        {
+            auto size = width * height + partialSpare;
+            auto output = makeUInts(size, sentinelBits);
+            auto bindings = Bindings {};
+            bindings.set(kernel.output, output);
+            check(executor.dispatch(bindings, width, height));
+            check(sameWords(output,
+                            planeTwin(shape, width, height, size),
+                            executor.plan().groupsPerBatch()));
+        }
+    }
+};
 } // namespace BatchTests

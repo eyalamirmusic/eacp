@@ -5378,7 +5378,23 @@ assignments are masked.
 | `groupCount()` | the dispatch's groups per axis, an indirect dispatch's arguments included |
 | the SIMD-group matrix | a dense 8×8 per SIMD group; the product is the accumulator plus the terms in ascending `k`, unfused; packed half and bf16 loads widen as they load |
 | `eacpErf`, the packed reads, … | the public C++ twins in `CpuCompute/Helpers.h` (`errorFunction`, `readHalf`, `packHalf2`, …), which the tests' references use too |
-| the math set | the `std::` function per lane, IEEE single precision, never contracted |
+| `sin`, `cos`, `tanh`, `saturatingTanh`, `exp`, `exp2`, `log`, `log2` | [ESIMD](https://github.com/eyalamirmusic/ESIMD)'s vector kernels, accurate to the bounds below, the same bits on every CPU and in every lane |
+| the rest of the math set, `pow`, `erf` and `erfc` | the `std::` function per lane, IEEE single precision, never contracted |
+
+The vectorised functions differ from the correctly rounded result by at most:
+
+| Function | Error | Edges |
+| --- | --- | --- |
+| `sin`, `cos` | 1.3 ULP for \|x\| ≤ 65536 | beyond, about \|x\| · 2^-24 absolute; past 2^22, 0 and 1; an infinity gives NaN |
+| `tanh`, `saturatingTanh` | 1.35 ULP | exactly ±1 from \|x\| ≈ 9.01 |
+| `exp` | 1 ULP | infinity above about 88.72; a result that would be subnormal is 0 |
+| `exp2` | 1.25 ULP | exact at whole numbers; infinity from 128; 0 below -126 |
+| `log` | 1 ULP | -infinity at ±0, NaN below |
+| `log2` | 1.5 ULP | exact at powers of two; -infinity at ±0, NaN below |
+
+A NaN stays a NaN in all of them. `sinh`, `cosh`, `log10`, `pow` and the `exp`
+inside `erf` and `erfc` are `std::`'s, so `log10(x)` and `log(x) / log(10)`, say,
+may round differently.
 
 What the GPU leaves undefined, the CPU defines:
 
@@ -5426,11 +5442,12 @@ atomic — runs several consecutive groups as one batch of about
 interpreter's speed on a stream and multiplies its footprint by up to sixteen:
 the benchmark's tone generator is 68 KB at the default and 3.9 KB at one group
 per batch. `PlanOptions::maxBatchBytes` (192 KB) halves the batch until it
-fits. A plugin holding many kernels should pass
+fits. A dispatch, or the end of a row of groups, with fewer groups than a batch
+holds computes only those groups' lanes. A plugin holding many kernels should pass
 `CpuCompute::Executor {kernel, CpuCompute::PlanOptions {1}}`, one group per
 batch. Measured on Apple silicon, Release, over a million elements, the
-interpreter takes 0.97–1.1× the time of a hand-written C++ loop for a tone or
-a mix and 3.7–5.1× for a crossfade or a smoothing filter, and 8–12× for path
+interpreter takes 0.9–1.0× the time of a hand-written C++ loop for a tone or
+a mix, 0.4–1.0× for a lone `tanh`, `exp` or logarithm and 3.7–5.1× for a crossfade or a smoothing filter, and 8–12× for path
 binning over a large scene, whose lanes diverge.
 
 ### What it will not tell you

@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace eacp::GPU::CpuCompute
 {
@@ -32,13 +34,11 @@ Word* simdMatrixFragment(const Context& context, int fragment, int simdGroup)
     return context.lanes(context.plan.fragment(fragment, simdGroup));
 }
 
-Word simdMatrixPatchElement(Word offset, Word stride, Word row, Word column)
-{
-    return offset + row * stride + column;
-}
-
+// Elements wrap modulo 2^32.
 struct SimdMatrixPatch
 {
+    Word rowStart(Word row) const { return offset + row * stride; }
+
     Word offset = 0;
     Word stride = 0;
 };
@@ -50,21 +50,129 @@ SimdMatrixPatch
             context.lanes(context.plan.node(step.stride))[lane]};
 }
 
-// A packed half or bf16 element is the half of word element / 2 its parity
-// picks.
-template <typename ReadWord>
-Word simdMatrixLoadedElement(SimdMatrixElement kind, Word element, ReadWord readWord)
+// The float words a load or a store reaches: a buffer's or a shared array's.
+struct SimdMatrixWords
 {
-    if (kind == SimdMatrixElement::Float)
-        return readWord(element);
+    std::byte* at(Word word) const
+    {
+        return data + sizeof(Word) * std::size_t {word};
+    }
 
-    auto word = readWord(element / 2u);
-    auto parity = element % 2u;
+    bool holdsRow(Word first) const
+    {
+        return std::uint64_t {first} + simdMatrixSide <= count;
+    }
 
-    if (kind == SimdMatrixElement::Half)
-        return Lanes::toWord(readHalf(word, parity));
+    Word load(Word word) const
+    {
+        auto value = Word {0};
 
-    return Lanes::toWord(readBFloat16(word, parity));
+        if (word < count)
+            std::memcpy(&value, at(word), sizeof(Word));
+
+        return value;
+    }
+
+    void store(Word word, Word value) const
+    {
+        if (word < count)
+            std::memcpy(at(word), &value, sizeof(Word));
+    }
+
+    void loadRow(Word* row, Word first) const
+    {
+        if (holdsRow(first))
+        {
+            std::memcpy(row, at(first), rowBytes);
+            return;
+        }
+
+        for (auto column = Word {0}; column < simdMatrixSide; ++column)
+            row[column] = load(first + column);
+    }
+
+    void storeRow(const Word* row, Word first) const
+    {
+        if (holdsRow(first))
+        {
+            std::memcpy(at(first), row, rowBytes);
+            return;
+        }
+
+        for (auto column = Word {0}; column < simdMatrixSide; ++column)
+            store(first + column, row[column]);
+    }
+
+    static constexpr auto rowBytes = sizeof(Word) * simdMatrixSide;
+
+    std::byte* data = nullptr;
+    Word count = 0;
+};
+
+SimdMatrixWords simdMatrixWordsOf(const Context& context, const Plan::Step& step)
+{
+    if (step.memory == SimdMatrixMemory::Shared)
+    {
+        const auto& shared = context.plan.sharedArrays()[step.buffer];
+        return {reinterpret_cast<std::byte*>(context.lanes(shared.storage)),
+                static_cast<Word>(shared.elements)};
+    }
+
+    const auto& view = context.slots[static_cast<std::size_t>(step.buffer)];
+    return {view.data, view.count};
+}
+
+// A packed element is the half of word element / 2 its parity picks.
+template <typename Widen>
+void simdMatrixLoadPacked(Word* fragment,
+                          const SimdMatrixWords& words,
+                          SimdMatrixPatch patch,
+                          Widen widen)
+{
+    for (auto row = Word {0}; row < simdMatrixSide; ++row)
+        for (auto column = Word {0}; column < simdMatrixSide; ++column)
+        {
+            auto element = patch.rowStart(row) + column;
+            fragment[row * simdMatrixSide + column] =
+                Lanes::toWord(widen(words.load(element / 2u), element % 2u));
+        }
+}
+
+void simdMatrixLoad(Word* fragment,
+                    const SimdMatrixWords& words,
+                    SimdMatrixPatch patch,
+                    SimdMatrixElement element)
+{
+    switch (element)
+    {
+        case SimdMatrixElement::Float:
+            for (auto row = Word {0}; row < simdMatrixSide; ++row)
+                words.loadRow(fragment + row * simdMatrixSide, patch.rowStart(row));
+            return;
+        case SimdMatrixElement::Half:
+            simdMatrixLoadPacked(fragment,
+                                 words,
+                                 patch,
+                                 [](Word word, Word parity)
+                                 { return readHalf(word, parity); });
+            return;
+        case SimdMatrixElement::BFloat16:
+            simdMatrixLoadPacked(fragment,
+                                 words,
+                                 patch,
+                                 [](Word word, Word parity)
+                                 { return readBFloat16(word, parity); });
+            return;
+    }
+}
+
+// Rows go in order, so where they overlap the last one wins.
+void simdMatrixStore(const Word* fragment,
+                     const SimdMatrixWords& words,
+                     SimdMatrixPatch patch)
+{
+    for (auto row = Word {0}; row < simdMatrixSide; ++row)
+        words.storeRow(fragment + row * simdMatrixSide, patch.rowStart(row));
 }
 
 template <typename Visit>
@@ -79,15 +187,6 @@ void simdMatrixForEachActiveGroup(const Context& context,
         if (lane >= 0)
             visit(simdGroup, lane);
     }
-}
-
-template <typename Visit>
-void simdMatrixForEachElement(SimdMatrixPatch patch, Visit visit)
-{
-    for (auto row = Word {0}; row < simdMatrixSide; ++row)
-        for (auto column = Word {0}; column < simdMatrixSide; ++column)
-            visit(row * simdMatrixSide + column,
-                  simdMatrixPatchElement(patch.offset, patch.stride, row, column));
 }
 
 void simdMatrixMultiplyAdd(Word* accumulator, const Word* left, const Word* right)
@@ -141,43 +240,17 @@ void loadSimdMatrix(const Context& context,
 {
     evaluateRange(context, step.scheduleBegin, step.scheduleEnd);
 
+    auto words = simdMatrixWordsOf(context, step);
+
     simdMatrixForEachActiveGroup(
         context,
         frame,
         [&](int simdGroup, int lane)
         {
-            auto* fragment = simdMatrixFragment(context, step.slot, simdGroup);
-            auto patch = simdMatrixPatchOf(context, step, lane);
-
-            if (step.memory == SimdMatrixMemory::Shared)
-            {
-                const auto& shared = context.plan.sharedArrays()[step.buffer];
-                const auto* storage = context.lanes(shared.storage);
-                auto elements = static_cast<Word>(shared.elements);
-
-                auto readWord = [&](Word word)
-                { return word < elements ? storage[word] : 0u; };
-
-                simdMatrixForEachElement(patch,
-                                         [&](int at, Word element)
-                                         {
-                                             fragment[at] = simdMatrixLoadedElement(
-                                                 step.element, element, readWord);
-                                         });
-                return;
-            }
-
-            const auto& view = context.slots[static_cast<std::size_t>(step.buffer)];
-
-            auto readWord = [&](Word word)
-            { return word < view.count ? view.load(word) : 0u; };
-
-            simdMatrixForEachElement(patch,
-                                     [&](int at, Word element)
-                                     {
-                                         fragment[at] = simdMatrixLoadedElement(
-                                             step.element, element, readWord);
-                                     });
+            simdMatrixLoad(simdMatrixFragment(context, step.slot, simdGroup),
+                           words,
+                           simdMatrixPatchOf(context, step, lane),
+                           step.element);
         });
 }
 
@@ -187,37 +260,16 @@ void storeSimdMatrix(const Context& context,
 {
     evaluateRange(context, step.scheduleBegin, step.scheduleEnd);
 
+    auto words = simdMatrixWordsOf(context, step);
+
     simdMatrixForEachActiveGroup(
         context,
         frame,
         [&](int simdGroup, int lane)
         {
-            const auto* fragment = simdMatrixFragment(context, step.slot, simdGroup);
-            auto patch = simdMatrixPatchOf(context, step, lane);
-
-            if (step.memory == SimdMatrixMemory::Shared)
-            {
-                const auto& shared = context.plan.sharedArrays()[step.buffer];
-                auto* storage = context.lanes(shared.storage);
-                auto elements = static_cast<Word>(shared.elements);
-
-                simdMatrixForEachElement(patch,
-                                         [&](int at, Word element)
-                                         {
-                                             if (element < elements)
-                                                 storage[element] = fragment[at];
-                                         });
-                return;
-            }
-
-            const auto& view = context.slots[static_cast<std::size_t>(step.buffer)];
-
-            simdMatrixForEachElement(patch,
-                                     [&](int at, Word element)
-                                     {
-                                         if (element < view.count)
-                                             view.store(element, fragment[at]);
-                                     });
+            simdMatrixStore(simdMatrixFragment(context, step.slot, simdGroup),
+                            words,
+                            simdMatrixPatchOf(context, step, lane));
         });
 }
 

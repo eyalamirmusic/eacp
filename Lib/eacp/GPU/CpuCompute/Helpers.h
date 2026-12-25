@@ -18,13 +18,19 @@ using HelperUInt4 = std::array<std::uint32_t, 4>;
 float widenHalf(std::uint16_t bits);
 std::uint16_t narrowToHalf(float value);
 
+// The same conversions over rows of float bits, bit for bit. A half to widen is
+// the low sixteen bits of its word, the rest zero.
+void widenHalves(std::uint32_t* words, int count);
+void narrowToHalves(std::uint16_t* out, const std::uint32_t* words, int count);
+void roundToHalves(std::uint32_t* words, int count);
+
 // Abramowitz & Stegun 7.1.26, as the shader computes it.
 float errorFunction(float x);
 
 // The same polynomial times exp(-x*x), not 1 - errorFunction(x).
 float complementaryErrorFunction(float x);
 
-// +-1 from |x| >= 10, std::tanh inside.
+// The tanh a kernel evaluates, which is exactly +-1 well before |x| = 10.
 float saturatingTanh(float x);
 
 HelperFloat2 unpackHalf2(std::uint32_t bits);

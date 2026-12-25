@@ -18,8 +18,8 @@ namespace KernelTests
 // The example apps' kernels, re-declared as ComputeKernels with the apps'
 // bodies unchanged, run over a few thousand elements with a partial last group
 // and compared against C++ written in the same operation order. The executor
-// and this file are both built without contraction and call the same std::
-// transcendentals, so every comparison is exact.
+// and this file are both built without contraction, so every comparison is
+// exact but those of a kernel that evaluates a sine.
 
 namespace
 {
@@ -156,9 +156,14 @@ struct IntegrateParticles final : ComputeKernel
     EACP_SHADER(state, next, attractorX, attractorY, pull, damping, timeStep)
 };
 
+float phaseAt(int index, float frequency, float sampleRate)
+{
+    return (float) (std::uint32_t) index / sampleRate * frequency * twoPi;
+}
+
 float toneAt(int index, float frequency, float sampleRate)
 {
-    auto phase = (float) (std::uint32_t) index / sampleRate * frequency * twoPi;
+    auto phase = phaseAt(index, frequency, sampleRate);
     return std::sin(phase) + std::sin(phase * 2.0f) / 2.0f
            + std::sin(phase * 3.0f) / 3.0f;
 }
@@ -180,6 +185,11 @@ float mixAt(int index, float scale, float gain)
     auto shaped = wave / (std::abs(wave) + 1.0f);
     return shaped * gain;
 }
+
+bool isWithin(float value, float reference, double tolerance)
+{
+    return std::fabs((double) value - (double) reference) <= tolerance;
+}
 } // namespace
 
 auto tTone = test("Kernel/toneMatchesItsReference") = []
@@ -198,7 +208,9 @@ auto tTone = test("Kernel/toneMatchesItsReference") = []
     check(executor.dispatch(bindings, elementCount));
 
     for (auto i = 0; i < elementCount; ++i)
-        check(output[i] == toneAt(i, 440.f, 48000.f));
+        check(isWithin(output[i],
+                       toneAt(i, 440.f, 48000.f),
+                       toneTolerance(phaseAt(i, 440.f, 48000.f))));
 
     check(tailUntouched(output, elementCount));
 };
@@ -281,7 +293,8 @@ auto tMix = test("Kernel/asyncComputeMixMatchesItsReference") = []
     check(executor.dispatch(bindings, elementCount));
 
     for (auto i = 0; i < elementCount; ++i)
-        check(output[i] == mixAt(i, 0.001f, 0.9f));
+        check(isWithin(
+            output[i], mixAt(i, 0.001f, 0.9f), mixTolerance((float) i * 0.001f)));
 
     check(tailUntouched(output, elementCount));
 
@@ -290,7 +303,8 @@ auto tMix = test("Kernel/asyncComputeMixMatchesItsReference") = []
     check(executor.dispatch(bindings, elementCount));
 
     for (auto i = 0; i < elementCount; ++i)
-        check(output[i] == mixAt(i, 0.05f, -0.5f));
+        check(isWithin(
+            output[i], mixAt(i, 0.05f, -0.5f), mixTolerance((float) i * 0.05f)));
 };
 
 auto tParticles = test("Kernel/integrateParticlesMatchesItsReference") = []
@@ -396,8 +410,14 @@ auto tComputeChain = test("Kernel/computeExampleChainsThreeKernels") = []
 
     for (auto i = 0; i < elementCount; ++i)
     {
-        auto mixed =
-            mixOf(toneAt(i, 220.f, 44100.f), toneAt(i, 330.f, 44100.f), 0.5f);
+        check(isWithin(toneA[i],
+                       toneAt(i, 220.f, 44100.f),
+                       toneTolerance(phaseAt(i, 220.f, 44100.f))));
+        check(isWithin(toneB[i],
+                       toneAt(i, 330.f, 44100.f),
+                       toneTolerance(phaseAt(i, 330.f, 44100.f))));
+
+        auto mixed = mixOf(toneA[i], toneB[i], 0.5f);
         expected[i] = mixed / (std::abs(mixed) + 1.0f) * 0.7f;
     }
 

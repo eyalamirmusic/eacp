@@ -974,6 +974,224 @@ auto tFoldInLoop = test("Group/aReductionInsideALoopFoldsEachRound") = []
     check(output[rowCount] == sentinel);
 };
 
+namespace
+{
+constexpr auto foldKinds = 6;
+constexpr auto awkwardGroups = 9;
+
+struct AwkwardFolds
+{
+    Vector<float> floats;
+    Words uints;
+};
+
+bool foldsSameBits(float a, float b)
+{
+    return sameBits(a, b) || (std::isnan(a) && std::isnan(b));
+}
+
+// Uneven magnitudes, then by group: infinities of one sign or both, a NaN, all
+// NaN, all -0, -0 among other values.
+Vector<float> awkwardFloats(int width)
+{
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+    auto values = unevenFloats(width * awkwardGroups);
+
+    for (auto k = 0; k < values.size(); ++k)
+    {
+        auto lane = k % width;
+        auto group = k / width;
+
+        if (k % 3 == 0)
+            values[k] = -values[k];
+
+        if (group == 5 || (group == 6 && lane % 2 == 0))
+            values[k] = -0.f;
+        else if (group == 4 || (group == 3 && lane == width / 2))
+            values[k] = nan;
+        else if (group == 1 && lane % 11 == 2)
+            values[k] = infinity;
+        else if (group == 2 && lane % 7 == 0)
+            values[k] = lane % 2 == 0 ? infinity : -infinity;
+    }
+
+    return values;
+}
+
+Words awkwardWords(int width)
+{
+    auto words = makeUInts(width * awkwardGroups, 0u);
+
+    for (auto k = 0; k < words.size(); ++k)
+        words[k] = ((std::uint32_t) k + 1u) * 2654435761u;
+
+    return words;
+}
+
+Vector<Words> foldMasks(int width)
+{
+    auto masks = Vector<Words> {};
+
+    for (auto pattern = 0; pattern < 7; ++pattern)
+    {
+        auto mask = makeUInts(width * awkwardGroups, 0u);
+
+        for (auto k = 0; k < mask.size(); ++k)
+        {
+            auto lane = k % width;
+            auto scattered = (((std::uint32_t) k * 2654435761u) >> 30) != 0u;
+            auto active = std::array {true,
+                                      lane % 2 == 1,
+                                      lane == width - 1,
+                                      lane < (width + 1) / 2,
+                                      lane / simdGroupWidth % 2 == 1,
+                                      scattered,
+                                      k / width % 2 == 0};
+            mask[k] = active[(std::size_t) pattern] ? 1u : 0u;
+        }
+
+        masks.add(mask);
+    }
+
+    return masks;
+}
+
+template <typename T, typename Fold>
+void foldReference(Vector<T>& out,
+                   int kind,
+                   const Vector<T>& values,
+                   const Words& mask,
+                   int groupLanesCount,
+                   int blockWidth,
+                   T identity,
+                   Fold fold)
+{
+    for (auto group = 0; group < awkwardGroups; ++group)
+    {
+        auto start = group * groupLanesCount;
+        auto lanes = Vector<T> {};
+
+        for (auto lane = 0; lane < groupLanesCount; ++lane)
+            lanes.add(mask[start + lane] != 0u ? values[start + lane] : identity);
+
+        for (auto first = 0; first < groupLanesCount; first += blockWidth)
+        {
+            auto folded = halvingFold(lanes, first, blockWidth, fold);
+            auto end = std::min(first + blockWidth, groupLanesCount);
+
+            for (auto lane = first; lane < end; ++lane)
+                if (mask[start + lane] != 0u)
+                    out[(start + lane) * foldKinds + kind] = folded;
+        }
+    }
+}
+
+AwkwardFolds referenceFolds(const Vector<float>& values,
+                            const Words& words,
+                            const Words& mask,
+                            int width)
+{
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    auto folds = AwkwardFolds {makeFloats(values.size() * foldKinds, sentinel),
+                               makeUInts(words.size() * foldKinds, sentinelBits)};
+    auto kind = 0;
+
+    for (auto block: {width, std::min(width, simdGroupWidth)})
+    {
+        auto floats = [&](int which, float identity, auto fold)
+        {
+            foldReference(
+                folds.floats, which, values, mask, width, block, identity, fold);
+        };
+        auto uints = [&](int which, std::uint32_t identity, auto fold)
+        {
+            foldReference(
+                folds.uints, which, words, mask, width, block, identity, fold);
+        };
+
+        floats(kind, -0.f, addFloats);
+        floats(kind + 1, -infinity, maxFloats);
+        floats(kind + 2, infinity, minFloats);
+        uints(kind, 0u, addUInts);
+        uints(kind + 1, 0u, maxUInts);
+        uints(kind + 2, UINT32_MAX, minUInts);
+        kind += 3;
+    }
+
+    return folds;
+}
+} // namespace
+
+auto tAwkwardFolds =
+    test("Group/everyReductionMatchesAScalarFoldForEveryWidthAndMask") = []
+{
+    for (auto width: {1, 7, 16, 32, 33, 40, 48, 64, 65, 96, 100, 128, 256})
+    {
+        auto builder = ShaderBuilder {};
+        builder.setThreadGroupShape({width});
+
+        auto input = builder.inputBuffer();
+        auto words = builder.uintInputBuffer();
+        auto active = builder.uintInputBuffer();
+        auto floats = builder.outputBuffer();
+        auto uints = builder.uintOutputBuffer();
+        auto i = builder.threadId();
+        auto value = input[i];
+        auto word = words[i];
+        auto at = i * (unsigned) foldKinds;
+
+        builder.ifThen(active[i] != 0u,
+                       [&]
+                       {
+                           builder.write(floats, at, builder.groupSum(value));
+                           builder.write(floats, at + 1u, builder.groupMax(value));
+                           builder.write(floats, at + 2u, builder.groupMin(value));
+                           builder.write(floats, at + 3u, builder.simdSum(value));
+                           builder.write(floats, at + 4u, builder.simdMax(value));
+                           builder.write(floats, at + 5u, builder.simdMin(value));
+                           builder.write(uints, at, builder.groupSum(word));
+                           builder.write(uints, at + 1u, builder.groupMax(word));
+                           builder.write(uints, at + 2u, builder.groupMin(word));
+                           builder.write(uints, at + 3u, builder.simdSum(word));
+                           builder.write(uints, at + 4u, builder.simdMax(word));
+                           builder.write(uints, at + 5u, builder.simdMin(word));
+                       });
+
+        auto executor = Executor {builder.graph()};
+        check(executor.isValid(), executor.reason());
+
+        auto values = awkwardFloats(width);
+        auto bits = awkwardWords(width);
+        auto partialCount = width * awkwardGroups - width / 2;
+
+        for (const auto& mask: foldMasks(width))
+        {
+            auto expected = referenceFolds(values, bits, mask, width);
+            auto actual =
+                AwkwardFolds {makeFloats(expected.floats.size(), sentinel),
+                              makeUInts(expected.uints.size(), sentinelBits)};
+
+            auto bindings = Bindings {};
+            bindings.set(input, values);
+            bindings.set(words, bits);
+            bindings.set(active, mask);
+            bindings.set(floats, actual.floats);
+            bindings.set(uints, actual.uints);
+            check(executor.dispatch(bindings, partialCount));
+
+            auto matches = true;
+
+            for (auto k = 0; k < expected.floats.size(); ++k)
+                matches =
+                    matches && foldsSameBits(actual.floats[k], expected.floats[k]);
+
+            check(matches);
+            check(sameWords(actual.uints, expected.uints));
+        }
+    }
+};
+
 // ---------------------------------------------------------------------------
 // Atomics: relaxed adds through std::atomic_ref, lanes in ascending order.
 

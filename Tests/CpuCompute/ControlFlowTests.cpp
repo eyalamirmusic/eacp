@@ -355,6 +355,181 @@ BreakIfResult expectedNestedSwitch(std::uint32_t id)
 }
 
 const auto batchings = std::array {PlanOptions {}, PlanOptions {1}};
+
+enum class Jump
+{
+    Break,
+    BreakIf,
+    Continue,
+    Return
+};
+
+constexpr auto innerSteps = 4u;
+constexpr auto outerSteps = 2u;
+constexpr auto everyLane = 3u;
+
+// `level` thirds of the lanes jump at each step of the inner loop: none of
+// them at 0, all of them at everyLane.
+bool jumpsAt(std::uint32_t id, std::uint32_t total, std::uint32_t level)
+{
+    return (id + total) % everyLane < level;
+}
+
+struct JumpKernel final : ComputeKernel
+{
+    JumpKernel(ThreadGroupShape shape, Jump jumpToUse)
+        : ComputeKernel(shape)
+        , jump(jumpToUse)
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        auto id = threadId();
+        auto total = var(id * 0u);
+        auto trail = var(id + 1u);
+        auto outer = var(0u);
+
+        auto isChosen = [&] { return (id + total.get()) % everyLane < level; };
+
+        auto leave = [&]
+        {
+            trail = trail.get() * 5u;
+
+            if (jump == Jump::Break)
+                breakLoop();
+            else if (jump == Jump::Continue)
+                continueLoop();
+            else if (jump == Jump::Return)
+                returnEarly();
+        };
+
+        auto pass = [&]
+        {
+            auto inner = var(0u);
+            auto body = [&]
+            {
+                total += 1u;
+                ifThen(isChosen(), leave);
+                auto chosen = [&] { trail = trail.get() * 3u + inner.get(); };
+                auto others = [&] { trail = trail.get() + 7u; };
+                ifThen(isChosen(), chosen, others);
+                write(steps, id, total.get());
+            };
+            auto update = [&]
+            {
+                inner += 1u;
+
+                if (jump == Jump::BreakIf)
+                    breakLoopIf(isChosen());
+            };
+
+            loop(inner.get() < innerSteps, body, update);
+            trail += 11u;
+        };
+
+        forLoop(outer.get() < outerSteps, [&] { outer += 1u; }, pass);
+        write(trails, id, trail.get());
+        write(totals, id, total.get());
+    }
+
+    Jump jump;
+    Uniform<UInt> level;
+    Uniform<UIntOutputBuffer> steps;
+    Uniform<UIntOutputBuffer> trails;
+    Uniform<UIntOutputBuffer> totals;
+    EACP_SHADER(level, steps, trails, totals)
+};
+
+struct JumpResult
+{
+    std::uint32_t step = sentinel;
+    std::uint32_t trail = sentinel;
+    std::uint32_t total = sentinel;
+};
+
+JumpResult expectedJump(Jump jump, std::uint32_t id, std::uint32_t level)
+{
+    auto result = JumpResult {};
+    auto total = 0u;
+    auto trail = id + 1u;
+
+    for (auto outer = 0u; outer < outerSteps; ++outer)
+    {
+        for (auto inner = 0u; inner < innerSteps;)
+        {
+            total += 1u;
+            auto isChosen = jumpsAt(id, total, level);
+
+            if (isChosen)
+                trail *= 5u;
+
+            if (isChosen && jump == Jump::Break)
+                break;
+
+            if (isChosen && jump == Jump::Return)
+                return result;
+
+            if (!isChosen || jump != Jump::Continue)
+            {
+                trail = isChosen ? trail * 3u + inner : trail + 7u;
+                result.step = total;
+            }
+
+            inner += 1u;
+
+            if (jump == Jump::BreakIf && isChosen)
+                break;
+        }
+
+        trail += 11u;
+    }
+
+    result.trail = trail;
+    result.total = total;
+    return result;
+}
+
+void checkJumps(JumpKernel& kernel, const PlanOptions& options)
+{
+    constexpr auto pastTheEnd = 40;
+    auto executor = Executor {kernel, options};
+    check(executor.isValid(), executor.reason());
+
+    for (auto level = 0u; level <= everyLane; ++level)
+    {
+        kernel.level = level;
+
+        for (auto threads: {1, 3, 15, 16, 80, 1020, 1027, 2085})
+        {
+            auto steps = makeUInts(threads + pastTheEnd, sentinel);
+            auto trails = steps;
+            auto totals = steps;
+            auto expectedSteps = steps;
+            auto expectedTrails = steps;
+            auto expectedTotals = steps;
+
+            for (auto id = 0; id < threads; ++id)
+            {
+                auto expected = expectedJump(kernel.jump, (std::uint32_t) id, level);
+                expectedSteps[id] = expected.step;
+                expectedTrails[id] = expected.trail;
+                expectedTotals[id] = expected.total;
+            }
+
+            auto bindings = Bindings {};
+            bindings.set(kernel.steps, steps);
+            bindings.set(kernel.trails, trails);
+            bindings.set(kernel.totals, totals);
+            check(executor.dispatch(bindings, threads));
+
+            check(sameWords(steps, expectedSteps, "steps: "));
+            check(sameWords(trails, expectedTrails, "trails: "));
+            check(sameWords(totals, expectedTotals, "totals: "));
+        }
+    }
+}
 } // namespace
 
 auto tSwitch = test("ControlFlow/eachLaneTakesItsOwnClauseOrTheDefault") = []
@@ -523,6 +698,22 @@ auto tNestedSwitch =
         }
 
         check(mismatches == 0);
+    }
+};
+
+auto tJumpingLanes =
+    test("ControlFlow/anyShareOfTheLanesJumpsAlikeAtEveryBatchWidth") = []
+{
+    // Groups of 5 and 7 leave padding after a batch's last lane.
+    for (auto width: {1, 5, 7, 16, 64})
+    {
+        for (auto jump: {Jump::Break, Jump::BreakIf, Jump::Continue, Jump::Return})
+        {
+            auto kernel = JumpKernel {ThreadGroupShape {width}, jump};
+
+            for (auto batchLanes: {1, 40, 256, 1024})
+                checkJumps(kernel, PlanOptions {batchLanes});
+        }
     }
 };
 
