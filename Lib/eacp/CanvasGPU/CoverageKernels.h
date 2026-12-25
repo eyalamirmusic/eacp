@@ -186,8 +186,11 @@ struct HairlineKernel final : GPU::ComputeProgram
 // One thread per pixel of a rectangle of the canvas (rows from the top).
 // Within the window, the coverage is `coverage` from `coverageBase` on, a row of
 // windowWidth words after another; outside it the coverage is zero.
-// The clip buffer holds clip slots of one word per pixel; a clip writes the
-// slot at `clipBase`, and a fill reads it there. clipMode: the slot becomes
+// The clip buffer holds clip slots of one word per pixel, canvas pixel (x, y) at
+// clipBase + y * canvasWidth + x, wrapping at 2^32, canvasWidth being the slot's
+// width; a clip writes the slot at `clipBase`, and a fill reads it there.
+// `sourceClipBase` must address a slot of the same frame in every mode, and
+// without a clip both bases must be 0. clipMode: the slot becomes
 // the slot at `sourceClipBase` (which may be itself) multiplied by the
 // coverage, to nearest. setClipMode: the slot becomes the coverage. paintMode
 // and colorMode first multiply the coverage by the clip by `clipRule`; then

@@ -4,6 +4,7 @@
 #include <eacp/Canvas/ColorCanvas.h>
 #include <eacp/Canvas/Gradient.h>
 
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -13,6 +14,8 @@ namespace eacp::CanvasGPU
 {
 struct GradientDraw;
 struct GradientPaint;
+struct PreparedGradient;
+struct CasterPixels;
 
 enum class Backend
 {
@@ -29,7 +32,8 @@ enum class Backend
 // overrun, plus one unit per pixel it paints add up to at most
 // `submissionFuel`. The rows of one submission share at most `scratchWords`.
 // Clip slots, one word a pixel each, take at most `clipSlotWords` words in all
-// (and at most ComputeCanvas::largestSlotCount slots), though always one.
+// (and at most ComputeCanvas::largestSlotCount slots), though always enough for the
+// clip in use.
 // A thin stroke's per-pixel item costs `hairlineItemCost` units of
 // submissionFuel; its window's words (four a pixel) take at most
 // `hairlineWords` at a time, a taller window being drawn in bands of rows.
@@ -85,6 +89,9 @@ struct CoverageStatistics
 
     int gradients = 0;
     int layers = 0;
+
+    // Shapes and layers drawn with a shadow in force.
+    int shadows = 0;
 };
 
 // Draws what Canvas::AlphaCanvas draws, byte for byte, with the general route's
@@ -160,6 +167,7 @@ public:
         unsigned blend = 0;
         std::uint32_t clipBase = 0;
         std::uint32_t sourceClipBase = 0;
+        std::uint32_t clipWidth = 0;
         unsigned resolveSums = 0;
         std::uint32_t sumsBase = 0;
         int sumsLeft = 0;
@@ -175,22 +183,51 @@ public:
 private:
     friend class ComputeColorCanvas;
 
-    // A path clipped to, drawn into `box`, after the clips before it.
+    // A path clipped to, drawn into `box` of a target whose masks cover `frame`,
+    // after the clips before it.
     struct ClipStep
     {
         Canvas::Path path;
         Canvas::FillRule rule;
         Canvas::PixelBox box;
+        Canvas::PixelBox frame;
         std::shared_ptr<const ClipStep> previous;
     };
 
-    // An open transparency layer: its box of the canvas, and the surface that holds
-    // the box's pixels from word 0 on, row by row (0 when the box is empty).
+    // An open transparency layer: its box of the canvas, the pixels a mask through
+    // its clip covers, and the surface that holds the pixels of `stored` from word 0
+    // on, row by row (0 when there are none). It is clear outside `ink`.
+    // A caster holds one shape in opaque white, for its shadow, and stores the
+    // pixels the shape can touch alone.
     struct Layer
     {
         Canvas::PixelBox box;
+        Canvas::PixelBox frame;
+        Canvas::PixelBox stored;
+        Canvas::PixelBox ink;
         int surface = 0;
+
+        // Whether a caster's shape took a rectangle route.
+        bool holdsBox = false;
     };
+
+    // The words of the clip buffer from `first` on that hold a clip's coverage of
+    // the pixels in `frame`, row by row, 0 outside `support`.
+    struct ClipSlot
+    {
+        std::int64_t first = 0;
+        std::int64_t capacity = 0;
+        int uses = 0;
+        Canvas::PixelBox frame;
+        Canvas::PixelBox support;
+    };
+
+    // Draws a shape: through the clip as usual, or for its shadow with the clip's
+    // pixel box, moved by whole pixels.
+    using DrawShape =
+        std::function<void(const Paint& how,
+                           const std::optional<Canvas::PixelBox>& shadowedClip,
+                           const Canvas::ShadowShift& shift)>;
 
     // Surface 0 is the canvas; the others are reused from layer to layer.
     struct Surface
@@ -206,6 +243,7 @@ private:
         bool hasClip = false;
         int slot = -1;
         std::optional<Vector<std::uint32_t>> words;
+        Canvas::PixelBox frame;
         std::optional<Canvas::Rect> rect;
         Canvas::ClipExtent extent;
         std::shared_ptr<const ClipStep> steps;
@@ -218,19 +256,55 @@ private:
     static TargetPixels pixelsOf(const Layer& layer);
     int takeSurface(std::int64_t words);
 
-    // Saves the clip and draws unclipped on a clear layer over `box`.
+    // Saves the clip and draws unclipped on `layer`.
+    void pushLayer(const Layer& layer);
     void openLayer(const Canvas::PixelBox& box);
+    void storeLayer(Layer& layer, const Canvas::PixelBox& pixels);
 
-    // Closes the last layer and blends it onto the target below through the clip.
-    void landLayer(double globalAlpha, Canvas::BlendMode mode);
+    // Closes the last layer and blends it onto the target below through the clip,
+    // its shadow in `shadowInk` first.
+    void landLayer(double globalAlpha,
+                   Canvas::BlendMode mode,
+                   const Canvas::Shadow& shadow,
+                   const std::optional<Paint>& shadowInk);
     Canvas::ClipEdges clipEdgesWithin(const Canvas::PixelBox& box) const;
 
+    // Before a paint of `box` of the target.
+    void inkTarget(const Canvas::PixelBox& box);
+
+    // A shape and, where `shadowInk` is given, its shadow under it.
+    void drawWithShadow(const DrawShape& draw,
+                        const Canvas::Shadow& shadow,
+                        const Paint& ink,
+                        const std::optional<Paint>& shadowInk);
+    void castShadow(const Layer& caster,
+                    const Canvas::ShadowShift& shift,
+                    const Vector<int>& weights,
+                    const Canvas::PixelBox& landing,
+                    Paint how,
+                    bool coverageIsBox);
+    void enqueueCast(const CasterPixels& caster,
+                     PaintCall blur,
+                     const Canvas::ShadowShift& shift,
+                     const Vector<int>& weights,
+                     const Canvas::PixelBox& landing,
+                     PaintCall paint);
+
+    std::optional<Canvas::PixelBox> clipPixelBox() const;
+    Canvas::PixelBox targetFrame() const;
+
     Canvas::EdgePieces edgesInTarget(Vector<Canvas::Polygon> polygons) const;
-    void drawPath(const Canvas::Path& path, Canvas::FillRule rule, Paint how);
+    void drawPath(const Canvas::Path& path,
+                  Canvas::FillRule rule,
+                  Paint how,
+                  const std::optional<Canvas::PixelBox>& shadowedClip = {},
+                  const Canvas::ShadowShift& shift = {});
     void drawStroke(const Canvas::Path& path,
                     const Canvas::StrokeStyle& style,
                     const Canvas::Transform& transform,
-                    Paint how);
+                    Paint how,
+                    const std::optional<Canvas::PixelBox>& shadowedClip = {},
+                    const Canvas::ShadowShift& shift = {});
     struct ThinRibbon;
 
     void drawThin(const Canvas::DeviceStroke& stroke, Paint how);
@@ -243,7 +317,10 @@ private:
                       int rows);
     void enqueueHairline(PaintCall call, const Vector<std::uint32_t>& block);
     void enqueueResolve(PaintCall paint, const Vector<std::uint32_t>& table);
-    void drawRect(const Canvas::Rect& rect, Paint how);
+    void drawRect(const Canvas::Rect& rect,
+                  Paint how,
+                  const std::optional<Canvas::PixelBox>& shadowedClip = {},
+                  const Canvas::ShadowShift& shift = {});
     void drawGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen,
@@ -262,20 +339,43 @@ private:
                    const Canvas::PixelBox& box,
                    int fromRow = 0,
                    int toRow = std::numeric_limits<int>::max());
+    void coverBox(const Canvas::MaskWindow& coverage,
+                  Paint how,
+                  const Canvas::PixelBox& frame);
     void enqueue(Fill& fill);
     void runAlone(Fill& fill, const PaintCall& paint);
-    void paintInParts(const PaintCall& paint);
+    void paintInParts(const PaintCall& paint, std::int64_t pixelCost = 1);
     void enqueuePixels(const PaintCall& paint);
-    PaintCall fillPaintOf(const Fill& fill) const;
+    PaintCall fillPaintOf(const Fill& fill);
     PaintCall clipPaintOf(const Fill& fill);
     void flush() const;
-    GradientPaint gradientPaint(double globalAlpha, Canvas::BlendMode mode) const;
+
+    // `shadow`: one that casts, or null.
+    GradientPaint gradientPaint(double globalAlpha,
+                                Canvas::BlendMode mode,
+                                const Canvas::Shadow* shadow) const;
     void drawGradient(const GradientDraw& draw);
+    void castGradient(const GradientDraw& caster,
+                      const Canvas::Shadow& shadow,
+                      const Paint& shadowInk);
+    void enqueueGradient(const GradientDraw& draw,
+                         const TargetPixels& target,
+                         const Paint& how);
     Vector<std::uint32_t> readPixels() const;
-    int freeSlot();
+
+    // A slot no clip uses, 0 all over `frame`; -1 when only the current clip's can
+    // hold it.
+    int freeSlot(const Canvas::PixelBox& frame);
+    void addSlots(int count, std::int64_t words);
+    void setSlotFrame(int slot, const Canvas::PixelBox& frame);
     void spillSaved(int slot);
     void release(int slot);
     std::uint32_t baseOf(int slot) const;
+    std::uint32_t widthOf(int slot) const;
+
+    // Makes the current clip's slot cover the target, then has `how` read it.
+    void coverTargetWithClip();
+    void readClip(Paint& how, bool coverageIsBox);
 
     int width;
     int height;
@@ -287,19 +387,17 @@ private:
     // buffer, and while every clip has been an axis-aligned box, their
     // intersection. A save shares the slot; a clip under a shared slot writes a
     // free one, so fills under different clips share a batch. The slots grow as
-    // needed up to maxSlots (CoverageLimits::clipSlotWords); beyond that the
-    // oldest saved slot is read back to the CPU.
+    // needed within CoverageLimits::clipSlotWords; beyond that the oldest saved
+    // slot is read back to the CPU.
     bool hasClip = false;
     int clipSlot = -1;
     std::optional<Canvas::Rect> clipRect;
     Canvas::ClipExtent clipExtent;
     Vector<SavedClip> savedClips;
-    Vector<int> slotUses;
-    int maxSlots = 1;
 
-    // Per slot, the pixels outside which it holds zero: a clip paints only its
-    // window and what the slot held before.
-    Vector<Canvas::PixelBox> slotSupport;
+    // A clip paints only its window and the slot's support before it.
+    Vector<ClipSlot> slots;
+    std::int64_t clipWords = 0;
 
     std::shared_ptr<const ClipStep> clipSteps;
     Vector<Layer> layers;
@@ -331,6 +429,17 @@ public:
     void setStrokeColor(double red, double green, double blue, double alpha = 1.0);
     void setAlpha(double alpha);
     void setBlendMode(Canvas::BlendMode mode);
+
+    // Shadows as ColorCanvas casts them. Drawing throws std::length_error where a shadow needs a shape or a layer over more than
+    // ComputeCanvas::largestWidth columns or rows.
+    void setShadow(Canvas::Point offset,
+                   double blur,
+                   double red,
+                   double green,
+                   double blue,
+                   double alpha = 1.0);
+    void clearShadow();
+    bool hasShadow() const { return state.shadow.has_value(); }
 
     void fill(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
@@ -365,8 +474,8 @@ public:
     void clip(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
 
-    // Saves and restores the clip, fill and stroke colours, alpha and blend
-    // mode.
+    // Saves and restores the clip, fill and stroke colours, alpha, blend mode and
+    // shadow.
     void save();
     void restore();
 
@@ -396,9 +505,20 @@ private:
         Ink stroke;
         double globalAlpha = 1.0;
         Canvas::BlendMode mode = Canvas::BlendMode::normal;
+        std::optional<Canvas::Shadow> shadow;
     };
 
     ComputeCanvas::Paint paint(const Ink& ink) const;
+    bool castsShadow() const;
+    std::optional<ComputeCanvas::Paint> imageShadowInk() const;
+    GradientPaint gradientPaint() const;
+
+    // False where the gradient is refused.
+    bool drawPrepared(const PreparedGradient& prepared);
+
+    // `shape` is callable as a ComputeCanvas::DrawShape.
+    template <typename Shape>
+    void draw(const Shape& shape, const Ink& ink, bool isFill);
     Canvas::PixelBox layerArea() const;
     void openLayer(const Canvas::PixelBox& box);
 

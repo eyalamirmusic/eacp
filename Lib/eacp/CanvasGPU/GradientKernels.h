@@ -45,7 +45,8 @@ constexpr unsigned clipBit = 8;
 // The ramp cell count N.
 constexpr int cells = 2;
 
-// The dither tile's origin: column, row from the top (int32 each).
+// The first column the dither tile's columns are counted from and the tile's first
+// row from the top (int32 each).
 constexpr int originColumn = 3;
 constexpr int originRow = 4;
 
@@ -80,6 +81,10 @@ constexpr int radiusLimit = 20;
 // B, Wx, Wy, S, each perColumn, perRow, atOrigin (int64 each, 40 fractional
 // bits).
 constexpr int coefficients = 22;
+
+// The tile column of originColumn (int32), where the column modes count from: other
+// than 0 where the tile starts left of the first column drawn.
+constexpr int tileColumn = 46;
 } // namespace GradientRecord
 
 // The first words of the ramp buffer: the 16 x 16 dither ranks, four to a word,
@@ -112,6 +117,11 @@ struct PreparedGradient
 
     Status status = Status::drawsNothing;
     GradientDraw draw;
+
+    // With a GradientPaint::shadowBox: the gradient's own dithered colours over that
+    // box within the bitmap, without clip or global alpha, for a clear target. Their
+    // alpha casts the shadow.
+    std::optional<GradientDraw> caster;
     std::string reason;
 };
 
@@ -121,6 +131,9 @@ struct PreparedGradient
 struct GradientPaint
 {
     std::optional<Canvas::PixelBox> clipBox;
+
+    // With a shadow, Canvas::shadowedShapeBox of clipBox, which may leave the bitmap.
+    std::optional<Canvas::PixelBox> shadowBox;
     bool clipped = false;
     double globalAlpha = 1.0;
     Canvas::BlendMode mode = Canvas::BlendMode::normal;
@@ -225,6 +238,10 @@ struct GradientPixelKernel : GradientKernelBase
     // The word of `clip` where the bitmap's clip coverage starts, rows of
     // canvasWidth words apart.
     GPU::Uniform<GPU::UInt> clipBase;
+
+    // Pixel (x, y) is word targetBase + y * targetWidth + x of `target`, wrapping at
+    // 2^32.
+    GPU::Uniform<GPU::UInt> targetBase;
     GPU::Uniform<GPU::UInt> targetWidth;
 
     EACP_SHADER(records,
@@ -239,6 +256,7 @@ struct GradientPixelKernel : GradientKernelBase
                 rectWidth,
                 record,
                 clipBase,
+                targetBase,
                 targetWidth)
 
 protected:

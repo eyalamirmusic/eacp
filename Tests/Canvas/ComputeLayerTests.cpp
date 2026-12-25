@@ -4,6 +4,8 @@
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/Core/Utils/Random.h>
 
+#include <array>
+
 using namespace CanvasTesting;
 
 namespace ComputeLayerTests
@@ -22,11 +24,13 @@ struct LayerScene
     LayerScene(CanvasType& canvasToUse,
                unsigned seed,
                int widthToUse,
-               int heightToUse)
+               int heightToUse,
+               bool withShadowsToUse)
         : canvas(canvasToUse)
         , random(seed)
         , width(widthToUse)
         , height(heightToUse)
+        , withShadows(withShadowsToUse)
     {
     }
 
@@ -115,18 +119,33 @@ struct LayerScene
             stops.add({location, red, green, blue, unit()});
         }
 
-        auto extent = GradientExtent {random.get(0, 1) == 0, random.get(0, 1) == 0};
+        auto isExtendedBack = random.get(0, 1) == 0;
+        auto extent = GradientExtent {isExtendedBack, random.get(0, 1) == 0};
         auto start = point();
         auto end = point();
         auto radius = random.get(0.3, 0.9) * width;
+        auto isLinear = random.get(0, 1) == 0;
+        auto shape = random.get(0, 2);
+
+        if (isLinear && shape == 0)
+            end.x = start.x;
+
+        auto startRadius = shape == 0 ? 0.0 : 0.1 * radius;
+        auto endCentre = start;
+
+        if (shape == 2)
+            endCentre = {start.x + 0.3 * radius, start.y - 0.2 * radius};
+
+        if (canvas.hasShadow())
+            ++shadowedGradients;
 
         auto draw = [&]
         {
-            if (random.get(0, 1) == 0)
+            if (isLinear)
                 return canvas.drawLinearGradient(stops, start, end, extent, {});
 
             return canvas.drawRadialGradient(
-                stops, start, 0.1 * radius, start, radius, extent, {});
+                stops, start, startRadius, endCentre, radius, extent, {});
         };
         isDrawn = wasDrawn(draw) && isDrawn;
     }
@@ -166,8 +185,30 @@ struct LayerScene
         canvas.endLayer();
     }
 
+    void changeShadow()
+    {
+        if (random.get(0, 3) == 0)
+        {
+            canvas.clearShadow();
+            return;
+        }
+
+        auto right = random.get(-0.6, 0.6) * width;
+        auto up = random.get(-0.6, 0.6) * height;
+        auto blurs = std::array {0.0, 0.7, 2.0, 6.5, 14.0, 45.0};
+        auto blur = blurs[(std::size_t) random.get(0, 5)];
+        auto red = unit();
+        auto green = unit();
+        auto blue = unit();
+        auto alpha = random.get(0, 9) == 0 ? 0.003 : unit();
+        canvas.setShadow({right, up}, blur, red, green, blue, alpha);
+    }
+
     void step()
     {
+        if (withShadows && random.get(0, 5) == 0)
+            changeShadow();
+
         auto kind = random.get(0, 19);
 
         if (kind <= 2 && layers < deepest)
@@ -220,7 +261,9 @@ struct LayerScene
     Random random;
     int width;
     int height;
+    bool withShadows;
     int layers = 0;
+    int shadowedGradients = 0;
     bool isDrawn = true;
 };
 
@@ -239,11 +282,12 @@ bool canDraw(const std::string& test, Backend backend)
 }
 
 template <typename CanvasType>
-bool drawScene(CanvasType& canvas, unsigned seed, int width, int height)
+LayerScene<CanvasType> drawScene(
+    CanvasType& canvas, unsigned seed, int width, int height, bool withShadows)
 {
-    auto scene = LayerScene<CanvasType> {canvas, seed, width, height};
+    auto scene = LayerScene<CanvasType> {canvas, seed, width, height, withShadows};
     scene.draw();
-    return scene.isDrawn;
+    return scene;
 }
 
 CoverageLimits tightLimits()
@@ -258,7 +302,8 @@ CoverageLimits tightLimits()
 void checkRandomLayers(const std::string& test,
                        Backend backend,
                        const CoverageLimits& limits,
-                       int count)
+                       int count,
+                       bool withShadows)
 {
     if (!canDraw(test, backend))
         return;
@@ -266,6 +311,8 @@ void checkRandomLayers(const std::string& test,
     auto identical = 0;
     auto refused = 0;
     auto layers = 0;
+    auto shadows = 0;
+    auto shadowedGradients = 0;
     auto first = std::string {};
 
     for (auto index = 0; index < count; ++index)
@@ -275,10 +322,13 @@ void checkRandomLayers(const std::string& test,
         auto width = sizes.get(1, 80);
         auto height = sizes.get(1, 80);
         auto expected = ColorCanvas {width, height};
-        drawScene(expected, seed, width, height);
+        drawScene(expected, seed, width, height, withShadows);
         auto canvas = ComputeColorCanvas {width, height, backend, limits};
-        refused += drawScene(canvas, seed, width, height) ? 0 : 1;
+        auto drawn = drawScene(canvas, seed, width, height, withShadows);
+        refused += drawn.isDrawn ? 0 : 1;
+        shadowedGradients += drawn.shadowedGradients;
         layers += canvas.statistics().layers;
+        shadows += canvas.statistics().shadows;
 
         if (canvas.getBitmap().pixels == expected.getBitmap().pixels)
             ++identical;
@@ -287,24 +337,63 @@ void checkRandomLayers(const std::string& test,
     }
 
     Console::print(
-        Strings::format("[exact] {} on {}: {} scenes, {} layers, {} "
-                        "identical {}",
+        Strings::format("[exact] {} on {}: {} scenes, {} layers, {} shadows, {} "
+                        "shadowed gradients, {} identical {}",
                         test,
                         backend == Backend::device ? "device" : "executor",
                         count,
                         layers,
+                        shadows,
+                        shadowedGradients,
                         identical,
                         first));
     nano::check(refused == 0, "every gradient is drawn");
     nano::check(layers > count, "the scenes have layers");
+    nano::check(!withShadows || shadows > count, "the scenes have shadows");
+    nano::check(!withShadows || shadowedGradients > 0,
+                "the scenes have gradients under a shadow");
     nano::check(identical == count, "every scene is identical");
 }
 
-void checkRandomLayers(const std::string& test, Backend backend, int count)
+void checkRandomLayers(const std::string& test,
+                       Backend backend,
+                       int count,
+                       bool withShadows = false)
 {
-    checkRandomLayers(test, backend, {}, count);
-    checkRandomLayers(test, backend, tightLimits(), std::max(count / 40, 2));
+    checkRandomLayers(test, backend, {}, count, withShadows);
+    auto limits = tightLimits();
+
+    if (withShadows)
+        limits.submissionFuel = 1 << 16;
+
+    checkRandomLayers(test, backend, limits, std::max(count / 40, 2), withShadows);
 }
+
+auto tQuickExecutorShadows =
+    nano::test("Canvas/Compute/quick/executorRandomShadows") = []
+{
+    checkRandomLayers(
+        "Canvas/Compute/quick/executorRandomShadows", Backend::executor, 20, true);
+};
+
+auto tQuickDeviceShadows =
+    nano::test("Canvas/Compute/quick/deviceRandomShadows") = []
+{
+    checkRandomLayers(
+        "Canvas/Compute/quick/deviceRandomShadows", Backend::device, 80, true);
+};
+
+auto tExecutorShadows = nano::test("Canvas/Compute/executorRandomShadows") = []
+{
+    checkRandomLayers(
+        "Canvas/Compute/executorRandomShadows", Backend::executor, 200, true);
+};
+
+auto tDeviceShadows = nano::test("Canvas/Compute/deviceRandomShadows") = []
+{
+    checkRandomLayers(
+        "Canvas/Compute/deviceRandomShadows", Backend::device, 800, true);
+};
 
 auto tQuickExecutor = nano::test("Canvas/Compute/quick/executorRandomLayers") = []
 {

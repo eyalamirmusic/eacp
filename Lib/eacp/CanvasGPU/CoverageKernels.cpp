@@ -1748,7 +1748,9 @@ void PaintKernelBase::definePixel(
         {
             auto x = var(rectLeft + index.get() % rectWidth);
             auto y = var(rectTop + index.get() / rectWidth);
-            auto pixel = var(y.get() * canvasWidth + x.get());
+            auto usesClip =
+                clipRule != noClip || mode == clipMode || mode == setClipMode;
+            auto pixel = var(select(usesClip, y.get() * canvasWidth + x.get(), 0u));
             auto targetPixel = var(targetBase + y.get() * targetWidth + x.get());
             auto wx = var(x.get() - windowLeft);
             auto wy = var(y.get() - windowTop);

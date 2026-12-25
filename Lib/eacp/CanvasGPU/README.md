@@ -20,7 +20,8 @@ auto bitmap = colour.getBitmap();
 `ComputeColorCanvas` has `ColorCanvas`'s calls: solid fills of paths, rects
 and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
 all 28 blend modes, `setAlpha`, clips, `save` and `restore`, and transparency
-layers (`beginLayer`, `endLayer`; Layers, below). It has no shadows. The bitmap
+layers (`beginLayer`, `endLayer`; Layers, below), and shadows from all of them
+(`setShadow`, `clearShadow`; Shadows, below). The bitmap
 always keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear,
 without layers, the bytes are also those of the `opaque` format.
 
@@ -110,9 +111,12 @@ batch: neither submits it nor reads anything back.
 - Fills paint the part of their window inside the box. General paths, glyphs and
   thin strokes are flattened and stepped from the box's corner, and gradients run
   in its coordinates.
-- Clip slots keep covering the whole canvas inside a layer, so a clip restored
-  across a layer's start or end is still valid. A gradient reads its slot from the
-  box's corner on.
+- A clip slot holds a **frame**: the whole canvas, or in a layer that reaches past
+  it, as one that casts a shadow may, the least box around the two. Slots of
+  different sizes lie after each other in the clip buffer. A clip restored across a
+  layer's start or end whose frame does not hold the target is put in a slot that
+  does: a rect drawn again, any other copied on the GPU. A gradient reads its slot
+  from the box's corner on.
 - A landing blends by `advancedLayerBlend` where `landsByLayerRule` says so, and
   as a shading otherwise. The rule depends on the clip's partial pixels only for
   `destinationAtop` at alpha 1: the canvas then draws the clips again on the CPU
@@ -120,6 +124,47 @@ batch: neither submits it nor reads anything back.
 
 `CoverageStatistics::layers` counts them. `runLayerArithmetic` lands one pixel a
 thread for the tests.
+
+## Shadows
+
+`setShadow` follows `ColorCanvas` (`Lib/eacp/Canvas/README.md`, "Shadows"): the
+shape rasterizes in `shadowedShapeBox`, its shadow lands first as a solid fill of
+blurred coverage through the clip, then the shape from the same coverage. Without a
+shadow no kernel is built, no pass is added and no buffer is taken.
+
+- The shape is drawn once, opaque white and unclipped, on a **caster**: a surface
+  like a layer's that stores only the pixels the shape's window can touch, so a
+  small shape on a large canvas costs its own pixels. A layer casts from its own
+  surface when it ends, from the box around what was drawn on it.
+- `planShadow` lays out the blur and `RowBlurKernel`, then `ColumnBlurKernel`, one
+  thread per output pixel, sum the source's bytes by the weights of
+  `Canvas::shadowWeights`, computed on the CPU and uploaded, `(sum + 8192) >> 14`.
+  Only the rows and columns that reach a pixel inside the clip are computed. The
+  output is coverage in the batch's coverage words, which `PaintKernel` or
+  `AdvancedPaintKernel` paints like a fill's. Without blur the first pass alone
+  moves the coverage.
+- The shape is painted the same way, from the caster's alpha. One that took a
+  rectangle route is drawn again through the clip instead, as on the CPU.
+- A shadow joins the batch, with no submission or readback of its own. A blurred
+  pixel costs `1 + (2 * reach + 1) / 4` units of `submissionFuel`; a shadow beyond
+  one submission runs alone, each pass in as many as it takes, so no dispatch
+  exceeds one submission's fuel. Both pipelines are built at first use.
+
+A gradient is its own caster: the gradient kernel draws its colours, without clip or
+global alpha, onto a surface of their own, over the pixels of `shadowedShapeBox`
+within the target that can cast on the clip, and their alpha is cast as a layer's.
+The gradient then draws through the clip, its dither tile also starting at the
+corner of that box (`GradientPaint::shadowBox`, `PreparedGradient::caster`). A
+gradient the kernel refuses casts nothing either.
+
+Drawing throws `std::length_error` where a shadow needs a shape or a layer over more
+than `ComputeCanvas::largestWidth` columns or rows.
+
+A box or `fillRect` with a shadow, not on whole pixels, under a rect clip that is
+not either, is worked out on the CPU over the whole canvas.
+
+`CoverageStatistics::shadows` counts the shapes, gradients and layers drawn with one.
+`runShadow` is `Canvas::castShadow` on the kernels, for the tests.
 
 ## Windows and batches
 

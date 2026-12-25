@@ -323,13 +323,6 @@ concept CastsShadows = requires(CanvasType canvas) {
     canvas.setShadow(Point {}, 0.0, 0.0, 0.0, 0.0, 1.0);
 };
 
-inline bool usesShadows(const Scene& scene)
-{
-    return std::any_of(scene.commands.begin(),
-                       scene.commands.end(),
-                       [](const auto& words) { return words[0] == "shadow"; });
-}
-
 // The graphics state a scene's stroke commands set, saved and restored with the
 // canvas's own.
 struct StrokeState

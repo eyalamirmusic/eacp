@@ -68,7 +68,6 @@ colour arithmetic. A scene replays `fillcolor`, `alpha`, `blend` 0 to 27, and
 `linear` and `radial` gradients, and layers (`layer`, `layerrect x y w h`,
 `endlayer`), and `shadow dx dy blur r g b a`; `text` is unsupported, as is a
 `layerrect` under a CTM.
-`ComputeColorCanvas` cases skip scenes with shadows.
 
 The shadow cases (`Canvas/Shadow/...`) replay `s1-probe1` (seed 24062) and
 `s1-heldout1` (seed 770311, recorded after the last code change) from
@@ -240,6 +239,25 @@ strokes, glyphs and gradients inside them, some layers left open. A fortieth as
 many run again at limits of 4096 units a submission and few clip slots.
 `quick/layersShareABatch` checks that 40 layers take one submission.
 
+The shadow cases cover `ComputeColorCanvas`'s shadows. `quick/executorShadowKernels`
+and `quick/deviceShadowKernels` (`ComputeShadowTests.cpp`) run `runShadow` against
+`castShadow` on random coverage at radii 0, 1, 2, 20, 60 and 199. The `ShadowScenes`
+cases draw every scene of `s1-probe1`, `s1-heldout1`, `s2-probe1` and `s2-heldout1`
+but 5 and 10 of the last two, whose radial gradients need `RadialField::at` (their
+circles all but touch): 14 are refused without their shadows too, the other for the
+size of the layer its shadow grows. The
+`ShadowedGradients` cases draw both kinds of gradient with every rule for the dither
+columns, on the canvas and in a layer, at offsets that put the dither tile outside
+the bitmap. The `RandomShadows` cases
+(`ComputeLayerTests.cpp`) are those of `RandomLayers` with shadows set, changed and
+cleared at random, up to 0.6 of the canvas away and with blurs up to 45, the tight
+runs at 65536 units a submission. The
+`SplitBlur` cases check that a blur of 199 stays within `submissionFuel`,
+the `DistantShadows` cases draw at offsets whose shape box would exceed 2^26 pixels,
+and `quick/shadowsShareABatch` checks that twelve shadows add no submission,
+`quick/shadowedGradientRefusals` that a refused gradient casts nothing, and `quick/farShadowThrows` the
+widest box.
+
 The `NestedClips` cases draw random 48×40 scenes of clips,
 fills, `fillRect`s and colours under `save` nested up to 12 deep, alpha and
 colour, with 1, 2, 3 and the default number of clip slots: every budget must
@@ -328,7 +346,9 @@ three glyphs and `restore`, over a page-wide linear gradient 720 cards each
 clipped the same way and filled with a linear or a radial gradient, and
 `bench/thinlines`, thin lines on 1080p: two grids of lines each its own
 stroke, chart polylines of 600 points, dashed lines, cubics and ellipses, and
-`bench/layercards`, 720 cards each a transparency layer inside a page-wide one;
+`bench/layercards`, 720 cards each a transparency layer inside a page-wide one, and
+`bench/shadowcards`, 96 cards with shadows of blur 4 to 24, a quarter of them layers,
+and `bench/shadowgradients`, 24 clipped gradient cards with those shadows;
 replay them with `gheldout2.bin`. On an M4 Max (Metal) the colour page takes
 about 110 ms plain and 125 ms smoothed against 1.6 s on `ColorCanvas`, the
 cards about 140 ms against 4.5 s, the gradient cards about 35 ms against

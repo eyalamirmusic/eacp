@@ -57,6 +57,15 @@ struct Comparison
     int clipSpills = 0;
 };
 
+bool drawsGradient(const Scene& scene)
+{
+    for (const auto& command: scene.commands)
+        if (!command.empty() && (command[0] == "linear" || command[0] == "radial"))
+            return true;
+
+    return false;
+}
+
 enum class SceneKind
 {
     alpha,
@@ -126,7 +135,7 @@ Comparison compareColorScenes(const SceneSet& set,
         if (!isColorFormat(scene.format) || colorScenes++ % stride != 0)
             continue;
 
-        if (scene.width > ComputeCanvas::maxWidth || usesShadows(scene))
+        if (scene.width > ComputeCanvas::maxWidth)
             continue;
 
         auto expected = expectedColors(scene, set.records);
@@ -259,7 +268,8 @@ void checkSet(const std::string& test,
               const std::optional<SceneSet>& set,
               const std::string& missing,
               int stride = 1,
-              SceneKind kind = SceneKind::alpha)
+              SceneKind kind = SceneKind::alpha,
+              int degenerateGradients = 0)
 {
     if (!canRun(test, backend))
         return;
@@ -273,7 +283,11 @@ void checkSet(const std::string& test,
     auto result = compareScenes(*set, backend, stride, kind);
     reportComparison(test, backend, result);
     nano::check(result.scenes > 0, "the set has scenes the compute canvas draws");
-    nano::check(result.unsupported == 0, "the compute canvas draws every scene");
+    nano::check(
+        result.unsupported <= degenerateGradients,
+        "the compute canvas draws every scene without a degenerate gradient");
+    nano::check(stride > 1 || result.unsupported == degenerateGradients,
+                "every degenerate gradient is refused");
     nano::check(result.identical == result.scenes, "every scene is identical");
 }
 
@@ -727,7 +741,8 @@ auto tQuickDeviceRandomBlends =
 void checkColorRecordings(const std::string& test,
                           Backend backend,
                           const Vector<std::string>& names,
-                          int stride)
+                          int stride,
+                          int degenerateGradients = 0)
 {
     if (!canRun(test, backend))
         return;
@@ -744,7 +759,8 @@ void checkColorRecordings(const std::string& test,
                  "no " + file + ".txt and " + file
                      + ".bin; set EACP_CANVAS_HELDOUT_DIR",
                  stride,
-                 SceneKind::color);
+                 SceneKind::color,
+                 degenerateGradients);
     }
 }
 
@@ -783,6 +799,38 @@ auto tQuickExecutorLayerScenes =
 auto tQuickDeviceLayerScenes =
     nano::test("Canvas/Compute/quick/deviceLayerScenes") = []
 { checkLayerScenes("Canvas/Compute/quick/deviceLayerScenes", Backend::device, 8); };
+
+void checkShadowScenes(const std::string& test, Backend backend, int stride = 1)
+{
+    // Radial gradients whose circles all but touch, which need RadialField::at.
+    constexpr auto degenerateInProbe = 5;
+    constexpr auto degenerateInHeldOut = 10;
+
+    checkColorRecordings(test, backend, {"s1-probe1", "s1-heldout1"}, stride);
+    checkColorRecordings(test, backend, {"s2-probe1"}, stride, degenerateInProbe);
+    checkColorRecordings(
+        test, backend, {"s2-heldout1"}, stride, degenerateInHeldOut);
+}
+
+auto tExecutorShadowScenes = nano::test("Canvas/Compute/executorShadowScenes") = []
+{ checkShadowScenes("Canvas/Compute/executorShadowScenes", Backend::executor); };
+
+auto tDeviceShadowScenes = nano::test("Canvas/Compute/deviceShadowScenes") = []
+{ checkShadowScenes("Canvas/Compute/deviceShadowScenes", Backend::device); };
+
+auto tQuickExecutorShadowScenes =
+    nano::test("Canvas/Compute/quick/executorShadowScenes") = []
+{
+    checkShadowScenes(
+        "Canvas/Compute/quick/executorShadowScenes", Backend::executor, 301);
+};
+
+auto tQuickDeviceShadowScenes =
+    nano::test("Canvas/Compute/quick/deviceShadowScenes") = []
+{
+    checkShadowScenes(
+        "Canvas/Compute/quick/deviceShadowScenes", Backend::device, 29);
+};
 
 auto tExecutorBlendScenes = nano::test("Canvas/Compute/executorBlendScenes") = []
 { checkBlendScenes("Canvas/Compute/executorBlendScenes", Backend::executor); };
@@ -966,15 +1014,6 @@ const std::optional<SceneSet>& gradientHeldOutSet()
                                     "g2-heldout4.txt",
                                     "g2-heldout4.bin");
     return set;
-}
-
-bool drawsGradient(const Scene& scene)
-{
-    for (const auto& command: scene.commands)
-        if (!command.empty() && (command[0] == "linear" || command[0] == "radial"))
-            return true;
-
-    return false;
 }
 
 // ComputeColorCanvas draws every gradient of the set, each scene identical to

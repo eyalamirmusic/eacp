@@ -3,6 +3,7 @@
 #include "Elapsed.h"
 #include "GradientKernels.h"
 #include "LayerKernels.h"
+#include "ShadowKernels.h"
 
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
@@ -24,7 +25,9 @@ enum class PaintKind
     gradient,
     hairline,
     clear,
-    landing
+    landing,
+    rowBlur,
+    columnBlur
 };
 
 // The canvas or a layer: pixel (x, y) of the canvas is word base + y * width + x of
@@ -46,11 +49,15 @@ struct ComputeCanvas::TargetPixels
 // boxWidth by boxHeight.
 // A clear: the target's words [first, first + count).
 // A landing: `layer` onto the target by `how`'s blend, through its clip.
+// A blur: `blur`'s output words [first, first + count), the rows' source being
+// `layer` or the clip buffer, the weights among the uploaded words.
 struct ComputeCanvas::PaintCall
 {
     PaintKind kind = PaintKind::coverage;
     TargetPixels target;
     TargetPixels layer;
+    BlurPass blur;
+    bool blursClip = false;
     unsigned landingAlpha = 255;
     bool byLayerRule = false;
     int boxWidth = 0;
@@ -100,11 +107,11 @@ void require(bool condition, const char* what)
 }
 
 template <typename Kernel>
-void setPaint(Kernel& kernel, const PaintCall& paint, int width, std::int64_t first)
+void setPaint(Kernel& kernel, const PaintCall& paint, std::int64_t first)
 {
     kernel.firstPixel = (unsigned) first;
     kernel.pixelCount = (unsigned) (paint.first + paint.count);
-    kernel.canvasWidth = (unsigned) width;
+    kernel.canvasWidth = paint.how.clipWidth;
     kernel.rectLeft = (unsigned) paint.rectLeft;
     kernel.rectTop = (unsigned) paint.rectTop;
     kernel.rectWidth = (unsigned) std::max(paint.rectWidth, 1);
@@ -118,7 +125,9 @@ void setPaint(Kernel& kernel, const PaintCall& paint, int width, std::int64_t fi
     kernel.color = paint.how.color;
     kernel.blend = paint.how.blend;
     kernel.clipBase = paint.how.clipBase;
-    kernel.sourceClipBase = paint.how.sourceClipBase;
+    kernel.sourceClipBase = paint.how.mode == PaintKernel::clipMode
+                                ? paint.how.sourceClipBase
+                                : paint.how.clipBase;
     kernel.resolveSums = paint.how.resolveSums;
     kernel.sumsBase = paint.how.sumsBase;
     kernel.sumsLeft = (unsigned) paint.how.sumsLeft;
@@ -161,17 +170,17 @@ void inDispatches(const PaintCall& call, Dispatch&& dispatch)
 
 void setGradient(GradientPixelKernel& kernel,
                  const PaintCall& call,
-                 int width,
                  std::int64_t first)
 {
     kernel.firstPixel = (unsigned) first;
     kernel.pixelCount = (unsigned) (call.first + call.count);
-    kernel.canvasWidth = (unsigned) width;
+    kernel.canvasWidth = call.how.clipWidth;
     kernel.rectLeft = (unsigned) call.rectLeft;
     kernel.rectTop = (unsigned) call.rectTop;
     kernel.rectWidth = (unsigned) std::max(call.rectWidth, 1);
     kernel.record = call.base;
     kernel.clipBase = call.how.clipBase;
+    kernel.targetBase = call.target.base;
     kernel.targetWidth = call.target.width;
 }
 
@@ -181,10 +190,7 @@ void setClear(ClearKernel& kernel, const PaintCall& call, std::int64_t first)
     kernel.pixelCount = (unsigned) (call.first + call.count);
 }
 
-void setLanding(LandingKernelBase& kernel,
-                const PaintCall& call,
-                int width,
-                std::int64_t first)
+void setLanding(LandingKernelBase& kernel, const PaintCall& call, std::int64_t first)
 {
     kernel.firstPixel = (unsigned) first;
     kernel.pixelCount = (unsigned) (call.first + call.count);
@@ -195,7 +201,7 @@ void setLanding(LandingKernelBase& kernel,
     kernel.layerWidth = call.layer.width;
     kernel.clipped = call.how.clipRule == PaintKernel::noClip ? 0u : 1u;
     kernel.clipBase = call.how.clipBase;
-    kernel.clipWidth = (unsigned) width;
+    kernel.clipWidth = call.how.clipWidth;
     kernel.targetBase = call.target.base;
     kernel.targetWidth = call.target.width;
     kernel.alpha = call.landingAlpha;
@@ -233,6 +239,16 @@ bool isClear(const PaintCall& call)
 {
     return call.kind == PaintKind::clear;
 }
+
+bool isRowBlur(const PaintCall& call)
+{
+    return call.kind == PaintKind::rowBlur;
+}
+
+bool isColumnBlur(const PaintCall& call)
+{
+    return call.kind == PaintKind::columnBlur;
+}
 } // namespace
 
 struct ComputeCanvas::Engine
@@ -266,11 +282,12 @@ struct ComputeCanvas::Engine
     // Thin strokes' window words, replaced by `words` zeros.
     virtual void growSums(std::int64_t words) = 0;
 
-    // The clip buffer's slots of one word a pixel: grown to `slots`, keeping
-    // the slots it had, or one slot read or written.
-    virtual void growClip(int slots) = 0;
-    virtual Vector<std::uint32_t> readClip(int slot) = 0;
-    virtual void writeClip(int slot, const Vector<std::uint32_t>& words) = 0;
+    // The clip buffer: grown to `words`, keeping those it had and the others zero,
+    // or some of its words read or written.
+    virtual void growClip(std::int64_t words) = 0;
+    virtual Vector<std::uint32_t> readClip(std::int64_t first, int count) = 0;
+    virtual void writeClip(std::int64_t first,
+                           const Vector<std::uint32_t>& words) = 0;
 
     // The next surface, for a layer's pixels; the canvas is surface 0.
     virtual void addSurface(std::int64_t words) = 0;
@@ -370,26 +387,22 @@ public:
         sums.resize((int) std::max<std::int64_t>(words, hairlineSumWords), 0u);
     }
 
-    void growClip(int slots) override
-    {
-        clip.resize(slots * std::max(width * height, 1), 0u);
-    }
+    void growClip(std::int64_t words) override { clip.resize((int) words, 0u); }
 
-    Vector<std::uint32_t> readClip(int slot) override
+    Vector<std::uint32_t> readClip(std::int64_t first, int count) override
     {
-        auto pixels = width * height;
         auto words = Vector<std::uint32_t> {};
 
-        for (auto i = 0; i < pixels; ++i)
-            words.add(clip[slot * pixels + i]);
+        for (auto i = 0; i < count; ++i)
+            words.add(clip[(int) first + i]);
 
         return words;
     }
 
-    void writeClip(int slot, const Vector<std::uint32_t>& words) override
+    void writeClip(std::int64_t first, const Vector<std::uint32_t>& words) override
     {
         for (auto i = 0; i < words.size(); ++i)
-            clip[slot * width * height + i] = words[i];
+            clip[(int) first + i] = words[i];
     }
 
     void addSurface(std::int64_t words) override
@@ -438,6 +451,12 @@ private:
                 else
                     runLanding(made(basicLanding), paint);
                 break;
+            case PaintKind::rowBlur:
+                runRowBlur(made(rowBlur), paint);
+                break;
+            case PaintKind::columnBlur:
+                runColumnBlur(made(columnBlur), paint);
+                break;
             case PaintKind::coverage:
                 if (isAdvancedPaint(paint))
                     runPaint(made(advancedPaint), paint);
@@ -457,6 +476,36 @@ private:
         {
             setHairline(hairlineKernel, paint, first);
             hairlineExecutor.dispatch(bindings, threads);
+        };
+        inDispatches(paint, dispatch);
+    }
+
+    void runRowBlur(Painter<RowBlurKernel>& painter, const PaintCall& paint)
+    {
+        auto bindings = GPU::CpuCompute::Bindings {};
+        const auto& source = paint.blursClip ? clip : surfaces[paint.layer.surface];
+        bindings.set(painter.kernel.source, constSpanOf(source));
+        runBlur(painter, bindings, paint);
+    }
+
+    void runColumnBlur(Painter<ColumnBlurKernel>& painter, const PaintCall& paint)
+    {
+        auto bindings = GPU::CpuCompute::Bindings {};
+        runBlur(painter, bindings, paint);
+    }
+
+    template <typename Kernel>
+    void runBlur(Painter<Kernel>& painter,
+                 GPU::CpuCompute::Bindings& bindings,
+                 const PaintCall& paint)
+    {
+        bindings.set(painter.kernel.weights, constSpanOf(uploaded));
+        bindings.set(painter.kernel.coverage, spanOf(coverage));
+
+        auto dispatch = [&](std::int64_t first, int threads)
+        {
+            painter.kernel.setPass(paint.blur, first, paint.first + paint.count);
+            painter.executor.dispatch(bindings, threads);
         };
         inDispatches(paint, dispatch);
     }
@@ -485,7 +534,7 @@ private:
 
         auto dispatch = [&](std::int64_t first, int threads)
         {
-            setLanding(kernel, paint, width, first);
+            setLanding(kernel, paint, first);
             painter.executor.dispatch(bindings, threads);
         };
         inDispatches(paint, dispatch);
@@ -505,7 +554,7 @@ private:
 
         auto dispatch = [&](std::int64_t first, int threads)
         {
-            setPaint(kernel, paint, width, first);
+            setPaint(kernel, paint, first);
             painter.executor.dispatch(bindings, threads);
         };
         inDispatches(paint, dispatch);
@@ -523,7 +572,7 @@ private:
 
         auto dispatch = [&](std::int64_t first, int threads)
         {
-            setGradient(kernel, paint, width, first);
+            setGradient(kernel, paint, first);
             painter.executor.dispatch(bindings, threads);
         };
         inDispatches(paint, dispatch);
@@ -539,6 +588,8 @@ private:
     std::unique_ptr<Painter<ClearKernel>> clearing;
     std::unique_ptr<Painter<LandingKernel>> basicLanding;
     std::unique_ptr<Painter<AdvancedLandingKernel>> advancedLanding;
+    std::unique_ptr<Painter<RowBlurKernel>> rowBlur;
+    std::unique_ptr<Painter<ColumnBlurKernel>> columnBlur;
     HairlineKernel hairlineKernel;
     GPU::CpuCompute::Executor coverageExecutor {coverageKernel};
     GPU::CpuCompute::Executor hairlineExecutor {hairlineKernel};
@@ -667,6 +718,8 @@ public:
         prepareFor(clearKernel, isClear);
         prepareFor(landingKernel, isBasicLanding);
         prepareFor(advancedLandingKernel, isAdvancedLanding);
+        prepareFor(rowBlurKernel, isRowBlur);
+        prepareFor(columnBlurKernel, isColumnBlur);
 
         auto started = std::chrono::steady_clock::now();
         auto commands = device.makeCommandBuffer();
@@ -720,30 +773,32 @@ public:
         sums.update(zeros.data(), 4 * zeros.size());
     }
 
-    void growClip(int slots) override
+    void growClip(std::int64_t words) override
     {
         auto kept = Vector<std::uint32_t> {};
-        kept.resize(clipSlots * pixelBytes / 4, 0u);
-        clip.read(kept.data(), 4 * kept.size());
-        kept.resize(slots * pixelBytes / 4, 0u);
-        clip = device.makeBuffer(slots * pixelBytes);
-        clip.update(kept.data(), 4 * kept.size());
-        clipSlots = slots;
+        kept.resize((int) clipWords, 0u);
+        clip.read(kept.data(), 4 * clipWords);
+        kept.resize((int) words, 0u);
+        clip = device.makeBuffer(4 * words);
+        clip.update(kept.data(), 4 * words);
+        clipWords = words;
     }
 
-    Vector<std::uint32_t> readClip(int slot) override
+    Vector<std::uint32_t> readClip(std::int64_t first, int count) override
     {
         auto words = Vector<std::uint32_t> {};
-        words.resize(pixelBytes / 4, 0u);
-        clip.read(words.data(), pixelBytes, slot * pixelBytes);
-        words.resize(width * height);
+        words.resize(count, 0u);
+
+        if (count > 0)
+            clip.read(words.data(), 4 * (std::int64_t) count, 4 * first);
+
         return words;
     }
 
-    void writeClip(int slot, const Vector<std::uint32_t>& words) override
+    void writeClip(std::int64_t first, const Vector<std::uint32_t>& words) override
     {
         if (!words.empty())
-            clip.update(words.data(), 4 * words.size(), slot * pixelBytes);
+            clip.update(words.data(), 4 * words.size(), 4 * first);
     }
 
     void addSurface(std::int64_t words) override
@@ -776,6 +831,14 @@ private:
                 else
                     dispatchLanding(pass, *landingKernel, paint);
                 break;
+            case PaintKind::rowBlur:
+                rowBlurKernel->source =
+                    paint.blursClip ? clip : surfaces[paint.layer.surface];
+                dispatchBlur(pass, *rowBlurKernel, paint);
+                break;
+            case PaintKind::columnBlur:
+                dispatchBlur(pass, *columnBlurKernel, paint);
+                break;
             case PaintKind::coverage:
                 if (isAdvancedPaint(paint))
                     dispatchPaint(pass, *advancedPaintKernel, paint);
@@ -794,6 +857,20 @@ private:
         {
             setHairline(hairlineKernel, paint, first);
             pass.dispatch(hairlineKernel, threads);
+        };
+        inDispatches(paint, dispatchPart);
+    }
+
+    template <typename Kernel>
+    void dispatchBlur(GPU::ComputePass& pass, Kernel& kernel, const PaintCall& paint)
+    {
+        kernel.weights = uploaded.buffer;
+        kernel.coverage = coverage.buffer;
+
+        auto dispatchPart = [&](std::int64_t first, int threads)
+        {
+            kernel.setPass(paint.blur, first, paint.first + paint.count);
+            pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatchPart);
     }
@@ -821,7 +898,7 @@ private:
 
         auto dispatchPart = [&](std::int64_t first, int threads)
         {
-            setLanding(kernel, paint, width, first);
+            setLanding(kernel, paint, first);
             pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatchPart);
@@ -839,7 +916,7 @@ private:
 
         auto dispatch = [&](std::int64_t first, int threads)
         {
-            setPaint(kernel, paint, width, first);
+            setPaint(kernel, paint, first);
             pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatch);
@@ -857,7 +934,7 @@ private:
 
         auto dispatch = [&](std::int64_t first, int threads)
         {
-            setGradient(kernel, paint, width, first);
+            setGradient(kernel, paint, first);
             pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatch);
@@ -874,12 +951,11 @@ private:
         return words;
     }
 
-    int clipSlots = 1;
-
     int width;
     int height;
     GPU::Device& device;
     std::int64_t pixelBytes;
+    std::int64_t clipWords = pixelBytes / 4;
     GPU::Buffer clip;
     Vector<GPU::Buffer> surfaces;
     GrowingBuffer pieces;
@@ -902,6 +978,8 @@ private:
     std::optional<ClearKernel> clearKernel;
     std::optional<LandingKernel> landingKernel;
     std::optional<AdvancedLandingKernel> advancedLandingKernel;
+    std::optional<RowBlurKernel> rowBlurKernel;
+    std::optional<ColumnBlurKernel> columnBlurKernel;
     HairlineKernel hairlineKernel;
 };
 
@@ -918,6 +996,152 @@ std::unique_ptr<ComputeCanvas::Engine>
         return std::make_unique<DeviceEngine>(width, height);
 
     return std::make_unique<ExecutorEngine>(width, height);
+}
+
+std::int64_t pixelCountOf(const PixelBox& box)
+{
+    return (std::int64_t) (box.right - box.left) * (box.bottom - box.top);
+}
+
+bool holds(const PixelBox& outer, const PixelBox& inner)
+{
+    return intersectBoxes(outer, inner) == inner;
+}
+
+// The least box around both; an all-zero box adds nothing.
+PixelBox boxAround(const PixelBox& a, const PixelBox& b)
+{
+    if (a == PixelBox {})
+        return b;
+
+    if (b == PixelBox {})
+        return a;
+
+    return {std::min(a.left, b.left),
+            std::min(a.top, b.top),
+            std::max(a.right, b.right),
+            std::max(a.bottom, b.bottom)};
+}
+
+// A caster or a layer grown by its shadow's reach.
+void requireWithinWidth(const PixelBox& box)
+{
+    if (box.right - box.left > ComputeCanvas::largestWidth
+        || box.bottom - box.top > ComputeCanvas::largestWidth)
+        throw std::length_error("eacp-canvas-gpu: a shadow reaches over more than "
+                                "ComputeCanvas::largestWidth pixels");
+}
+
+bool isWholePixels(const SubpixelBox& box)
+{
+    return box.left % subpixelScale == 0 && box.bottom % subpixelScale == 0
+           && box.right % subpixelScale == 0 && box.top % subpixelScale == 0;
+}
+
+SubpixelBox boxWithin(const SubpixelBox& box, const BitmapPlace& place)
+{
+    auto left = place.box.left * subpixelScale;
+    auto bottom = (place.canvasHeight - place.box.bottom) * subpixelScale;
+    return {
+        box.left - left, box.bottom - bottom, box.right - left, box.top - bottom};
+}
+
+// The rect from the frame's corner, its sides quantized from the canvas's.
+Rect rectWithin(const Rect& rect, const BitmapPlace& place)
+{
+    if (place.isWholeCanvas())
+        return rect;
+
+    auto r = quantizedFillRect(rect);
+    return {r.x - place.box.left,
+            r.y - (place.canvasHeight - place.box.bottom),
+            r.width,
+            r.height};
+}
+
+// A box fill's coverage of the frame, inside a clip of rects alone where there is
+// one. The rule for a shape with a shadow needs every pixel of the frame.
+MaskWindow boxCoverage(const SubpixelBox& box,
+                       const std::optional<Rect>& clip,
+                       const BitmapPlace& frame,
+                       const std::optional<PixelBox>& shadowedClip)
+{
+    auto within = boxWithin(box, frame);
+
+    if (!clip)
+        return rasterizeBoxWindow(within, frame.width(), frame.height());
+
+    auto clipWithin = rectWithin(*clip, frame);
+
+    if (shadowedClip && !isWholePixels(box) && !hasWholeSides(clipWithin))
+        return {rasterizeBox(within,
+                             clipWithin,
+                             frame.width(),
+                             frame.height(),
+                             frame.toBitmap(*shadowedClip))};
+
+    return rasterizeBoxWindow(within, clipWithin, frame.width(), frame.height());
+}
+
+// Columns or rows of [from, to) a side falls in, one more on each side.
+int pixelAround(double side, int from, int to)
+{
+    return (int) std::min(std::max((double) from, side), (double) to);
+}
+
+// rasterizeFillRect's coverage of the frame.
+MaskWindow rectCoverage(const Rect& rect, const BitmapPlace& frame)
+{
+    if (frame.isWholeCanvas())
+        return rasterizeFillRectWindow(rect, frame.width(), frame.height());
+
+    constexpr auto margin = 2.0;
+    const auto& box = frame.box;
+    auto r = quantizedFillRect(rect);
+    auto top = frame.canvasHeight - (r.y + r.height);
+    auto around = PixelBox {
+        pixelAround(std::floor(r.x) - margin, box.left, box.right),
+        pixelAround(std::floor(top) - margin, box.top, box.bottom),
+        pixelAround(std::ceil(r.x + r.width) + margin, box.left, box.right),
+        pixelAround(std::ceil(top + r.height) + margin, box.top, box.bottom)};
+
+    if (around.left >= around.right || around.top >= around.bottom)
+        return {};
+
+    return {rasterizeFillRect(rect, around, frame.canvasHeight),
+            around.left - box.left,
+            around.top - box.top};
+}
+
+MaskWindow rectCoverage(const Rect& rect,
+                        const std::optional<Rect>& clip,
+                        const BitmapPlace& frame,
+                        const std::optional<PixelBox>& shadowedClip)
+{
+    if (!clip)
+        return rectCoverage(rect, frame);
+
+    auto within = rectWithin(rect, frame);
+    auto clipWithin = rectWithin(*clip, frame);
+
+    if (shadowedClip && !hasWholeSides(clipWithin))
+        return {rasterizeFillRect(within,
+                                  clipWithin,
+                                  frame.width(),
+                                  frame.height(),
+                                  frame.toBitmap(*shadowedClip))};
+
+    return rasterizeFillRectWindow(
+        within, clipWithin, frame.width(), frame.height());
+}
+
+Path moved(const Path& path, const ShadowShift& shift)
+{
+    if (shift.right == 0 && shift.up == 0)
+        return path;
+
+    return transformed(
+        path, {1.0, 0.0, 0.0, 1.0, (double) shift.right, (double) shift.up});
 }
 
 // Whether any slab of the row winds inside right of every piece, as a row cut
@@ -1103,10 +1327,10 @@ ComputeCanvas::ComputeCanvas(int widthToUse,
             "eacp-canvas-gpu: submissionFuel below one thread's bound");
 
     auto pixels = std::max<std::int64_t>((std::int64_t) width * height, 1);
-    maxSlots = (int) std::clamp<std::int64_t>(
-        limits.clipSlotWords / pixels, 1, largestSlotCount);
-    slotUses.add(0);
-    slotSupport.add(PixelBox {});
+    auto& slot = slots.create();
+    slot.capacity = pixels;
+    slot.frame = canvasBox();
+    clipWords = pixels;
     surfaces.add({.words = pixels, .isFree = false});
 }
 
@@ -1160,7 +1384,7 @@ void paintBox(PaintCall& paint, const PixelBox& box)
     paint.rectLeft = box.left;
     paint.rectTop = box.top;
     paint.rectWidth = box.right - box.left;
-    paint.count = (std::int64_t) paint.rectWidth * (box.bottom - box.top);
+    paint.count = pixelCountOf(box);
 }
 
 void recordSubmission(CoverageStatistics& stats,
@@ -1540,15 +1764,17 @@ void ComputeCanvas::flush() const
 }
 
 // A fill's paint: the part of its window in the target's box.
-PaintCall ComputeCanvas::fillPaintOf(const Fill& fill) const
+PaintCall ComputeCanvas::fillPaintOf(const Fill& fill)
 {
     auto paint = coverageCallOf(fill);
     auto window = PixelBox {paint.windowLeft,
                             paint.windowTop,
                             paint.windowLeft + paint.windowWidth,
                             paint.windowTop + paint.windowRows};
+    auto shown = intersectBoxes(window, targetBox());
+    inkTarget(shown);
     paint.target = targetPixels();
-    paintBox(paint, intersectBoxes(window, targetBox()));
+    paintBox(paint, shown);
     return paint;
 }
 
@@ -1557,30 +1783,18 @@ PaintCall ComputeCanvas::fillPaintOf(const Fill& fill) const
 PaintCall ComputeCanvas::clipPaintOf(const Fill& fill)
 {
     auto paint = coverageCallOf(fill);
-    paint.target = {.width = (std::uint32_t) width};
-    auto slot = (int) (fill.how.clipBase
-                       / std::max<std::int64_t>((std::int64_t) width * height, 1));
-    auto& support = slotSupport[slot];
+    auto& slot = slots[clipSlot];
     auto window = PixelBox {};
 
     if (!fill.isEmpty())
-        window = {paint.windowLeft,
-                  paint.windowTop,
-                  paint.windowLeft + paint.windowWidth,
-                  paint.windowTop + paint.windowRows};
+        window = intersectBoxes({paint.windowLeft,
+                                 paint.windowTop,
+                                 paint.windowLeft + paint.windowWidth,
+                                 paint.windowTop + paint.windowRows},
+                                slot.frame);
 
-    auto area = window;
-
-    if (area == PixelBox {})
-        area = support;
-    else if (support != PixelBox {})
-        area = {std::min(area.left, support.left),
-                std::min(area.top, support.top),
-                std::max(area.right, support.right),
-                std::max(area.bottom, support.bottom)};
-
-    support = window;
-    paintBox(paint, area);
+    paintBox(paint, boxAround(window, slot.support));
+    slot.support = window;
     return paint;
 }
 
@@ -1633,18 +1847,19 @@ void ComputeCanvas::runAlone(Fill& fill, const PaintCall& paint)
     paintInParts(paint);
 }
 
-// One paint in submissions of at most submissionFuel pixels.
-void ComputeCanvas::paintInParts(const PaintCall& paint)
+// One paint in submissions of at most submissionFuel, a pixel taking `pixelCost`.
+void ComputeCanvas::paintInParts(const PaintCall& paint, std::int64_t pixelCost)
 {
-    for (auto first = std::int64_t {0}; first < paint.count;
-         first += limits.submissionFuel)
+    auto perSubmission = limits.submissionFuel / pixelCost;
+
+    for (auto first = std::int64_t {0}; first < paint.count; first += perSubmission)
     {
         auto part = paint;
         part.first = first;
-        part.count = std::min(limits.submissionFuel, paint.count - first);
+        part.count = std::min(perSubmission, paint.count - first);
         auto parts = Vector<PaintCall> {};
         parts.add(part);
-        paintAll(*engine, stats, limits, parts, part.count);
+        paintAll(*engine, stats, limits, parts, part.count * pixelCost);
     }
 
     ++stats.paints;
@@ -1684,9 +1899,19 @@ PixelBox ComputeCanvas::targetBox() const
     return layers.empty() ? canvasBox() : layers.back().box;
 }
 
+PixelBox ComputeCanvas::targetFrame() const
+{
+    return layers.empty() ? canvasBox() : layers.back().frame;
+}
+
 BitmapPlace ComputeCanvas::getPlace() const
 {
-    return {targetBox(), width, height};
+    return {targetBox(), targetFrame(), width, height};
+}
+
+std::optional<PixelBox> ComputeCanvas::clipPixelBox() const
+{
+    return clipExtent.getPixelBox(targetBox(), height);
 }
 
 ComputeCanvas::TargetPixels ComputeCanvas::targetPixels() const
@@ -1697,10 +1922,11 @@ ComputeCanvas::TargetPixels ComputeCanvas::targetPixels() const
 
 ComputeCanvas::TargetPixels ComputeCanvas::pixelsOf(const Layer& layer)
 {
-    auto layerWidth = (std::uint32_t) (layer.box.right - layer.box.left);
+    const auto& stored = layer.stored;
+    auto storedWidth = (std::uint32_t) (stored.right - stored.left);
     auto corner =
-        (std::uint32_t) layer.box.top * layerWidth + (std::uint32_t) layer.box.left;
-    return {layer.surface, 0u - corner, layerWidth};
+        (std::uint32_t) stored.top * storedWidth + (std::uint32_t) stored.left;
+    return {layer.surface, 0u - corner, storedWidth};
 }
 
 // The smallest free surface that holds `words`, or a new one.
@@ -1727,7 +1953,7 @@ int ComputeCanvas::takeSurface(std::int64_t words)
     return found;
 }
 
-void ComputeCanvas::openLayer(const PixelBox& box)
+void ComputeCanvas::pushLayer(const Layer& layer)
 {
     save();
     release(clipSlot);
@@ -1736,38 +1962,245 @@ void ComputeCanvas::openLayer(const PixelBox& box)
     clipRect.reset();
     clipExtent = {};
     clipSteps.reset();
-    ++stats.layers;
-
-    auto layer = Layer {.box = box};
-    auto pixels = (std::int64_t) (box.right - box.left) * (box.bottom - box.top);
-
-    if (pixels > 0)
-        layer.surface = takeSurface(pixels);
-
     layers.add(layer);
+}
+
+void ComputeCanvas::openLayer(const PixelBox& box)
+{
+    requireWithinWidth(box);
+    ++stats.layers;
+    auto layer = Layer {};
+    layer.box = box;
+    layer.frame = boxAround(targetFrame(), box);
+    pushLayer(layer);
+
+    if (pixelCountOf(box) > 0)
+        storeLayer(layers.back(), box);
+}
+
+void ComputeCanvas::storeLayer(Layer& layer, const PixelBox& pixels)
+{
+    layer.stored = pixels;
+    layer.surface = takeSurface(pixelCountOf(pixels));
 
     auto clear = PaintCall {};
     clear.kind = PaintKind::clear;
-    clear.target = targetPixels();
-    clear.count = pixels;
+    clear.target = pixelsOf(layer);
+    clear.count = pixelCountOf(pixels);
     enqueuePixels(clear);
 }
 
-void ComputeCanvas::landLayer(double globalAlpha, BlendMode mode)
+void ComputeCanvas::inkTarget(const PixelBox& box)
+{
+    if (layers.empty() || box == PixelBox {})
+        return;
+
+    auto& layer = layers.back();
+
+    if (layer.surface == 0)
+        storeLayer(layer, box);
+
+    layer.ink = boxAround(layer.ink, box);
+}
+
+void ComputeCanvas::drawWithShadow(const DrawShape& draw,
+                                   const Shadow& shadow,
+                                   const Paint& ink,
+                                   const std::optional<Paint>& shadowInk)
+{
+    auto clipBox = clipPixelBox();
+
+    if (!clipBox || targetBox() == PixelBox {})
+        return;
+
+    auto weights = shadowWeights(shadowRadius(shadow.blur));
+    auto shapeBox = shadowedShapeBox(*clipBox, shadow);
+    auto isShared = pixelCountOf(shapeBox) <= largestPixels;
+    auto casterBox =
+        isShared ? shapeBox : shadowCasterBox(*clipBox, shadow, weights);
+    requireWithinWidth(casterBox);
+    ++stats.shadows;
+
+    auto caster = Layer {};
+    caster.box = casterBox;
+    caster.frame = casterBox;
+    pushLayer(caster);
+    auto white = Paint {.mode = PaintKernel::colorMode,
+                        .color = 0xffffffffu,
+                        .blend = blendNumber(BlendMode::normal)};
+    draw(white, std::nullopt, {});
+    caster = layers.back();
+    layers.erase(layers.end() - 1, layers.end());
+    restore();
+
+    if (shadowInk)
+    {
+        auto shift = shadowShiftOf(shadow);
+        auto isSharpBox = caster.holdsBox && weights.size() == 1;
+        auto clipIsPartial = clipRect && !hasWholeSides(*clipRect);
+
+        if (isSharpBox && clipIsPartial)
+            draw(*shadowInk, clipBox, shift);
+        else
+            castShadow(caster, shift, weights, *clipBox, *shadowInk, isSharpBox);
+    }
+
+    if (isShared && !caster.holdsBox)
+        castShadow(caster, {}, shadowWeights(0), targetBox(), ink, false);
+    else
+        draw(ink, clipBox, {});
+
+    if (caster.surface > 0)
+        surfaces[caster.surface].isFree = true;
+}
+
+// A caster's coverage, blurred, painted by `how` through the clip.
+void ComputeCanvas::castShadow(const Layer& caster,
+                               const ShadowShift& shift,
+                               const Vector<int>& weights,
+                               const PixelBox& landing,
+                               Paint how,
+                               bool coverageIsBox)
+{
+    if (caster.ink == PixelBox {})
+        return;
+
+    readClip(how, coverageIsBox);
+    auto landed =
+        hasClip ? intersectBoxes(landing, slots[clipSlot].support) : landing;
+
+    constexpr auto alphaShift = 24u;
+    auto pixels = pixelsOf(caster);
+    auto blur = PaintCall {};
+    blur.layer = pixels;
+    auto paint = PaintCall {};
+    paint.how = how;
+    paint.target = targetPixels();
+    enqueueCast({pixels.base, pixels.width, alphaShift, caster.ink},
+                blur,
+                shift,
+                weights,
+                landed,
+                paint);
+}
+
+// The caster blurred into coverage words of its own, and the paint of them.
+void ComputeCanvas::enqueueCast(const CasterPixels& caster,
+                                PaintCall blur,
+                                const ShadowShift& shift,
+                                const Vector<int>& weights,
+                                const PixelBox& landing,
+                                PaintCall paint)
+{
+    auto plan = planShadow(caster, shift, weights, landing);
+
+    if (!plan)
+        return;
+
+    if (paint.how.paints())
+        inkTarget(plan->lit);
+
+    auto calls = Vector<PaintCall> {};
+    auto fuel = plan->rows.count * plan->rows.threadCost(limits);
+    blur.kind = PaintKind::rowBlur;
+    blur.blur = plan->rows;
+    blur.count = plan->rows.count;
+    calls.add(blur);
+
+    if (plan->columns)
+    {
+        fuel += plan->columns->count * plan->columns->threadCost(limits);
+        blur.kind = PaintKind::columnBlur;
+        blur.blur = *plan->columns;
+        blur.count = plan->columns->count;
+        calls.add(blur);
+    }
+
+    paint.base = plan->coverageBase;
+    paint.windowLeft = plan->lit.left;
+    paint.windowTop = plan->lit.top;
+    paint.windowWidth = plan->lit.right - plan->lit.left;
+    paint.windowRows = plan->lit.bottom - plan->lit.top;
+    paintBox(paint, plan->lit);
+    fuel += paint.count;
+
+    auto& b = *batch;
+
+    if (fuel > limits.submissionFuel)
+    {
+        flush();
+        auto uploadStarted = std::chrono::steady_clock::now();
+        auto words = Vector<std::uint32_t> {};
+
+        for (auto weight: weights)
+            words.add((std::uint32_t) weight);
+
+        engine->upload({}, {}, 0, 0, plan->coverageWords, words, {});
+        stats.uploadSeconds += secondsSince(uploadStarted);
+
+        for (const auto& call: calls)
+            paintInParts(call, call.blur.threadCost(limits));
+
+        paintInParts(paint);
+        return;
+    }
+
+    if (b.paints.size() + calls.size() >= batchPaints
+        || b.paintPixels + fuel > limits.submissionFuel)
+        flush();
+
+    auto coverageAt = (std::uint32_t) b.coverageWords;
+    auto weightsAt = (std::uint32_t) b.uploaded.size();
+
+    for (auto weight: weights)
+        b.uploaded.add((std::uint32_t) weight);
+
+    for (auto& call: calls)
+    {
+        call.blur.moveCoverage(coverageAt);
+        call.blur.weightBase = weightsAt;
+        b.paints.add(call);
+    }
+
+    paint.base += coverageAt;
+    b.paints.add(paint);
+    b.coverageWords += plan->coverageWords;
+    b.paintPixels += fuel;
+}
+
+void ComputeCanvas::landLayer(double globalAlpha,
+                              BlendMode mode,
+                              const Shadow& shadow,
+                              const std::optional<Paint>& shadowInk)
 {
     auto layer = layers.back();
     layers.erase(layers.end() - 1, layers.end());
+    auto clipBox = clipPixelBox();
+
+    if (shadowInk && clipBox)
+    {
+        ++stats.shadows;
+        castShadow(layer,
+                   shadowShiftOf(shadow),
+                   shadowWeights(shadowRadius(shadow.blur)),
+                   *clipBox,
+                   *shadowInk,
+                   false);
+    }
 
     if (layer.surface > 0)
         surfaces[layer.surface].isFree = true;
 
     auto box = intersectBoxes(layer.box, targetBox());
+    coverTargetWithClip();
 
     if (hasClip)
-        box = intersectBoxes(box, slotSupport[clipSlot]);
+        box = intersectBoxes(box, slots[clipSlot].support);
 
     if (box == PixelBox {})
         return;
+
+    inkTarget(box);
 
     auto isFaded = (float) globalAlpha < 1.0f;
     auto dependsOnEdges = mode == BlendMode::destinationAtop && !isFaded;
@@ -1782,8 +2215,7 @@ void ComputeCanvas::landLayer(double globalAlpha, BlendMode mode)
     landing.landingAlpha = premultiply(1.0, 1.0, 1.0, globalAlpha).a;
     landing.byLayerRule = landsByLayerRule(mode, isFaded, edges);
     landing.how.blend = blendNumber(mode);
-    landing.how.clipBase = baseOf(clipSlot);
-    landing.how.clipRule = clipRuleFor(false);
+    readClip(landing.how, false);
     paintBox(landing, box);
     enqueuePixels(landing);
 }
@@ -1800,9 +2232,10 @@ ClipEdges ComputeCanvas::clipEdgesWithin(const PixelBox& box) const
     auto region = ClipRegion {};
 
     for (auto i = steps.size() - 1; i >= 0; --i)
-        region.intersect(steps[i]->path,
-                         steps[i]->rule,
-                         BitmapPlace {steps[i]->box, width, height});
+        region.intersect(
+            steps[i]->path,
+            steps[i]->rule,
+            BitmapPlace {steps[i]->box, steps[i]->frame, width, height});
 
     auto clipBox = region.getPixelBox(getPlace()).value_or(PixelBox {});
     return region.getEdgesWithin(intersectBoxes(box, clipBox));
@@ -1820,27 +2253,50 @@ unsigned ComputeCanvas::clipRuleFor(bool coverageIsBox) const
                                      : PaintKernel::clipToNearest;
 }
 
-void ComputeCanvas::drawPath(const Path& path, FillRule rule, Paint how)
+void ComputeCanvas::readClip(Paint& how, bool coverageIsBox)
+{
+    coverTargetWithClip();
+    how.clipBase = baseOf(clipSlot);
+    how.clipWidth = widthOf(clipSlot);
+    how.clipRule = clipRuleFor(coverageIsBox);
+}
+
+void ComputeCanvas::drawPath(const Path& path,
+                             FillRule rule,
+                             Paint how,
+                             const std::optional<PixelBox>& shadowedClip,
+                             const ShadowShift& shift)
 {
     auto started = std::chrono::steady_clock::now();
-    auto polygons = flatten(path);
-    auto box = boxRouteOf(path, polygons);
-    how.clipBase = baseOf(clipSlot);
+    auto polygons = flatten(moved(path, shift));
 
-    if (box)
+    if (auto box = boxRouteOf(path, polygons))
     {
-        auto coverage = clipRect ? rasterizeBoxWindow(*box, *clipRect, width, height)
-                                 : rasterizeBoxWindow(*box, width, height);
+        auto frame = getPlace().framePlace();
+        auto coverage = boxCoverage(*box, clipRect, frame, shadowedClip);
         stats.edgeSeconds += secondsSince(started);
-        how.clipRule = clipRect ? PaintKernel::noClip : clipRuleFor(true);
-        coverMask(coverage, how, canvasBox());
+        coverBox(coverage, how, frame.box);
         return;
     }
 
     auto edges = edgesInTarget(std::move(polygons));
     stats.edgeSeconds += secondsSince(started);
-    how.clipRule = clipRuleFor(false);
+    readClip(how, false);
     coverEdges(edges, rule, how, targetBox());
+}
+
+// A rectangle route's coverage, within the clip already while that is a rect.
+void ComputeCanvas::coverBox(const MaskWindow& coverage,
+                             Paint how,
+                             const PixelBox& frame)
+{
+    if (!layers.empty())
+        layers.back().holdsBox = true;
+
+    if (!clipRect)
+        readClip(how, true);
+
+    coverMask(coverage, how, frame);
 }
 
 // A general path's edges, cut at the sides of the target's box and rounded from its
@@ -1865,16 +2321,25 @@ EdgePieces ComputeCanvas::edgesInTarget(Vector<Polygon> polygons) const
     return buildEdgePieces(polygons, place.width(), place.height(), origin);
 }
 
-void ComputeCanvas::drawRect(const Rect& rect, Paint how)
+void ComputeCanvas::drawRect(const Rect& rect,
+                             Paint how,
+                             const std::optional<PixelBox>& shadowedClip,
+                             const ShadowShift& shift)
 {
     auto started = std::chrono::steady_clock::now();
-    auto coverage = clipRect
-                        ? rasterizeFillRectWindow(rect, *clipRect, width, height)
-                        : rasterizeFillRectWindow(rect, width, height);
+    auto shape = rect;
+
+    if (shadowedClip)
+    {
+        shape = quantizedFillRect(rect);
+        shape.x += shift.right;
+        shape.y += shift.up;
+    }
+
+    auto frame = getPlace().framePlace();
+    auto coverage = rectCoverage(shape, clipRect, frame, shadowedClip);
     stats.edgeSeconds += secondsSince(started);
-    how.clipBase = baseOf(clipSlot);
-    how.clipRule = clipRect ? PaintKernel::noClip : clipRuleFor(true);
-    coverMask(coverage, how, canvasBox());
+    coverBox(coverage, how, frame.box);
 }
 
 void ComputeCanvas::drawGlyph(const Path& outline,
@@ -1892,8 +2357,7 @@ void ComputeCanvas::drawGlyph(const Path& outline,
     auto edges = buildEdgePieces(
         glyphContours(outline, style, origin), place.width(), place.height());
     stats.edgeSeconds += secondsSince(started);
-    how.clipBase = baseOf(clipSlot);
-    how.clipRule = clipRuleFor(false);
+    readClip(how, false);
     coverEdges(edges, FillRule::nonZero, how, place.box);
 }
 
@@ -1910,7 +2374,9 @@ void ComputeCanvas::fillRect(const Rect& rect)
 void ComputeCanvas::drawStroke(const Path& path,
                                const StrokeStyle& style,
                                const Transform& transform,
-                               Paint how)
+                               Paint how,
+                               const std::optional<PixelBox>& shadowedClip,
+                               const ShadowShift& shift)
 {
     auto place = getPlace();
     auto device = deviceStroke(path, style, transform);
@@ -1919,7 +2385,7 @@ void ComputeCanvas::drawStroke(const Path& path,
         return;
 
     if (!device->thin)
-        drawPath(device->outline, FillRule::nonZero, how);
+        drawPath(device->outline, FillRule::nonZero, how, shadowedClip, shift);
     else if (place.isWholeCanvas())
         drawThin(*device, how);
     else if (auto moved =
@@ -2187,9 +2653,12 @@ void ComputeCanvas::drawThin(const DeviceStroke& stroke, Paint how)
         engine->growSums(sumsCapacity);
     }
 
-    how.clipBase = baseOf(clipSlot);
-    how.clipRule = clipRuleFor(false);
+    readClip(how, false);
     auto top = boxHeight - 1 - topRow;
+    inkTarget({place.box.left + left,
+               place.box.top + top,
+               place.box.left + left + columns,
+               place.box.top + top + rows});
 
     for (auto bandTop = top; bandTop < top + rows; bandTop += bandRows)
         drawThinBand(ribbons,
@@ -2422,13 +2891,15 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
     auto started = std::chrono::steady_clock::now();
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
+    coverTargetWithClip();
     auto source = clipSlot;
     auto slot = clipSlot;
+    auto frame = clipSlot < 0 ? targetFrame() : slots[clipSlot].frame;
 
     // A slot no saved clip shares is written in place; otherwise a free one.
-    if (clipSlot < 0 || slotUses[clipSlot] > 1)
+    if (clipSlot < 0 || slots[clipSlot].uses > 1)
     {
-        slot = freeSlot();
+        slot = freeSlot(frame);
 
         if (slot < 0)
         {
@@ -2437,18 +2908,20 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
         }
         else
         {
-            ++slotUses[slot];
+            ++slots[slot].uses;
             release(clipSlot);
         }
     }
 
     clipSlot = slot;
     clipSteps = std::make_shared<const ClipStep>(
-        ClipStep {path, rule, targetBox(), clipSteps});
+        ClipStep {path, rule, targetBox(), targetFrame(), clipSteps});
+    auto framePlace = BitmapPlace {frame, frame, width, height};
     auto how =
         Paint {.mode = hasClip ? PaintKernel::clipMode : PaintKernel::setClipMode,
                .clipBase = baseOf(slot),
-               .sourceClipBase = baseOf(source)};
+               .sourceClipBase = baseOf(source),
+               .clipWidth = widthOf(slot)};
 
     if (box)
         clipExtent.addBox(clipBoundsOf(polygons[0]));
@@ -2458,12 +2931,11 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
     if (box && (!hasClip || clipRect))
     {
         clipRect = clipExtent.getBoxes();
-        auto coverage = rasterizeFillRectWindow(*clipRect, width, height);
+        auto coverage = rectCoverage(*clipRect, framePlace);
         stats.edgeSeconds += secondsSince(started);
         hasClip = true;
-        coverMask(coverage,
-                  {.mode = PaintKernel::setClipMode, .clipBase = baseOf(slot)},
-                  canvasBox());
+        how.mode = PaintKernel::setClipMode;
+        coverMask(coverage, how, frame);
         return;
     }
 
@@ -2472,9 +2944,9 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
 
     if (box)
     {
-        auto coverage = rasterizeBoxWindow(*box, width, height);
+        auto coverage = boxCoverage(*box, {}, framePlace, {});
         stats.edgeSeconds += secondsSince(started);
-        coverMask(coverage, how, canvasBox());
+        coverMask(coverage, how, frame);
         return;
     }
 
@@ -2487,12 +2959,14 @@ void ComputeCanvas::save()
 {
     savedClips.add({.hasClip = hasClip,
                     .slot = clipSlot,
+                    .words = {},
+                    .frame = {},
                     .rect = clipRect,
                     .extent = clipExtent,
                     .steps = clipSteps});
 
     if (clipSlot >= 0)
-        ++slotUses[clipSlot];
+        ++slots[clipSlot].uses;
 }
 
 void ComputeCanvas::restore()
@@ -2512,61 +2986,163 @@ void ComputeCanvas::restore()
     if (!saved.words)
         return;
 
-    clipSlot = freeSlot();
+    clipSlot = freeSlot(saved.frame);
     require(clipSlot >= 0, "eacp-canvas-gpu: no clip slot to restore into");
-    ++slotUses[clipSlot];
+    auto& slot = slots[clipSlot];
+    ++slot.uses;
     flush();
-    engine->writeClip(clipSlot, *saved.words);
-    slotSupport[clipSlot] = canvasBox();
+    engine->writeClip(slot.first, *saved.words);
+    slot.support = slot.frame;
 }
 
+// Of canvas pixel (0, 0), wrapping at 2^32.
 std::uint32_t ComputeCanvas::baseOf(int slot) const
 {
-    return slot < 0 ? 0u : (std::uint32_t) ((std::int64_t) slot * width * height);
+    if (slot < 0)
+        return 0u;
+
+    const auto& frame = slots[slot].frame;
+    return (std::uint32_t) slots[slot].first
+           - (std::uint32_t) frame.top * widthOf(slot) - (std::uint32_t) frame.left;
+}
+
+std::uint32_t ComputeCanvas::widthOf(int slot) const
+{
+    if (slot < 0)
+        return (std::uint32_t) width;
+
+    const auto& frame = slots[slot].frame;
+    return (std::uint32_t) (frame.right - frame.left);
 }
 
 void ComputeCanvas::release(int slot)
 {
     if (slot >= 0)
-        --slotUses[slot];
+        --slots[slot].uses;
+}
+
+// ClipRegion's clip in another frame: a rect's coverage drawn again, any other's
+// kept where it had it and 0 elsewhere.
+void ComputeCanvas::coverTargetWithClip()
+{
+    if (!hasClip || holds(slots[clipSlot].frame, targetBox()))
+        return;
+
+    auto frame = targetFrame();
+    auto source = clipSlot;
+    clipSlot = freeSlot(frame);
+    require(clipSlot >= 0, "eacp-canvas-gpu: no clip slot for a wider target");
+    ++slots[clipSlot].uses;
+
+    auto how = Paint {.mode = PaintKernel::setClipMode,
+                      .clipBase = baseOf(clipSlot),
+                      .clipWidth = widthOf(clipSlot)};
+
+    if (clipRect)
+    {
+        auto framePlace = BitmapPlace {frame, frame, width, height};
+        coverMask(rectCoverage(*clipRect, framePlace), how, frame);
+    }
+    else
+    {
+        auto support = slots[source].support;
+        auto copy = PaintCall {};
+        copy.blursClip = true;
+        auto paint = PaintCall {};
+        paint.how = how;
+        enqueueCast({baseOf(source), widthOf(source), 0u, support},
+                    copy,
+                    {},
+                    shadowWeights(0),
+                    frame,
+                    paint);
+        slots[clipSlot].support = intersectBoxes(support, frame);
+    }
+
+    release(source);
 }
 
 // A slot no clip uses: an unused one, else a new one while the slots stay
-// within maxSlots, else the oldest saved slot other than the current clip's,
-// read back to the CPU; -1 when only the current clip's slot is in use.
-int ComputeCanvas::freeSlot()
+// within limits.clipSlotWords, else the oldest saved slot other than the current
+// clip's, read back to the CPU, and a new one past the limit where no slot is
+// large enough.
+int ComputeCanvas::freeSlot(const PixelBox& frame)
 {
-    for (auto slot = 0; slot < slotUses.size(); ++slot)
-        if (slotUses[slot] == 0)
-            return slot;
+    auto words = std::max<std::int64_t>(pixelCountOf(frame), 1);
 
-    if (slotUses.size() < maxSlots)
-    {
-        auto slot = slotUses.size();
-        flush();
-        slotUses.resize(std::min(maxSlots, 2 * slot), 0);
-        slotSupport.resize(slotUses.size(), PixelBox {});
-        engine->growClip(slotUses.size());
-        stats.clipSlots = slotUses.size();
-        return slot;
-    }
-
-    for (const auto& saved: savedClips)
-        if (saved.slot >= 0 && saved.slot != clipSlot)
+    for (auto slot = 0; slot < slots.size(); ++slot)
+        if (slots[slot].uses == 0 && slots[slot].capacity >= words)
         {
-            auto slot = saved.slot;
-            spillSaved(slot);
+            setSlotFrame(slot, frame);
             return slot;
         }
 
-    return -1;
+    auto added = slots.size();
+    auto room = std::min<std::int64_t>((limits.clipSlotWords - clipWords) / words,
+                                       largestSlotCount - added);
+
+    if (room > 0)
+    {
+        addSlots((int) std::min<std::int64_t>(room, added), words);
+        setSlotFrame(added, frame);
+        return added;
+    }
+
+    for (const auto& saved: savedClips)
+        if (saved.slot >= 0 && saved.slot != clipSlot
+            && slots[saved.slot].capacity >= words)
+        {
+            auto slot = saved.slot;
+            spillSaved(slot);
+            setSlotFrame(slot, frame);
+            return slot;
+        }
+
+    if (clipSlot >= 0 && slots[clipSlot].frame == frame)
+        return -1;
+
+    addSlots(1, words);
+    setSlotFrame(added, frame);
+    return added;
+}
+
+void ComputeCanvas::addSlots(int count, std::int64_t words)
+{
+    flush();
+
+    for (auto i = 0; i < count; ++i)
+    {
+        auto& slot = slots.create();
+        slot.first = clipWords;
+        slot.capacity = words;
+        clipWords += words;
+    }
+
+    engine->growClip(clipWords);
+    stats.clipSlots = slots.size();
+}
+
+void ComputeCanvas::setSlotFrame(int slot, const PixelBox& frame)
+{
+    if (slots[slot].frame == frame)
+        return;
+
+    auto clear = PaintCall {};
+    clear.how = {.mode = PaintKernel::setClipMode,
+                 .clipBase = baseOf(slot),
+                 .clipWidth = widthOf(slot)};
+    paintBox(clear, slots[slot].support);
+    enqueuePixels(clear);
+    slots[slot].frame = frame;
+    slots[slot].support = {};
 }
 
 // Moves every saved clip in `slot` to the CPU.
 void ComputeCanvas::spillSaved(int slot)
 {
     flush();
-    auto words = engine->readClip(slot);
+    const auto& frame = slots[slot].frame;
+    auto words = engine->readClip(slots[slot].first, (int) pixelCountOf(frame));
     ++stats.clipSpills;
 
     for (auto& saved: savedClips)
@@ -2574,31 +3150,85 @@ void ComputeCanvas::spillSaved(int slot)
         {
             saved.slot = -1;
             saved.words = words;
-            --slotUses[slot];
+            saved.frame = frame;
+            --slots[slot].uses;
         }
 }
 
-GradientPaint ComputeCanvas::gradientPaint(double globalAlpha, BlendMode mode) const
+GradientPaint ComputeCanvas::gradientPaint(double globalAlpha,
+                                           BlendMode mode,
+                                           const Shadow* shadow) const
 {
     auto place = getPlace();
-    auto clipBox = clipExtent.getPixelBox(place.box, height);
+    auto paint =
+        GradientPaint {.clipped = hasClip, .globalAlpha = globalAlpha, .mode = mode};
+    auto clipBox = clipPixelBox();
 
     if (clipBox)
-        clipBox = place.toBitmap(*clipBox);
+        paint.clipBox = place.toBitmap(*clipBox);
 
-    return {.clipBox = clipBox,
-            .clipped = hasClip,
-            .globalAlpha = globalAlpha,
-            .mode = mode};
+    if (clipBox && shadow != nullptr)
+        paint.shadowBox = place.toBitmap(shadowedShapeBox(*clipBox, *shadow));
+
+    return paint;
+}
+
+void ComputeCanvas::drawGradient(const GradientDraw& draw)
+{
+    ++stats.gradients;
+
+    auto box = targetBox();
+    auto how = Paint {};
+    inkTarget({box.left + draw.rect.left,
+               box.top + draw.rect.top,
+               box.left + draw.rect.right,
+               box.top + draw.rect.bottom});
+    readClip(how, false);
+    how.clipBase +=
+        (std::uint32_t) box.top * how.clipWidth + (std::uint32_t) box.left;
+    enqueueGradient(draw, targetPixels(), how);
+}
+
+// A gradient's shadow through the clip, from its colours on a surface of their own.
+void ComputeCanvas::castGradient(const GradientDraw& caster,
+                                 const Shadow& shadow,
+                                 const Paint& shadowInk)
+{
+    auto clipBox = clipPixelBox();
+
+    if (!clipBox)
+        return;
+
+    ++stats.shadows;
+    auto weights = shadowWeights(shadowRadius(shadow.blur));
+    auto target = targetBox();
+    auto drawn = PixelBox {target.left + caster.rect.left,
+                           target.top + caster.rect.top,
+                           target.left + caster.rect.right,
+                           target.top + caster.rect.bottom};
+    auto box = intersectBoxes(drawn, shadowCasterBox(*clipBox, shadow, weights));
+
+    if (box == PixelBox {})
+        return;
+
+    auto layer = Layer {.box = box, .frame = box, .ink = box};
+    storeLayer(layer, box);
+    auto colours = caster;
+    colours.rect = getPlace().toBitmap(box);
+    enqueueGradient(colours, pixelsOf(layer), {});
+    castShadow(layer, shadowShiftOf(shadow), weights, *clipBox, shadowInk, false);
+    surfaces[layer.surface].isFree = true;
 }
 
 // A gradient joins the batch like a fill, its pixels costing pixelCost each;
 // beyond one submission it runs alone in planGradientSubmissions' ranges.
-void ComputeCanvas::drawGradient(const GradientDraw& draw)
+// `how.clipBase` is the clip's word at the corner of the target's box.
+void ComputeCanvas::enqueueGradient(const GradientDraw& draw,
+                                    const TargetPixels& target,
+                                    const Paint& how)
 {
     auto pixels = (std::int64_t) (draw.rect.right - draw.rect.left)
                   * (draw.rect.bottom - draw.rect.top);
-    ++stats.gradients;
 
     if (pixels <= 0)
         return;
@@ -2606,9 +3236,10 @@ void ComputeCanvas::drawGradient(const GradientDraw& draw)
     auto box = targetBox();
     auto call = PaintCall {};
     call.kind = PaintKind::gradient;
-    call.target = targetPixels();
-    call.how.clipBase = baseOf(clipSlot) + (std::uint32_t) box.top * width
-                        + (std::uint32_t) box.left;
+    call.target = target;
+    call.target.base +=
+        (std::uint32_t) box.top * target.width + (std::uint32_t) box.left;
+    call.how = how;
     call.how.blend = draw.record[GradientRecord::blend];
     call.rectLeft = draw.rect.left;
     call.rectTop = draw.rect.top;
@@ -2722,6 +3353,52 @@ void ComputeColorCanvas::setBlendMode(BlendMode mode)
     state.mode = mode;
 }
 
+void ComputeColorCanvas::setShadow(
+    Point offset, double blur, double red, double green, double blue, double alpha)
+{
+    state.shadow = Shadow {offset, blur, red, green, blue, alpha};
+}
+
+void ComputeColorCanvas::clearShadow()
+{
+    state.shadow.reset();
+}
+
+namespace
+{
+bool isVisible(const Shadow& shadow, double casterAlpha)
+{
+    return (float) (shadow.alpha * casterAlpha) * 255.0f >= 1.0f;
+}
+} // namespace
+
+bool ComputeColorCanvas::castsShadow() const
+{
+    return state.shadow && isVisible(*state.shadow, 1.0);
+}
+
+// ColorCanvas::draw. A clearing fill casts whatever its own alpha.
+template <typename Shape>
+void ComputeColorCanvas::draw(const Shape& shape, const Ink& ink, bool isFill)
+{
+    if (!state.shadow || !(state.shadow->alpha > 0.0))
+    {
+        shape(paint(ink), std::nullopt, {});
+        return;
+    }
+
+    const auto& shadow = *state.shadow;
+    auto isClearingFill = isFill && state.mode == BlendMode::clear;
+    auto castingAlpha = isClearingFill ? 1.0 : ink.alpha * state.globalAlpha;
+    auto shadowInk = std::optional<ComputeCanvas::Paint> {};
+
+    if (isVisible(shadow, castingAlpha))
+        shadowInk =
+            paint({shadow.red, shadow.green, shadow.blue, shadow.alpha * ink.alpha});
+
+    canvas.drawWithShadow(shape, shadow, paint(ink), shadowInk);
+}
+
 // The colour premultiplied once on the CPU, as ColorCanvas does, and packed
 // red in the low byte.
 ComputeCanvas::Paint ComputeColorCanvas::paint(const Ink& ink) const
@@ -2737,19 +3414,31 @@ ComputeCanvas::Paint ComputeColorCanvas::paint(const Ink& ink) const
 
 void ComputeColorCanvas::fill(const Path& path, FillRule rule)
 {
-    canvas.drawPath(path, rule, paint(state.fill));
+    auto shape = [&](const ComputeCanvas::Paint& how,
+                     const std::optional<PixelBox>& shadowedClip,
+                     const ShadowShift& shift)
+    { canvas.drawPath(path, rule, how, shadowedClip, shift); };
+    draw(shape, state.fill, true);
 }
 
 void ComputeColorCanvas::fillRect(const Rect& rect)
 {
-    canvas.drawRect(rect, paint(state.fill));
+    auto shape = [&](const ComputeCanvas::Paint& how,
+                     const std::optional<PixelBox>& shadowedClip,
+                     const ShadowShift& shift)
+    { canvas.drawRect(rect, how, shadowedClip, shift); };
+    draw(shape, state.fill, true);
 }
 
 void ComputeColorCanvas::stroke(const Path& path,
                                 const StrokeStyle& style,
                                 const Transform& transform)
 {
-    canvas.drawStroke(path, style, transform, paint(state.stroke));
+    auto shape = [&](const ComputeCanvas::Paint& how,
+                     const std::optional<PixelBox>& shadowedClip,
+                     const ShadowShift& shift)
+    { canvas.drawStroke(path, style, transform, how, shadowedClip, shift); };
+    draw(shape, state.stroke, false);
 }
 
 void ComputeColorCanvas::fillGlyph(const Path& outline,
@@ -2759,24 +3448,33 @@ void ComputeColorCanvas::fillGlyph(const Path& outline,
     auto inked = style;
     inked.smoothingLevel =
         smoothingLevelOf(state.fill.red, state.fill.green, state.fill.blue);
-    canvas.drawGlyph(outline, inked, pen, paint(state.fill));
+    auto shape = [&](const ComputeCanvas::Paint& how,
+                     const std::optional<PixelBox>&,
+                     const ShadowShift&)
+    { canvas.drawGlyph(outline, inked, pen, how); };
+    draw(shape, state.fill, false);
 }
 
-namespace
+GradientPaint ComputeColorCanvas::gradientPaint() const
 {
-bool drawPrepared(ComputeCanvas& canvas,
-                  const PreparedGradient& prepared,
-                  void (ComputeCanvas::*draw)(const GradientDraw&))
+    const auto* shadow = castsShadow() ? &*state.shadow : nullptr;
+    return canvas.gradientPaint(state.globalAlpha, state.mode, shadow);
+}
+
+bool ComputeColorCanvas::drawPrepared(const PreparedGradient& prepared)
 {
     if (prepared.status == PreparedGradient::Status::unsupported)
         return false;
 
-    if (prepared.status == PreparedGradient::Status::draws)
-        (canvas.*draw)(prepared.draw);
+    if (prepared.status == PreparedGradient::Status::drawsNothing)
+        return true;
 
+    if (auto shadowInk = imageShadowInk(); shadowInk && prepared.caster)
+        canvas.castGradient(*prepared.caster, *state.shadow, *shadowInk);
+
+    canvas.drawGradient(prepared.draw);
     return true;
 }
-} // namespace
 
 bool ComputeColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
                                             Point start,
@@ -2789,16 +3487,14 @@ bool ComputeColorCanvas::drawLinearGradient(const Vector<GradientStop>& stops,
     if (place.isEmpty())
         return true;
 
-    auto prepared =
-        prepareLinearGradient(stops,
-                              start,
-                              end,
-                              extent,
-                              place.toBitmap().after(transform),
-                              canvas.gradientPaint(state.globalAlpha, state.mode),
-                              place.width(),
-                              place.height());
-    return drawPrepared(canvas, prepared, &ComputeCanvas::drawGradient);
+    return drawPrepared(prepareLinearGradient(stops,
+                                              start,
+                                              end,
+                                              extent,
+                                              place.toBitmap().after(transform),
+                                              gradientPaint(),
+                                              place.width(),
+                                              place.height()));
 }
 
 bool ComputeColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
@@ -2814,18 +3510,16 @@ bool ComputeColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
     if (place.isEmpty())
         return true;
 
-    auto prepared =
-        prepareRadialGradient(stops,
-                              startCentre,
-                              startRadius,
-                              endCentre,
-                              endRadius,
-                              extent,
-                              place.toBitmap().after(transform),
-                              canvas.gradientPaint(state.globalAlpha, state.mode),
-                              place.width(),
-                              place.height());
-    return drawPrepared(canvas, prepared, &ComputeCanvas::drawGradient);
+    return drawPrepared(prepareRadialGradient(stops,
+                                              startCentre,
+                                              startRadius,
+                                              endCentre,
+                                              endRadius,
+                                              extent,
+                                              place.toBitmap().after(transform),
+                                              gradientPaint(),
+                                              place.width(),
+                                              place.height()));
 }
 
 void ComputeColorCanvas::clip(const Path& path, FillRule rule)
@@ -2857,13 +3551,32 @@ void ComputeColorCanvas::beginLayer()
 void ComputeColorCanvas::beginLayer(const Rect& rect)
 {
     auto area = layerArea();
-    openLayer(intersectBoxes(wholePixelsOf(rect, area, canvas.height), area));
+    auto isGrown = castsShadow() && area != canvas.clipPixelBox();
+
+    if (!isGrown || area == PixelBox {})
+    {
+        openLayer(intersectBoxes(wholePixelsOf(rect, area, canvas.height), area));
+        return;
+    }
+
+    auto reach = shadowedShapeBox(area, *state.shadow);
+    auto whole = wholePixelsOf(rect, reach, canvas.height);
+    openLayer(intersectBoxes(shadowedShapeBox(whole, *state.shadow), area));
 }
 
 PixelBox ComputeColorCanvas::layerArea() const
 {
-    return canvas.clipExtent.getPixelBox(canvas.targetBox(), canvas.height)
-        .value_or(PixelBox {});
+    auto clipBox = canvas.clipPixelBox();
+
+    if (!clipBox)
+        return {};
+
+    if (!castsShadow())
+        return *clipBox;
+
+    auto grown = shadowedShapeBox(*clipBox, *state.shadow);
+    auto frame = boxAround(canvas.targetFrame(), grown);
+    return pixelCountOf(frame) <= ComputeCanvas::largestPixels ? grown : *clipBox;
 }
 
 void ComputeColorCanvas::openLayer(const PixelBox& box)
@@ -2872,14 +3585,30 @@ void ComputeColorCanvas::openLayer(const PixelBox& box)
     canvas.openLayer(box);
     state.globalAlpha = 1.0;
     state.mode = BlendMode::normal;
+    state.shadow.reset();
 }
 
 void ComputeColorCanvas::endLayer()
 {
     restore();
 
-    if (!canvas.layers.empty())
-        canvas.landLayer(state.globalAlpha, state.mode);
+    if (canvas.layers.empty())
+        return;
+
+    canvas.landLayer(state.globalAlpha,
+                     state.mode,
+                     state.shadow.value_or(Shadow {}),
+                     imageShadowInk());
+}
+
+// The ink of a layer's or gradient's shadow, where one shows.
+std::optional<ComputeCanvas::Paint> ComputeColorCanvas::imageShadowInk() const
+{
+    if (!castsShadow() || !isVisible(*state.shadow, state.globalAlpha))
+        return std::nullopt;
+
+    const auto& shadow = *state.shadow;
+    return paint({shadow.red, shadow.green, shadow.blue, shadow.alpha});
 }
 
 ColorBitmap ComputeColorCanvas::getBitmap() const

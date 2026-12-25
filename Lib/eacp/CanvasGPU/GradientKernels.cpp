@@ -98,6 +98,41 @@ Vector<std::uint32_t> rampWordsOf(const Canvas::GradientRamp& ramp)
     return words;
 }
 
+// The box a gradient's dither tile is laid out from.
+Canvas::PixelBox tileBoxOf(const GradientPaint& paint)
+{
+    return paint.shadowBox.value_or(*paint.clipBox);
+}
+
+// Every pixel whose colour the kernels work out.
+Canvas::PixelBox drawnBoxOf(const GradientPaint& paint, int width, int height)
+{
+    if (!paint.shadowBox)
+        return *paint.clipBox;
+
+    return Canvas::intersectBoxes(*paint.shadowBox, {0, 0, width, height});
+}
+
+void putTileColumns(Vector<std::uint32_t>& record, int tileLeft, int firstDrawn)
+{
+    auto first = std::max(tileLeft, firstDrawn);
+    putWord(record, GradientRecord::originColumn, (std::uint32_t) first);
+    putWord(record, GradientRecord::tileColumn, (std::uint32_t) (first - tileLeft));
+}
+
+GradientDraw
+    casterOf(const GradientDraw& draw, int tileLeft, const Canvas::PixelBox& box)
+{
+    auto caster = draw;
+    caster.rect = box;
+    auto& record = caster.record;
+    record[GradientRecord::flags] &= ~GradientRecord::clipBit;
+    putWord(record, GradientRecord::alpha, 255u);
+    putWord(record, GradientRecord::blend, blendNumber(Canvas::BlendMode::normal));
+    putTileColumns(record, tileLeft, box.left);
+    return caster;
+}
+
 GradientDraw drawOf(unsigned kind,
                     const Canvas::GradientRamp& ramp,
                     std::array<int, 2> tileOrigin,
@@ -121,7 +156,7 @@ GradientDraw drawOf(unsigned kind,
     putWord(record, GradientRecord::kind, kind);
     putWord(record, GradientRecord::flags, flags);
     putWord(record, GradientRecord::cells, (std::uint32_t) ramp.getCellCount());
-    putWord(record, GradientRecord::originColumn, (std::uint32_t) tileOrigin[0]);
+    putTileColumns(record, tileOrigin[0], box.left);
     putWord(record, GradientRecord::originRow, (std::uint32_t) tileOrigin[1]);
     putWord(record, GradientRecord::alpha, alpha);
     putWord(record, GradientRecord::blend, blendNumber(paint.mode));
@@ -173,6 +208,7 @@ void setRange(Kernel& kernel,
     kernel.rectWidth = (unsigned) std::max(draw.rect.right - draw.rect.left, 1);
     kernel.record = 0u;
     kernel.clipBase = 0u;
+    kernel.targetBase = 0u;
     kernel.targetWidth = (unsigned) width;
 }
 
@@ -230,15 +266,16 @@ PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops
                            "largestGradientCells");
 
     auto plan = Canvas::planLinearGradient(
-        stops, start, end, extent, transform, *box, height);
+        stops, start, end, extent, transform, tileBoxOf(paint), height);
 
     if (!plan)
         return nothing();
 
     const auto& cells = plan->cells;
+    auto drawn = drawnBoxOf(paint, width, height);
     auto reach = std::abs((double) cells.getAtOrigin())
-                 + std::abs((double) cells.getPerColumn()) * (box->right - 1)
-                 + std::abs((double) cells.getPerRow()) * (box->bottom - 1);
+                 + std::abs((double) cells.getPerColumn()) * (drawn.right - 1)
+                 + std::abs((double) cells.getPerRow()) * (drawn.bottom - 1);
 
     if (!(reach < linearPositionLimit))
         return unsupported("linear gradient: positions beyond 2^61");
@@ -256,6 +293,10 @@ PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops
     putWide(record, GradientRecord::coefficients, cells.getPerColumn());
     putWide(record, GradientRecord::coefficients + 2, cells.getPerRow());
     putWide(record, GradientRecord::coefficients + 4, cells.getAtOrigin());
+
+    if (paint.shadowBox)
+        prepared.caster = casterOf(prepared.draw, plan->tileOrigin[0], drawn);
+
     return prepared;
 }
 
@@ -296,7 +337,7 @@ PreparedGradient prepareRadialGradient(const Vector<Canvas::GradientStop>& stops
                                            endRadius,
                                            extent,
                                            transform,
-                                           *box,
+                                           tileBoxOf(paint),
                                            width,
                                            height);
 
@@ -308,6 +349,7 @@ PreparedGradient prepareRadialGradient(const Vector<Canvas::GradientStop>& stops
     if (cells.isEmpty())
         return unsupported("radial gradient: needs RadialField::at in doubles");
 
+    auto drawn = drawnBoxOf(paint, width, height);
     auto columnMode = plainColumns;
     auto firstHalved = 0;
     auto lastHalved = -1;
@@ -320,7 +362,7 @@ PreparedGradient prepareRadialGradient(const Vector<Canvas::GradientStop>& stops
         {
             auto gaps = false;
 
-            for (auto row = box->top; row < box->bottom; ++row)
+            for (auto row = drawn.top; row < drawn.bottom; ++row)
             {
                 if (plan->field.isRowPastEndCircle(height - row - 0.5))
                     continue;
@@ -369,6 +411,9 @@ PreparedGradient prepareRadialGradient(const Vector<Canvas::GradientStop>& stops
         putAffine(record, at, *affine);
         at += 6;
     }
+
+    if (paint.shadowBox)
+        prepared.caster = casterOf(prepared.draw, plan->tileOrigin[0], drawn);
 
     return prepared;
 }
@@ -823,12 +868,13 @@ void GradientPixelKernel::definePixel(
                    select(columns.get() == halvedColumns && inHalfRows.get(),
                           halved.get(),
                           constantRows.get())));
-    auto tile = var((cy.get() & 15u) * 16u + (column.get() & 15u));
+    auto tileColumn = var(column.get() + field(GradientRecord::tileColumn));
+    auto tile = var((cy.get() & 15u) * 16u + (tileColumn.get() & 15u));
     auto rank = var((ramps[tile.get() >> 2u] >> ((tile.get() & 3u) * 8u)) & 255u);
 
     auto alpha = var(field(GradientRecord::alpha));
     auto mode = var(field(GradientRecord::blend));
-    auto targetPixel = var(row.get() * targetWidth + x.get());
+    auto targetPixel = var(targetBase + row.get() * targetWidth + x.get());
     auto destination = var(target[targetPixel.get()]);
     auto source = var(word(0u));
 

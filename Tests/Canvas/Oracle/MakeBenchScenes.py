@@ -13,11 +13,14 @@ under 720 cards, each clipped to its rounded or plain rect and filled with a
 linear or radial gradient; bench/thinlines is lines at most a pixel wide in
 rgba: a grid of 1 and 0.5 px lines, 12 chart-like polylines of 600 points,
 10 dashed lines, 80 thin curves and 20 thin ellipses; bench/shadow/<blur> is
-one 400x300 rounded rect without a shadow and with one of blur 4, 20 and 60,
-which only eacp-canvas draws; bench/layercards is 720 cards in a page-wide
+one 400x300 rounded rect without a shadow and with one of blur 4, 20 and 60;
+bench/layercards is 720 cards in a page-wide
 transparency layer, each a layer of its own at an alpha below 1, every fourth in
-multiply, with a rounded rect, a translucent ellipse and three glyphs. Replay
-them with gheldout2.bin as the records.
+multiply, with a rounded rect, a translucent ellipse and three glyphs;
+bench/shadowcards is 96 rounded rects with shadows of blur 4, 12 and 24, every
+fourth in a layer that casts it; bench/shadowgradients is 24 cards, each clipped
+to a rounded rect and filled with a linear or radial gradient under those shadows.
+Replay them with gheldout2.bin as the records.
 """
 import math
 import random
@@ -281,6 +284,73 @@ def shadows(lines, name):
         lines.append("fill")
 
 
+def shadowCards(lines, name):
+    r = random.Random(23)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+    lines.append("fillcolor 0.93 0.94 0.96 1.0")
+    lines.append(f"fillrect 0 0 {WIDTH} {HEIGHT}")
+    columns, rows = 8, 12
+    cardWidth, cardHeight = WIDTH / columns, HEIGHT / rows
+
+    for row in range(rows):
+        for column in range(columns):
+            x = column * cardWidth + 16
+            y = row * cardHeight + 16
+            w, h = cardWidth - 32, cardHeight - 32
+            lines.append("save")
+            lines.append(f"shadow 0 -4 {(4, 12, 24)[column % 3]} 0 0 0 0.35")
+            lines.append(f"fillcolor {r.random():.3f} {r.random():.3f} {r.random():.3f} 1.0")
+
+            if (row + column) % 4 == 0:
+                lines.append("layer")
+                lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 8 8")
+                lines.append("fill")
+                lines.append("fillcolor 1.0 1.0 1.0 0.5")
+                lines.append(f"ellipse {x + 8:.2f} {y + 8:.2f} {w - 16:.2f} {h / 2:.2f}")
+                lines.append("fill")
+                lines.append("endlayer")
+            else:
+                lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 8 8")
+                lines.append("fill")
+
+            lines.append("restore")
+
+
+def shadowGradients(lines, name):
+    r = random.Random(29)
+    lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
+    lines.append("fillcolor 0.93 0.94 0.96 1.0")
+    lines.append(f"fillrect 0 0 {WIDTH} {HEIGHT}")
+    columns, rows = 4, 6
+    cardWidth, cardHeight = WIDTH / columns, HEIGHT / rows
+
+    def colour(alpha):
+        return f"{r.random():.3f} {r.random():.3f} {r.random():.3f} {alpha}"
+
+    for row in range(rows):
+        for column in range(columns):
+            x = column * cardWidth + 16
+            y = row * cardHeight + 16
+            w, h = cardWidth - 32, cardHeight - 32
+            stops = f"2 0.0 {colour(1.0)} 1.0 {colour(0.3)}"
+            lines.append("save")
+            lines.append(f"rrect {x:.2f} {y:.2f} {w:.2f} {h:.2f} 12 12")
+            lines.append("clip")
+            lines.append(f"shadow 0 -4 {(4, 12, 24)[column % 3]} 0 0 0 0.35")
+
+            if (row + column) % 2 == 0:
+                lines.append(
+                    f"linear {x:.2f} {y:.2f} {x + w:.2f} {y + h:.2f} 0 {stops}"
+                )
+            else:
+                cx, cy = x + w / 2, y + h / 2
+                lines.append(
+                    f"radial {cx:.2f} {cy:.2f} 0 {cx:.2f} {cy:.2f} {h / 2:.2f} 0 {stops}"
+                )
+
+            lines.append("restore")
+
+
 def layerCards(lines, ids, name):
     r = random.Random(19)
     lines.append(f"scene {name} {WIDTH} {HEIGHT} rgba")
@@ -343,6 +413,8 @@ def main():
     thinLines(lines, "bench/thinlines")
     shadows(lines, "bench/shadow")
     layerCards(lines, ids, "bench/layercards")
+    shadowCards(lines, "bench/shadowcards")
+    shadowGradients(lines, "bench/shadowgradients")
     open(out, "w").write("\n".join(lines) + "\n")
 
 
