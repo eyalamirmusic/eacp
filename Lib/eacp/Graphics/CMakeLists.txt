@@ -45,7 +45,14 @@ if (NOT WIN32)
 endif ()
 
 if (NOT IOS)
-    target_sources(eacp-graphics PRIVATE Window/SystemChrome-Default.cpp)
+    target_sources(eacp-graphics PRIVATE
+            Helpers/SystemTextSize-Default.cpp
+            Window/SystemChrome-Default.cpp)
+endif ()
+
+if (NOT APPLE AND NOT WIN32)
+    target_sources(eacp-graphics PRIVATE
+            Helpers/SystemAppearanceObserver-Default.cpp)
 endif ()
 
 target_compile_definitions(eacp-graphics PUBLIC
@@ -77,6 +84,7 @@ if (APPLE)
         target_sources(eacp-graphics PRIVATE
                 Graphics/Keyboard-iOS.mm
                 Helpers/DisplayLink-iOS.mm
+                Helpers/SystemTextSize-iOS.mm
                 HotKey/GlobalHotKey-iOS.mm
                 Image/ClipboardImage-iOS.mm
                 Menu/Menu-iOS.mm

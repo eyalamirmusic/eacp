@@ -359,6 +359,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   covers the values on every lane, `SystemChromeTests-iOS.mm` covers the UIKit
   masks and the view controller's answers, and `Apps/UI/SystemChromeDemo` is
   the hand check.
+- System text size (`Helpers/SystemTextSize.h`): `getSystemTextFonts()` gives
+  the point size and CSS weight of each iOS text style (`body`, `headline`,
+  `caption1`, …) at the user's Dynamic Type setting, the accessibility sizes
+  included, and `SystemTextSizeObserver` calls back when they change. Every
+  other platform returns the sizes of iOS's default setting and never calls
+  back.
 - `Path`: Vector path drawing (rect, ellipse, curves)
 - `Font`: CoreText / DirectWrite typography, `EACP_HAS_CONTEXT` only
 - `Primitives.h`: Basic types (`Point`, `Rect`, `Color`)

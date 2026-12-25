@@ -43,7 +43,9 @@ set(graphics_test_sources
         RoundedRectTests.cpp
         ScrollWheelTests.cpp
         SizeConstraintTests.cpp
+        SystemAppearanceTests.cpp
         SystemChromeTests.cpp
+        SystemTextSizeTests.cpp
         TestMain.cpp
         TouchTests.cpp
         ViewLifetimeTests.cpp
@@ -120,6 +122,7 @@ if (APPLE AND NOT IOS)
             MenuTests-macOS.mm
             NativeChildSurfaceTests-macOS.mm
             ScrollWheelTests-macOS.mm
+            SystemAppearanceTests-macOS.mm
             ViewVisibilityTests-macOS.mm
             WindowTests-macOS.mm)
 endif ()

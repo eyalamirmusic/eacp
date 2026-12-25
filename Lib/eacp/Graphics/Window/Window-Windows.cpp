@@ -10,6 +10,7 @@
 #include "../Helpers/DarkMode-Windows.h"
 #include "../Helpers/ImageConversion-Windows.h"
 #include "../Helpers/SystemAppearance.h"
+#include "../Helpers/SystemAppearanceChanges.h"
 #include "../Menu/Win32Menu.h"
 
 #include <dwmapi.h>
@@ -838,6 +839,7 @@ LRESULT CALLBACK Window::Native::windowProc(HWND hwnd,
             {
                 applyTitleBarTheme(hwnd, isSystemDarkMode());
                 InvalidateRect(hwnd, nullptr, TRUE);
+                systemAppearanceAnnouncements().trigger();
             }
             break;
 

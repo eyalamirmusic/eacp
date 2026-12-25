@@ -432,8 +432,9 @@ unpremultiplied `ARGB_8888` bitmap and encodes through `Bitmap.compress`, the
 pixels crossing with jnigraphics (`eacp-graphics` links it PRIVATE), so
 `Image::decode`, `load`, `encode` and `save` behave as on Apple and Windows,
 from any thread. `isSystemDarkMode()` reads the night bit of the activity's
-current configuration (`SystemAppearance-Android.cpp`). There is no
-change notification behind it on any platform; a caller asks again.
+current configuration (`SystemAppearance-Android.cpp`).
+`SystemAppearanceObserver` never calls back here, nor on Linux or the web; a
+caller asks again.
 
 ## Web
 
