@@ -1,6 +1,7 @@
 #include <eacp/TestSupport/Pixels.h>
 #include "Common.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -137,6 +138,55 @@ bool isBlended(const Graphics::Color& c)
     const auto smaller = c.r < c.g ? c.r : c.g;
     return smaller > 0.25f;
 }
+
+Vector<std::uint8_t> noisyBytes(int count)
+{
+    auto bytes = Vector<std::uint8_t> {};
+    bytes.resize(count);
+
+    auto state = std::uint32_t {1};
+
+    for (auto& byte: bytes)
+    {
+        state = state * 1664525u + 1013904223u;
+        byte = (std::uint8_t) (state >> 24);
+    }
+
+    return bytes;
+}
+
+bool levelAveragesTheOneAbove(
+    const MipChain& chain, int level, int width, int height, int channels)
+{
+    const auto aboveWidth = mipExtent(width, level - 1);
+    const auto aboveHeight = mipExtent(height, level - 1);
+    const auto levelWidth = mipExtent(width, level);
+    const auto levelHeight = mipExtent(height, level);
+    const auto& above = chain.levels[level - 1];
+    const auto& actual = chain.levels[level];
+
+    if (actual.size() != levelWidth * levelHeight * channels)
+        return false;
+
+    for (auto y = 0; y < levelHeight; ++y)
+        for (auto x = 0; x < levelWidth; ++x)
+            for (auto channel = 0; channel < channels; ++channel)
+            {
+                auto sum = 0;
+
+                for (const auto row: {y * 2, std::min(y * 2 + 1, aboveHeight - 1)})
+                    for (const auto column:
+                         {x * 2, std::min(x * 2 + 1, aboveWidth - 1)})
+                        sum +=
+                            above[(row * aboveWidth + column) * channels + channel];
+
+                if (actual[(y * levelWidth + x) * channels + channel]
+                    != (sum + 2) / 4)
+                    return false;
+            }
+
+    return true;
+}
 } // namespace
 
 // The chain's shape, which is arithmetic and needs no device: it halves to 1x1
@@ -179,6 +229,75 @@ auto tLevelsAverageTheOneAbove = test("Mipmap/levelsAverageTheOneAbove") = []
     check(level1[1] == 128);
     check(level1[2] == 128);
     check(level1[3] == 255); // alpha was 255 everywhere and stays there
+};
+
+auto tByteLevelsAtOddExtents = test("Mipmap/byteLevelsAtOddExtents") = []
+{
+    // clang-format off
+    const std::uint8_t paddedFiveByThree[] = {
+          1,   2,  10,  20, 200, 99, 99,
+          3,   4,  30,  41, 200, 99, 99,
+        200, 200, 200, 200, 200, 99, 99,
+    };
+    // clang-format on
+
+    const auto odd =
+        buildMipChain(paddedFiveByThree, 5, 3, TextureFormat::R8Unorm, 7);
+
+    check(odd.levelCount() == 3);
+    check(odd.levels[1].size() == 2);
+    check(odd.levels[1][0] == 3); // (1 + 2 + 3 + 4 + 2) / 4
+    check(odd.levels[1][1] == 25); // (10 + 20 + 30 + 41 + 2) / 4
+    check(odd.levels[2][0] == 14); // (3 + 25 + 3 + 25 + 2) / 4
+
+    const std::uint8_t twoChannels[] = {10, 100, 21, 201, 77, 77};
+
+    const auto row = buildMipChain(twoChannels, 3, 1, TextureFormat::RG8Unorm);
+    const auto column = buildMipChain(twoChannels, 1, 3, TextureFormat::RG8Unorm);
+
+    for (const auto* chain: {&row, &column})
+    {
+        check(chain->levelCount() == 2);
+        check(chain->levels[1].size() == 2);
+        check(chain->levels[1][0] == 16);
+        check(chain->levels[1][1] == 151);
+    }
+};
+
+auto tByteLevelsAverageAtEveryWidth =
+    test("Mipmap/byteLevelsAverageAtEveryWidth") = []
+{
+    struct Extent
+    {
+        int width, height;
+    };
+
+    constexpr Extent extents[] = {
+        {1, 9}, {9, 1}, {131, 1}, {1, 131}, {33, 6}, {67, 5}, {130, 34}, {255, 7}};
+
+    constexpr TextureFormat formats[] = {TextureFormat::R8Unorm,
+                                         TextureFormat::RG8Unorm,
+                                         TextureFormat::RGBA8Unorm,
+                                         TextureFormat::BGRA8Unorm};
+
+    constexpr auto padding = 12;
+
+    for (const auto format: formats)
+        for (const auto [width, height]: extents)
+        {
+            const auto channels = bytesPerPixel(format);
+            const auto pitch = width * channels + padding;
+            const auto pixels = noisyBytes(pitch * height);
+
+            const auto chain =
+                buildMipChain(pixels.data(), width, height, format, pitch);
+
+            check(chain.levelCount() == mipLevelCount(width, height));
+
+            for (auto level = 1; level < chain.levelCount(); ++level)
+                check(
+                    levelAveragesTheOneAbove(chain, level, width, height, channels));
+        }
 };
 
 // The same filter over one float channel rather than four. Worth its own case:

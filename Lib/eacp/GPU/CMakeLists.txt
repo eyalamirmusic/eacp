@@ -90,6 +90,7 @@ add_library(eacp-gpu STATIC)
 
 target_link_libraries(eacp-gpu PUBLIC
         eacp-graphics eacp-gpu-codegen eacp-cpu-compute)
+target_link_libraries(eacp-gpu PRIVATE ESIMD)
 
 target_sources(eacp-gpu PRIVATE
         Buffer/Buffer.cpp
