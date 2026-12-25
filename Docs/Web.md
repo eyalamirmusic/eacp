@@ -1182,7 +1182,7 @@ the portable cases, the image codec over stb, the shared pointer trackers
 (`PointerTrackerTests.cpp`, Linux's too) and the web's key table, key text and
 polled key state (`KeyCodeTests-Web.cpp`), and the Gamepad API mapping and
 feed (`GameInputTests-Web.cpp`, through a stand-in `navigator.getGamepads()`
-the test installs, node having none); its three cases that start a
+the test installs, node having none); its cases that start a
 thread return early. The canvas itself is `WebWindowHarness`'s, below.
 
 NanoTest registers a cross-compiled suite as one entry, since it cannot run it

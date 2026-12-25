@@ -378,6 +378,9 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   colour management (embedded profiles, gAMA, cHRM and sRGB are ignored) and
   no premultiplied round trip, so normal or metallic-roughness maps keep the
   colour under alpha 0; 16-bit PNG channels keep their high byte.
+  `Image::readSize()` reads the size a full decode would have from the header
+  alone, and `ImageDecodeOptions::minimumSize` decodes to a reduced size
+  ("Decoding to a reduced size", below).
   `prepareForOverwrite()` hands a per-frame writer (a SIMD kernel, a camera
   colour convert) the buffer without zero-filling it, reallocating only on a
   size change or when shared; `ImageOps`' `Image&` overloads and
@@ -531,6 +534,40 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   hosted editor leaves unhandled back to the host's main window; on macOS it
   briefly makes that window key and dispatches through `NSApp` so a DAW's
   shortcut hooks and menu equivalents see them
+
+#### Decoding to a reduced size
+
+```cpp
+auto natural = Image::readSize(bytes);
+auto image = Image::decode(bytes, {.minimumSize = {48, 47}});
+// image is exactly coveringImageSize(natural, {48, 47}): 49x47 for 1890x1843
+```
+
+The result covers the minimum on both sides, keeps the aspect ratio and is
+never larger than the image. The side that decides the scale comes out as
+asked and the other is rounded up, so neither reaches 0; a side of 0 in the
+minimum asks for nothing. Both sizes are the upright ones, or the stored ones
+with `applyOrientation = false`. Pixels are averaged by area, weighted by alpha
+(each channel on its own with `rawData`), with the colour handling of a full
+decode. Any thread may call either.
+
+How much is held at once depends on the platform's codec:
+
+| Platform | Decoded pixels held |
+| --- | --- |
+| Apple, opaque, at most half size | an ImageIO thumbnail of about twice the target |
+| Apple, translucent or above half size | the full size |
+| Windows, JPEG and non-interlaced PNG | 64 rows; a JPEG is scaled by the codec to 1/2, 1/4 or 1/8 first |
+| Windows, any other format | the full size |
+| Android, JPEG | a bitmap sampled to 1/2, 1/4 or 1/8 while that covers the target |
+| Android, any other format | the full size |
+| Linux, the web, and `rawData` everywhere | the full size |
+
+Where the full size is decoded it is released before `decode()` returns. ImageIO
+does not weigh colour by alpha, so on Apple an image that declares alpha and has
+at least 1024 * 1024 pixels is first tried as a thumbnail, and decoded again in
+full when that shows it to be translucent; a smaller one is decoded in full
+directly.
 
 ### Threads/ - Event loop and timing
 

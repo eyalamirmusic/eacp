@@ -1,12 +1,19 @@
 #pragma once
 
-#include "Image.h"
+#include "AreaDownscaler.h"
 
 namespace eacp::Graphics::detail
 {
 
-// Each platform's codec. Failure returns an invalid image and sets error.
-Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error);
+// Each platform's codec. Failure returns an invalid image and sets error. The
+// result is coveringImageSize(encodedImageSize(), minimumStoredSize).
+Image decodeImageBytes(const std::uint8_t* data,
+                       int size,
+                       ImageSize minimumStoredSize,
+                       std::string& error);
+
+// Before orientation; invalid when the header cannot be read.
+ImageSize encodedImageSize(const std::uint8_t* data, int size);
 
 // Left unapplied by decodeImageBytes.
 ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size);
@@ -21,7 +28,11 @@ ImageData encodeImageBytes(const std::uint8_t* rgba,
 
 Image decodeImageBytesWithStb(const std::uint8_t* data,
                               int size,
+                              ImageSize minimumStoredSize,
+                              AreaAverage average,
                               std::string& error);
+
+ImageSize encodedImageSizeWithStb(const std::uint8_t* data, int size);
 
 ImageData encodeImageBytesWithStb(const std::uint8_t* rgba,
                                   int width,

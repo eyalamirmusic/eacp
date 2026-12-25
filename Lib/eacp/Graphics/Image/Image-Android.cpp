@@ -44,6 +44,10 @@ struct AndroidImageJava
             options, "inPreferredConfig", "Landroid/graphics/Bitmap$Config;");
         inPremultiplied = java.field(options, "inPremultiplied", "Z");
         inScaled = java.field(options, "inScaled", "Z");
+        inJustDecodeBounds = java.field(options, "inJustDecodeBounds", "Z");
+        inSampleSize = java.field(options, "inSampleSize", "I");
+        outWidth = java.field(options, "outWidth", "I");
+        outHeight = java.field(options, "outHeight", "I");
 
         createBitmap = java.staticMethod(
             bitmap,
@@ -77,6 +81,10 @@ struct AndroidImageJava
     jfieldID inPreferredConfig = nullptr;
     jfieldID inPremultiplied = nullptr;
     jfieldID inScaled = nullptr;
+    jfieldID inJustDecodeBounds = nullptr;
+    jfieldID inSampleSize = nullptr;
+    jfieldID outWidth = nullptr;
+    jfieldID outHeight = nullptr;
 
     jmethodID createBitmap = nullptr;
     jmethodID setPremultiplied = nullptr;
@@ -181,7 +189,55 @@ jobject makeDecodeOptions(JNIEnv* env, const AndroidImageJava& java)
     return options;
 }
 
-Image copyOut(JNIEnv* env, jobject bitmap, std::string& error)
+jbyteArray copyEncodedToJava(JNIEnv* env, const std::uint8_t* data, int size)
+{
+    return Jni::toJavaBytes(
+        env,
+        std::string_view {reinterpret_cast<const char*>(data), (std::size_t) size});
+}
+
+// Leaves no exception pending.
+ImageSize
+    readBounds(JNIEnv* env, const AndroidImageJava& java, jbyteArray bytes, int size)
+{
+    auto* options = makeDecodeOptions(env, java);
+
+    if (options == nullptr)
+    {
+        Jni::failed(env);
+        return {};
+    }
+
+    env->SetBooleanField(options, java.inJustDecodeBounds, JNI_TRUE);
+    env->CallStaticObjectMethod(
+        java.bitmapFactory, java.decodeByteArray, bytes, 0, (jint) size, options);
+
+    if (Jni::failed(env))
+        return {};
+
+    auto bounds = ImageSize {(int) env->GetIntField(options, java.outWidth),
+                             (int) env->GetIntField(options, java.outHeight)};
+    return bounds.isValid() ? bounds : ImageSize {};
+}
+
+bool isJpeg(const std::uint8_t* data, int size)
+{
+    return size >= 2 && data[0] == 0xFF && data[1] == 0xD8;
+}
+
+// The largest power of two a JPEG decodes at that still covers target.
+jint jpegSampleSize(ImageSize natural, ImageSize target)
+{
+    for (auto sample: {8, 4, 2})
+        if (natural.width / sample >= target.width
+            && natural.height / sample >= target.height)
+            return sample;
+
+    return 1;
+}
+
+// Whole when target is invalid; otherwise target must be no larger than bitmap.
+Image copyOut(JNIEnv* env, jobject bitmap, ImageSize target, std::string& error)
 {
     auto locked = LockedPixels {env, bitmap};
 
@@ -205,6 +261,10 @@ Image copyOut(JNIEnv* env, jobject bitmap, std::string& error)
         error = "image has zero dimensions or is too large";
         return {};
     }
+
+    if (target.isValid())
+        return downscaleByArea(
+            locked.row(0), locked.info.stride, {width, height}, target);
 
     auto image = Image {};
     auto* destination = image.prepareForOverwrite(width, height);
@@ -264,7 +324,10 @@ ImageData bytesOf(JNIEnv* env, jbyteArray array)
 }
 } // namespace
 
-Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
+Image decodeImageBytes(const std::uint8_t* data,
+                       int size,
+                       ImageSize minimumStoredSize,
+                       std::string& error)
 {
     if (data == nullptr || size <= 0)
     {
@@ -281,14 +344,27 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
     const auto& java = *session.java;
     auto frame = Jni::LocalFrame {env};
 
-    auto* bytes = Jni::toJavaBytes(
-        env,
-        std::string_view {reinterpret_cast<const char*>(data), (std::size_t) size});
+    auto* bytes = copyEncodedToJava(env, data, size);
 
     if (bytes == nullptr || env->ExceptionCheck())
     {
         error = javaError(env, "could not copy image bytes to Java");
         return {};
+    }
+
+    auto target = ImageSize {};
+    auto sampleSize = jint {1};
+
+    if (minimumStoredSize != ImageSize {})
+    {
+        auto natural = readBounds(env, java, bytes, size);
+        auto covering = coveringImageSize(natural, minimumStoredSize);
+
+        if (covering != natural)
+            target = covering;
+
+        if (target.isValid() && isJpeg(data, size))
+            sampleSize = jpegSampleSize(natural, target);
     }
 
     auto* options = makeDecodeOptions(env, java);
@@ -298,6 +374,8 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
         error = javaError(env, "could not build BitmapFactory.Options");
         return {};
     }
+
+    env->SetIntField(options, java.inSampleSize, sampleSize);
 
     auto* bitmap = env->CallStaticObjectMethod(
         java.bitmapFactory, java.decodeByteArray, bytes, 0, (jint) size, options);
@@ -314,12 +392,30 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
         return {};
     }
 
-    auto image = copyOut(env, bitmap, error);
+    auto image = copyOut(env, bitmap, target, error);
 
     env->CallVoidMethod(bitmap, java.recycle);
     Jni::failed(env);
 
     return image;
+}
+
+ImageSize encodedImageSize(const std::uint8_t* data, int size)
+{
+    auto ignored = std::string {};
+    auto session = openSession(ignored);
+
+    if (session.java == nullptr)
+        return {};
+
+    auto* env = session.env;
+    auto frame = Jni::LocalFrame {env};
+    auto* bytes = copyEncodedToJava(env, data, size);
+
+    if (Jni::failed(env) || bytes == nullptr)
+        return {};
+
+    return readBounds(env, *session.java, bytes, size);
 }
 
 ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)

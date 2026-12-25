@@ -56,30 +56,12 @@ WICPixelFormatGUID framePixelFormat(ImageFormat format)
     return format == ImageFormat::png ? GUID_WICPixelFormat32bppRGBA
                                       : GUID_WICPixelFormat24bppBGR;
 }
-} // namespace
 
-Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
+ComPtr<IWICBitmapFrameDecode> openFirstFrame(IWICImagingFactory* factory,
+                                             const std::uint8_t* data,
+                                             int size,
+                                             std::string& error)
 {
-    if (data == nullptr || size <= 0)
-    {
-        error = "empty image data";
-        return {};
-    }
-
-    auto com = ComScope {};
-    if (!com.usable())
-    {
-        error = "COM initialization failed";
-        return {};
-    }
-
-    auto factory = createFactory();
-    if (!factory)
-    {
-        error = "could not create WIC factory";
-        return {};
-    }
-
     auto stream = ComPtr<IWICStream> {};
     if (FAILED(factory->CreateStream(&stream))
         || FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(data),
@@ -104,48 +86,219 @@ Image decodeImageBytes(const std::uint8_t* data, int size, std::string& error)
         return {};
     }
 
+    return frame;
+}
+
+ImageSize sizeOf(IWICBitmapSource* source)
+{
+    constexpr auto intMax = static_cast<UINT>((std::numeric_limits<int>::max)());
+    auto width = UINT {0};
+    auto height = UINT {0};
+    if (FAILED(source->GetSize(&width, &height)) || width > intMax
+        || height > intMax)
+        return {};
+
+    return {static_cast<int>(width), static_cast<int>(height)};
+}
+
+ComPtr<IWICFormatConverter> convertToRgba(IWICImagingFactory* factory,
+                                          IWICBitmapSource* source)
+{
     auto converter = ComPtr<IWICFormatConverter> {};
     if (FAILED(factory->CreateFormatConverter(&converter))
-        || FAILED(converter->Initialize(frame.Get(),
+        || FAILED(converter->Initialize(source,
                                         GUID_WICPixelFormat32bppRGBA,
                                         WICBitmapDitherTypeNone,
                                         nullptr,
                                         0.0,
                                         WICBitmapPaletteTypeCustom)))
+        return {};
+
+    return converter;
+}
+
+bool isJpeg(const std::uint8_t* data, int size)
+{
+    return size >= 2 && data[0] == 0xFF && data[1] == 0xD8;
+}
+
+bool isPngWithoutInterlacing(const std::uint8_t* data, int size)
+{
+    constexpr auto interlaceMethodOffset = 28;
+    return size > interlaceMethodOffset && data[0] == 0x89 && data[1] == 'P'
+           && data[interlaceMethodOffset] == 0;
+}
+
+// The smallest size the JPEG codec itself decodes to that covers target; the
+// frame's own size when it has none.
+ImageSize
+    nativeJpegSize(IWICBitmapFrameDecode* frame, ImageSize natural, ImageSize target)
+{
+    auto transform = ComPtr<IWICBitmapSourceTransform> {};
+    if (FAILED(frame->QueryInterface(IID_PPV_ARGS(&transform))))
+        return natural;
+
+    for (auto divisor: {8, 4, 2})
     {
-        error = "could not convert image to RGBA";
+        if (natural.width / divisor < target.width
+            || natural.height / divisor < target.height)
+            continue;
+
+        auto width = static_cast<UINT>((natural.width + divisor - 1) / divisor);
+        auto height = static_cast<UINT>((natural.height + divisor - 1) / divisor);
+        if (FAILED(transform->GetClosestSize(&width, &height)))
+            return natural;
+
+        auto closest = ImageSize {static_cast<int>(width), static_cast<int>(height)};
+        if (closest.width >= target.width && closest.height >= target.height
+            && closest.width < natural.width)
+            return closest;
+    }
+
+    return natural;
+}
+
+ComPtr<IWICBitmapSource> scaleJpegNatively(IWICImagingFactory* factory,
+                                           IWICBitmapFrameDecode* frame,
+                                           ImageSize natural,
+                                           ImageSize target)
+{
+    auto native = nativeJpegSize(frame, natural, target);
+    auto scaler = ComPtr<IWICBitmapScaler> {};
+    if (native == natural || FAILED(factory->CreateBitmapScaler(&scaler))
+        || FAILED(scaler->Initialize(frame,
+                                     static_cast<UINT>(native.width),
+                                     static_cast<UINT>(native.height),
+                                     WICBitmapInterpolationModeFant)))
+        return frame;
+
+    return scaler;
+}
+
+// Holds rowsPerRead full-width rows at a time.
+Image downscaleInStrips(IWICBitmapSource* rgbaSource,
+                        ImageSize target,
+                        int rowsPerRead,
+                        std::string& error)
+{
+    auto source = sizeOf(rgbaSource);
+    auto stride = source.width * 4;
+    auto strip = ImageData(stride * std::min(rowsPerRead, source.height));
+    auto downscaler = AreaDownscaler {source, target};
+
+    for (auto y = 0; y < source.height; y += rowsPerRead)
+    {
+        auto rows = std::min(rowsPerRead, source.height - y);
+        auto area = WICRect {0, y, source.width, rows};
+        if (FAILED(rgbaSource->CopyPixels(&area,
+                                          static_cast<UINT>(stride),
+                                          static_cast<UINT>(stride * rows),
+                                          strip.data())))
+        {
+            error = "could not read decoded pixels";
+            return {};
+        }
+
+        for (auto row = 0; row < rows; ++row)
+            downscaler.addRow(strip.data() + static_cast<std::size_t>(row) * stride);
+    }
+
+    return downscaler.finish();
+}
+} // namespace
+
+Image decodeImageBytes(const std::uint8_t* data,
+                       int size,
+                       ImageSize minimumStoredSize,
+                       std::string& error)
+{
+    if (data == nullptr || size <= 0)
+    {
+        error = "empty image data";
         return {};
     }
 
-    auto width = UINT {0};
-    auto height = UINT {0};
-    if (FAILED(converter->GetSize(&width, &height)) || width == 0 || height == 0)
+    auto com = ComScope {};
+    if (!com.usable())
     {
-        error = "decoded image has zero dimensions";
+        error = "COM initialization failed";
         return {};
     }
 
-    constexpr auto intMax = static_cast<UINT>(std::numeric_limits<int>::max());
-    if (width > intMax || height > intMax
-        || !isValidImageSize(static_cast<int>(width), static_cast<int>(height)))
+    auto factory = createFactory();
+    if (!factory)
+    {
+        error = "could not create WIC factory";
+        return {};
+    }
+
+    auto frame = openFirstFrame(factory.Get(), data, size, error);
+    if (!frame)
+        return {};
+
+    auto natural = sizeOf(frame.Get());
+    if (!natural.isValid())
+    {
+        error = "decoded image has no usable dimensions";
+        return {};
+    }
+
+    if (!isValidImageSize(natural.width, natural.height))
     {
         error = "decoded image is too large";
         return {};
     }
 
-    auto w = static_cast<int>(width);
-    auto h = static_cast<int>(height);
+    auto target = coveringImageSize(natural, minimumStoredSize);
+    auto isReduced = target != natural;
+    auto source = ComPtr<IWICBitmapSource> {frame};
+    if (isReduced && isJpeg(data, size))
+        source = scaleJpegNatively(factory.Get(), frame.Get(), natural, target);
 
-    auto rgba = ImageData(w * h * 4);
-    auto stride = width * 4;
-    if (FAILED(converter->CopyPixels(
-            nullptr, stride, static_cast<UINT>(rgba.size()), rgba.data())))
+    auto converter = convertToRgba(factory.Get(), source.Get());
+    if (!converter)
+    {
+        error = "could not convert image to RGBA";
+        return {};
+    }
+
+    if (isReduced)
+    {
+        constexpr auto rowsPerStrip = 64;
+        auto decodesInRowOrder =
+            isJpeg(data, size) || isPngWithoutInterlacing(data, size);
+        return downscaleInStrips(converter.Get(),
+                                 target,
+                                 decodesInRowOrder ? rowsPerStrip : natural.height,
+                                 error);
+    }
+
+    auto rgba = ImageData(natural.width * natural.height * 4);
+    if (FAILED(converter->CopyPixels(nullptr,
+                                     static_cast<UINT>(natural.width) * 4,
+                                     static_cast<UINT>(rgba.size()),
+                                     rgba.data())))
     {
         error = "could not read decoded pixels";
         return {};
     }
 
-    return Image(w, h, std::move(rgba));
+    return Image(natural.width, natural.height, std::move(rgba));
+}
+
+ImageSize encodedImageSize(const std::uint8_t* data, int size)
+{
+    auto com = ComScope {};
+    if (!com.usable())
+        return {};
+
+    auto factory = createFactory();
+    if (!factory)
+        return {};
+
+    auto ignored = std::string {};
+    auto frame = openFirstFrame(factory.Get(), data, size, ignored);
+    return frame ? sizeOf(frame.Get()) : ImageSize {};
 }
 
 ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)

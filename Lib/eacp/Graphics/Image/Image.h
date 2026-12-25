@@ -21,6 +21,22 @@ enum class ImageFormat
     jpeg
 };
 
+// In pixels.
+struct ImageSize
+{
+    int width = 0;
+    int height = 0;
+
+    bool isValid() const { return width > 0 && height > 0; }
+    bool operator==(const ImageSize&) const = default;
+};
+
+// The smallest size covering `minimum` at natural's aspect ratio, never larger
+// than natural. The side that decides the scale is exactly the minimum and the
+// other is rounded up, so 1890x1843 covering 48x47 is 49x47. A side of 0 or
+// less asks for nothing; when both do, the result is natural.
+ImageSize coveringImageSize(ImageSize natural, ImageSize minimum);
+
 struct ImageDecodeOptions
 {
     bool applyOrientation = true;
@@ -28,6 +44,10 @@ struct ImageDecodeOptions
     // No colour management and no premultiplied round trip: for data textures
     // such as normal maps. Identical bytes on every platform.
     bool rawData = false;
+
+    // Decodes to exactly coveringImageSize(Image::readSize(), minimumSize),
+    // averaging the pixels each result pixel covers; full size by default.
+    ImageSize minimumSize {};
 };
 
 // Width * height * 4 bytes of RGBA, top-left origin, straight alpha. Copies
@@ -61,6 +81,14 @@ public:
     static Image load(const FilePath& path,
                       const ImageDecodeOptions& options,
                       std::string* error = nullptr);
+
+    // The size a full decode with these options has, read without decoding the
+    // pixels: minimumSize is ignored. Invalid when the header cannot be read.
+    static ImageSize readSize(const std::uint8_t* data,
+                              int size,
+                              const ImageDecodeOptions& options = {});
+    static ImageSize readSize(const ImageData& bytes,
+                              const ImageDecodeOptions& options = {});
 
     // Without decoding the pixels; normal when the bytes declare none.
     static ImageOrientation readOrientation(const std::uint8_t* data, int size);
