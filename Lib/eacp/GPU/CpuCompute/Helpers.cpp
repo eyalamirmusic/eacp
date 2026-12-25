@@ -1,4 +1,5 @@
 #include "Helpers.h"
+#include "SimdMath.h"
 
 #include <bit>
 #include <cmath>
@@ -29,6 +30,82 @@ std::uint16_t helperSubnormalHalf(std::uint32_t magnitude)
         remainder > halfway || (remainder == halfway && (quotient & 1u) != 0u);
 
     return static_cast<std::uint16_t>(quotient + (roundsUp ? 1u : 0u));
+}
+
+constexpr std::int32_t helperFloatInfinity = 0x7f800000;
+constexpr std::int32_t helperLeastNaN = helperFloatInfinity + 1;
+constexpr std::int32_t helperLeastNormalHalf = 0x38800000;
+constexpr std::int32_t helperHalfOverflow = 0x477ff000;
+
+std::int32_t helperMagnitude(std::uint32_t floatBits)
+{
+    return static_cast<std::int32_t>(floatBits & 0x7fffffffu);
+}
+
+// Branch-free. Neither magnitude nor limit may be negative.
+std::int32_t helperSelectBelow(std::int32_t magnitude,
+                               std::int32_t limit,
+                               std::int32_t whenBelow,
+                               std::int32_t otherwise)
+{
+    auto below = (magnitude - limit) >> 31;
+    return (whenBelow & below) | (otherwise & ~below);
+}
+
+// The low bits of the sum count units of 2^-24, rounded to nearest even.
+float helperSubnormalSum(std::int32_t magnitude)
+{
+    return std::bit_cast<float>(magnitude) + 0.5f;
+}
+
+std::uint32_t helperWidenedHalf(std::uint32_t half)
+{
+    auto magnitude = static_cast<std::int32_t>(half & 0x7fffu);
+    auto units = static_cast<float>(magnitude) * 0x1p-24f;
+    auto subnormal = std::bit_cast<std::int32_t>(units);
+    auto shifted = magnitude << 13;
+    auto normal = shifted + 0x38000000;
+    auto special = shifted | helperFloatInfinity;
+    auto finite = helperSelectBelow(magnitude, 0x400, subnormal, normal);
+    auto widened = helperSelectBelow(magnitude, 0x7c00, finite, special);
+
+    return ((half & 0x8000u) << 16u) | static_cast<std::uint32_t>(widened);
+}
+
+std::uint32_t helperNarrowedHalf(std::uint32_t floatBits)
+{
+    auto magnitude = helperMagnitude(floatBits);
+    auto sum = helperSubnormalSum(magnitude);
+    auto subnormal = std::bit_cast<std::int32_t>(sum) - 0x3f000000;
+    auto rebiased = magnitude - 0x38000000;
+    auto normal = (rebiased + 0xfff + ((rebiased >> 13) & 1)) >> 13;
+    auto nan = 0x7e00 | ((magnitude >> 13) & 0x3ff);
+    auto finite =
+        helperSelectBelow(magnitude, helperLeastNormalHalf, subnormal, normal);
+    auto number = helperSelectBelow(magnitude, helperHalfOverflow, finite, 0x7c00);
+    auto narrowed = helperSelectBelow(magnitude, helperLeastNaN, number, nan);
+
+    return helperHalfSign(floatBits) | static_cast<std::uint32_t>(narrowed);
+}
+
+std::uint32_t helperRoundedToHalf(std::uint32_t floatBits)
+{
+    constexpr auto keptBits = 0x7fffe000;
+
+    auto magnitude = helperMagnitude(floatBits);
+    auto units = helperSubnormalSum(magnitude) - 0.5f;
+    auto subnormal = std::bit_cast<std::int32_t>(units);
+    auto tieBreak = (floatBits >> 13u) & 1u;
+    auto roundedUp = static_cast<std::int32_t>(floatBits + 0xfffu + tieBreak);
+    auto normal = roundedUp & keptBits;
+    auto nan = (magnitude & keptBits) | 0x400000;
+    auto finite =
+        helperSelectBelow(magnitude, helperLeastNormalHalf, subnormal, normal);
+    auto number = helperSelectBelow(
+        magnitude, helperHalfOverflow, finite, helperFloatInfinity);
+    auto rounded = helperSelectBelow(magnitude, helperLeastNaN, number, nan);
+
+    return (floatBits & 0x80000000u) | static_cast<std::uint32_t>(rounded);
 }
 
 float helperErfTail(float a)
@@ -137,6 +214,24 @@ std::uint16_t narrowToHalf(float value)
     return static_cast<std::uint16_t>(sign | helperSubnormalHalf(magnitude));
 }
 
+void widenHalves(std::uint32_t* words, int count)
+{
+    for (auto lane = 0; lane < count; ++lane)
+        words[lane] = helperWidenedHalf(words[lane]);
+}
+
+void narrowToHalves(std::uint16_t* out, const std::uint32_t* words, int count)
+{
+    for (auto lane = 0; lane < count; ++lane)
+        out[lane] = static_cast<std::uint16_t>(helperNarrowedHalf(words[lane]));
+}
+
+void roundToHalves(std::uint32_t* words, int count)
+{
+    for (auto lane = 0; lane < count; ++lane)
+        words[lane] = helperRoundedToHalf(words[lane]);
+}
+
 float errorFunction(float x)
 {
     auto a = std::fabs(x);
@@ -153,7 +248,9 @@ float complementaryErrorFunction(float x)
 
 float saturatingTanh(float x)
 {
-    return x >= 10.0f ? 1.0f : (x <= -10.0f ? -1.0f : std::tanh(x));
+    auto lane = std::bit_cast<Word>(x);
+    SimdMath::tanh(&lane, &lane, 1);
+    return std::bit_cast<float>(lane);
 }
 
 HelperFloat2 unpackHalf2(std::uint32_t bits)

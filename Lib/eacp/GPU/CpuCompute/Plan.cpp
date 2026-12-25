@@ -1,4 +1,5 @@
 #include "PlanBuilder.h"
+#include "SimdMath.h"
 
 #include <eacp/Core/Utils/Logging.h>
 
@@ -69,6 +70,8 @@ std::uint64_t nextPlanSerial()
 
 Plan::Plan(const ShaderGraph& graph, Options options)
 {
+    SimdMath::selectKernels();
+
     if (graph.functionCount() > 0)
         build(graph.withFunctionsInlined().withRayQueriesLowered(), options);
     else if (graph.usesRayQueries())

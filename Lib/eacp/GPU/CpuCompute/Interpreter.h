@@ -194,9 +194,22 @@ struct SlotView
 
 struct Context
 {
+    constexpr void coverGroups(int groups)
+    {
+        batchLanes = plan.lanes() * groups;
+        computedLanes = Plan::alignLanes(batchLanes);
+    }
+
     const Plan& plan;
     Word* words = nullptr;
+
+    // Words from one row to the next; never a number of lanes to compute.
     int stride = 0;
+
+    // The lanes the batch's groups fill, and those plus the row's padding.
+    int batchLanes = 0;
+    int computedLanes = 0;
+
     std::array<SlotView, Plan::maxSlots> slots {};
 
     constexpr Word* lanes(std::uint32_t offset) const { return words + offset; }
@@ -303,18 +316,71 @@ constexpr bool isContiguousRow(const Word* indices, int lanes)
     return differs == 0;
 }
 
+// Counts the batch's real lanes only: All leaves the row's padding inactive.
+enum class MaskState
+{
+    None,
+    Some,
+    All
+};
+
+class MaskSummary
+{
+public:
+    constexpr void add(Word mask)
+    {
+        any |= mask;
+        all &= mask;
+    }
+
+    constexpr MaskState state() const
+    {
+        if (any == 0)
+            return MaskState::None;
+
+        return all == ~Word {0} ? MaskState::All : MaskState::Some;
+    }
+
+private:
+    Word any = 0;
+    Word all = ~Word {0};
+};
+
+// Whoever writes the mask row sets the state with it.
 struct MaskFrame
 {
+    constexpr bool hasNone() const { return state == MaskState::None; }
+    constexpr bool hasAll() const { return state == MaskState::All; }
+
     Word* mask = nullptr;
     MaskFrame* parent = nullptr;
+    MaskState state = MaskState::None;
 };
 
 struct LoopFrame
 {
     MaskFrame* iteration = nullptr;
-    Word* live = nullptr;
+    MaskFrame* live = nullptr;
     const LoopFrame* outer = nullptr;
 };
+
+// Fills the row from laneMask(lane), its padding with zeros.
+template <typename LaneMask>
+constexpr MaskState buildMask(const Context& context, Word* out, LaneMask laneMask)
+{
+    auto lanes = context.batchLanes;
+    auto summary = MaskSummary {};
+
+    for (auto lane = 0; lane < lanes; ++lane)
+    {
+        auto mask = laneMask(lane);
+        out[lane] = mask;
+        summary.add(mask);
+    }
+
+    Lanes::fill(out + lanes, 0u, context.computedLanes - lanes);
+    return summary.state();
+}
 
 void evaluateRange(const Context& context, int begin, int end);
 void evaluateCall(const Context& context, const Plan::Node& node);

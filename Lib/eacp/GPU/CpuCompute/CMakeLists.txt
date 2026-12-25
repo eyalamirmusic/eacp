@@ -1,6 +1,6 @@
 # The CPU executor for compute kernels: an interpreter over the ShaderGraph a
-# kernel records, so it links against the codegen layer alone and builds on
-# every platform, a tree with no graphics backend included.
+# kernel records, so it links against the codegen layer and ESIMD alone and
+# builds on every platform, a tree with no graphics backend included.
 add_library(eacp-cpu-compute STATIC)
 
 target_sources(eacp-cpu-compute PRIVATE
@@ -15,11 +15,12 @@ target_sources(eacp-cpu-compute PRIVATE
         PlanNodes.cpp
         PlanSchedule.cpp
         PlanStatements.cpp
+        SimdMath.cpp
         SimdMatrix.cpp
         Statements.cpp
         Workspace.cpp)
 
-target_link_libraries(eacp-cpu-compute PUBLIC eacp-gpu-codegen)
+target_link_libraries(eacp-cpu-compute PUBLIC eacp-gpu-codegen PRIVATE ESIMD)
 
 set_default_target_setting(eacp-cpu-compute)
 

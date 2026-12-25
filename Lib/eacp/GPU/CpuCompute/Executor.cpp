@@ -21,11 +21,9 @@ bool executorSlotMatches(const Plan& plan, const Bindings::Slot& slot, int index
            && slot.structStride == plan.structStride(index);
 }
 
-void executorSplatUniforms(const Plan& plan,
-                           const Word* uniformBlock,
-                           Workspace& workspace)
+void executorSplatUniforms(const Context& context, const Word* uniformBlock)
 {
-    auto stride = plan.laneStride();
+    const auto& plan = context.plan;
 
     for (const auto& uniform: plan.uniformNodes())
     {
@@ -33,16 +31,16 @@ void executorSplatUniforms(const Plan& plan,
         const auto* words = uniformBlock + plan.uniformOffset(uniform.index);
 
         for (auto component = 0; component < node.components; ++component)
-            Lanes::fill(
-                workspace.at(node.scratch
-                             + static_cast<std::uint32_t>(component * stride)),
-                words[component],
-                stride);
+            Lanes::fill(context.lanes(node, component),
+                        words[component],
+                        context.computedLanes);
     }
 }
 
-void executorSplatExtents(const Plan& plan, Workspace& workspace, Extents extents)
+void executorSplatExtents(const Context& context, Extents extents)
 {
+    const auto& plan = context.plan;
+
     for (const auto& extent: plan.extentNodes())
     {
         auto axis = plan.rank() == DispatchRank::OneD ? 0 : extent.index;
@@ -50,12 +48,14 @@ void executorSplatExtents(const Plan& plan, Workspace& workspace, Extents extent
             axis >= 0 && axis < 3 ? extents[static_cast<std::size_t>(axis)] : 0u;
 
         Lanes::fill(
-            workspace.at(plan.node(extent.node).scratch), value, plan.laneStride());
+            context.lanes(plan.node(extent.node)), value, context.computedLanes);
     }
 }
 
-void executorSplatGroupCounts(const Plan& plan, Workspace& workspace, Extents groups)
+void executorSplatGroupCounts(const Context& context, Extents groups)
 {
+    const auto& plan = context.plan;
+
     for (const auto& builtIn: plan.builtInNodes())
     {
         if (static_cast<ShaderBuiltIn>(builtIn.index) != ShaderBuiltIn::GroupCount)
@@ -64,11 +64,9 @@ void executorSplatGroupCounts(const Plan& plan, Workspace& workspace, Extents gr
         const auto& node = plan.node(builtIn.node);
 
         for (auto component = 0; component < node.components; ++component)
-            Lanes::fill(workspace.at(node.scratch
-                                     + static_cast<std::uint32_t>(
-                                         component * plan.laneStride())),
+            Lanes::fill(context.lanes(node, component),
                         groups[static_cast<std::size_t>(component)],
-                        plan.laneStride());
+                        context.computedLanes);
     }
 }
 
@@ -99,9 +97,9 @@ void executorFillThreadIds(const Context& context, Extents origin)
             auto base = origin[static_cast<std::size_t>(axis)];
             const auto* local = context.lanes(executorBatchCoordinates(plan, axis));
             auto* out = context.lanes(node, component);
-            auto stride = context.stride;
+            auto count = context.computedLanes;
 
-            for (auto lane = 0; lane < stride; ++lane)
+            for (auto lane = 0; lane < count; ++lane)
                 out[lane] = base + local[lane];
         }
     }
@@ -122,30 +120,18 @@ int executorAxes(DispatchRank rank)
     return 1;
 }
 
-void executorMaskMissingGroups(const Context& context, Word* mask, Word groups)
+MaskState executorGuardBatch(const Context& context,
+                             Word* mask,
+                             const Batch& batch,
+                             Extents extents)
 {
     const auto& plan = context.plan;
+    auto lanes = context.batchLanes;
+    auto count = context.computedLanes;
+    auto isClipped = false;
 
-    if (groups >= static_cast<Word>(plan.groupsPerBatch()))
-        return;
-
-    const auto* group = context.lanes(plan.groupInBatch());
-
-    for (auto lane = 0; lane < context.stride; ++lane)
-        mask[lane] &= Lanes::maskOf(group[lane] < groups);
-}
-
-bool executorGuardBatch(const Context& context,
-                        Word* mask,
-                        const Batch& batch,
-                        Extents extents)
-{
-    const auto& plan = context.plan;
-    const auto* real = context.lanes(plan.realLanes());
-    auto stride = context.stride;
-
-    Lanes::copy(mask, real, stride);
-    executorMaskMissingGroups(context, mask, batch.groups);
+    Lanes::copy(mask, context.lanes(plan.realLanes()), lanes);
+    Lanes::fill(mask + lanes, 0u, count - lanes);
 
     if (plan.guardsBounds())
     {
@@ -166,12 +152,22 @@ bool executorGuardBatch(const Context& context,
             if (groupEnd <= limit)
                 continue;
 
-            for (auto lane = 0; lane < stride; ++lane)
+            isClipped = true;
+
+            for (auto lane = 0; lane < count; ++lane)
                 mask[lane] &= Lanes::maskOf(base + local[lane] < limit);
         }
     }
 
-    return Lanes::anyActive(mask, stride);
+    if (!isClipped)
+        return MaskState::All;
+
+    auto summary = MaskSummary {};
+
+    for (auto lane = 0; lane < lanes; ++lane)
+        summary.add(mask[lane]);
+
+    return summary.state();
 }
 
 void executorEvaluate(const Context& context, const Plan::Range& schedule)
@@ -190,15 +186,19 @@ void executorEvaluateArrays(const Context& context)
 
         evaluateRange(context, array.schedule.begin, array.schedule.end);
 
-        auto words = array.components * context.stride;
-
         for (auto element = 0; element < array.elementCount; ++element)
         {
             const auto& node = plan.node(plan.arrayElement(array, element));
-            Lanes::copy(context.lanes(array.storage
-                                      + static_cast<std::uint32_t>(element * words)),
-                        context.lanes(node),
-                        words);
+
+            for (auto component = 0; component < array.components; ++component)
+            {
+                auto row = element * array.components + component;
+                Lanes::copy(context.lanes(
+                                array.storage
+                                + static_cast<std::uint32_t>(row * context.stride)),
+                            context.lanes(node, component),
+                            context.computedLanes);
+            }
         }
     }
 }
@@ -212,13 +212,13 @@ void executorFillGroupIdRow(const Context& context,
 
     if (axis != 0 || context.plan.groupsPerBatch() == 1)
     {
-        Lanes::fill(out, base, context.stride);
+        Lanes::fill(out, base, context.computedLanes);
         return;
     }
 
     const auto* groupInBatch = context.lanes(context.plan.groupInBatch());
 
-    for (auto lane = 0; lane < context.stride; ++lane)
+    for (auto lane = 0; lane < context.computedLanes; ++lane)
         out[lane] = base + groupInBatch[lane];
 }
 
@@ -257,7 +257,9 @@ void executorRunBatch(const Context& context, const Batch& batch, Extents extent
 
     auto root = MaskFrame {context.lanes(context.plan.maskFrame(0)), nullptr};
 
-    if (!executorGuardBatch(context, root.mask, batch, extents))
+    root.state = executorGuardBatch(context, root.mask, batch, extents);
+
+    if (root.hasNone())
         return;
 
     executorFillGroupIds(context, batch.group);
@@ -267,8 +269,17 @@ void executorRunBatch(const Context& context, const Batch& batch, Extents extent
     runBlock(context, context.plan.rootBlock(), root, 0, nullptr);
 }
 
+// At least the groups of every batch executorRunGroups makes of the range.
+int executorWidestBatch(const Plan& plan, Word rowLength, std::int64_t groups)
+{
+    return static_cast<int>(
+        std::min({static_cast<std::int64_t>(plan.groupsPerBatch()),
+                  static_cast<std::int64_t>(rowLength),
+                  groups}));
+}
+
 // Groups [first, end), x fastest; a batch never crosses a (y, z) row.
-void executorRunGroups(const Context& context,
+void executorRunGroups(Context& context,
                        Extents groups,
                        Extents extents,
                        std::uint64_t first,
@@ -293,6 +304,7 @@ void executorRunGroups(const Context& context,
         batch.group = {static_cast<Word>(x), y, z};
         batch.origin = {static_cast<Word>(x) * sizes[0], y * sizes[1], z * sizes[2]};
         batch.groups = static_cast<Word>(count);
+        context.coverGroups(static_cast<int>(count));
         executorRunBatch(context, batch, extents);
         first += count;
     }
@@ -497,9 +509,11 @@ bool Executor::dispatchGroups(const PreparedDispatch& prepared,
             executionPlan.structComponents(index).data()};
     }
 
-    executorSplatUniforms(executionPlan, prepared.uniforms.data(), workspace);
-    executorSplatExtents(executionPlan, workspace, prepared.extents);
-    executorSplatGroupCounts(executionPlan, workspace, prepared.groupsPerAxis);
+    context.coverGroups(
+        executorWidestBatch(executionPlan, prepared.groupsPerAxis[0], end - begin));
+    executorSplatUniforms(context, prepared.uniforms.data());
+    executorSplatExtents(context, prepared.extents);
+    executorSplatGroupCounts(context, prepared.groupsPerAxis);
     executorEvaluate(context, executionPlan.dispatchSchedule());
     executorRunGroups(context,
                       prepared.groupsPerAxis,

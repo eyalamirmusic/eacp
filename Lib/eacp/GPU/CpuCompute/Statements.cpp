@@ -1,6 +1,8 @@
 #include "Interpreter.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -19,69 +21,17 @@ void evaluateStep(const Context& context, const Plan::Step& step)
     evaluateRange(context, step.scheduleBegin, step.scheduleEnd);
 }
 
-void blendRow(const Context& context,
-              std::uint32_t row,
-              const Word* value,
-              const Word* mask)
+void assignRow(const Context& context,
+               std::uint32_t row,
+               const Word* value,
+               const MaskFrame& frame)
 {
-    Lanes::blend(context.lanes(row), value, mask, context.stride);
-}
+    auto* out = context.lanes(row);
 
-void assignElement(const Context& context,
-                   const Plan::Step& step,
-                   const Plan::Variable& variable,
-                   const Word* mask)
-{
-    const auto& value = context.plan.node(step.value);
-    const auto* indices = context.lanes(context.plan.node(step.index), 0);
-    auto isSigned = step.type == ValueType::Int;
-    auto last = variable.elements - 1;
-    auto stride = context.stride;
-
-    auto store = [&](int lane)
-    {
-        auto index = indices[lane];
-        auto element =
-            isSigned ? std::clamp(Lanes::toSigned(index), 0, last)
-                     : static_cast<int>(std::min(index, static_cast<Word>(last)));
-
-        for (auto component = 0; component < value.components; ++component)
-        {
-            auto row = element * variable.components + step.component + component;
-            context.lanes(variable.storage)[row * stride + lane] =
-                context.lanes(value, component)[lane];
-        }
-    };
-
-    for (auto lane = 0; lane < stride; ++lane)
-        if (mask[lane] != 0)
-            store(lane);
-}
-
-void assignVariable(const Context& context,
-                    const Plan::Step& step,
-                    const MaskFrame& frame)
-{
-    evaluateStep(context, step);
-
-    const auto& variable = context.plan.variables()[step.slot];
-    const auto& value = context.plan.node(step.value);
-
-    if (step.index >= 0)
-    {
-        assignElement(context, step, variable, frame.mask);
-        return;
-    }
-
-    for (auto element = 0; element < variable.elements; ++element)
-        for (auto component = 0; component < value.components; ++component)
-            blendRow(context,
-                     variable.storage
-                         + static_cast<std::uint32_t>((element * variable.components
-                                                       + step.component + component)
-                                                      * context.stride),
-                     context.lanes(value, component),
-                     frame.mask);
+    if (!frame.hasAll())
+        Lanes::blend(out, value, frame.mask, context.computedLanes);
+    else if (out != value)
+        Lanes::copy(out, value, context.batchLanes);
 }
 
 // Visits the active lanes in ascending order.
@@ -107,6 +57,76 @@ void forEachActiveLane(const Word* mask, int lanes, Visit visit)
     }
 }
 
+template <typename Visit>
+void forEachActiveLane(const Context& context, const MaskFrame& frame, Visit visit)
+{
+    auto lanes = context.batchLanes;
+
+    if (!frame.hasAll())
+    {
+        forEachActiveLane(frame.mask, lanes, visit);
+        return;
+    }
+
+    for (auto lane = 0; lane < lanes; ++lane)
+        visit(lane);
+}
+
+void assignElement(const Context& context,
+                   const Plan::Step& step,
+                   const Plan::Variable& variable,
+                   const MaskFrame& frame)
+{
+    const auto& value = context.plan.node(step.value);
+    const auto* indices = context.lanes(context.plan.node(step.index), 0);
+    auto isSigned = step.type == ValueType::Int;
+    auto last = variable.elements - 1;
+    auto stride = context.stride;
+
+    auto store = [&](int lane)
+    {
+        auto index = indices[lane];
+        auto element =
+            isSigned ? std::clamp(Lanes::toSigned(index), 0, last)
+                     : static_cast<int>(std::min(index, static_cast<Word>(last)));
+
+        for (auto component = 0; component < value.components; ++component)
+        {
+            auto row = element * variable.components + step.component + component;
+            context.lanes(variable.storage)[row * stride + lane] =
+                context.lanes(value, component)[lane];
+        }
+    };
+
+    forEachActiveLane(context, frame, store);
+}
+
+void assignVariable(const Context& context,
+                    const Plan::Step& step,
+                    const MaskFrame& frame)
+{
+    evaluateStep(context, step);
+
+    const auto& variable = context.plan.variables()[step.slot];
+    const auto& value = context.plan.node(step.value);
+
+    if (step.index >= 0)
+    {
+        assignElement(context, step, variable, frame);
+        return;
+    }
+
+    for (auto element = 0; element < variable.elements; ++element)
+        for (auto component = 0; component < value.components; ++component)
+            assignRow(context,
+                      variable.storage
+                          + static_cast<std::uint32_t>((element * variable.components
+                                                        + step.component + component)
+                                                       * context.stride),
+                      context.lanes(value, component),
+                      frame);
+}
+
 bool isWholeRun(const Word* mask, int count)
 {
     auto all = ~Word {0};
@@ -117,41 +137,50 @@ bool isWholeRun(const Word* mask, int count)
     return all != 0;
 }
 
-template <int FixedScale>
-void storeStrided(
-    std::byte* first, const Word* value, const Word* mask, int count, Word scale)
+bool isWholeRun(const Context& context, const MaskFrame& frame, const LaneRun& run)
 {
-    auto step =
-        static_cast<std::size_t>(FixedScale > 0 ? FixedScale : scale) * sizeof(Word);
+    if (frame.hasAll())
+        return true;
+
+    auto count = run.end - run.begin;
+    return count < context.batchLanes && isWholeRun(frame.mask + run.begin, count);
+}
+
+// A null mask stores every lane.
+template <typename Store>
+void forEachStoredLane(const Word* mask, int count, Store store)
+{
+    if (mask != nullptr)
+    {
+        forEachActiveLane(mask, count, store);
+        return;
+    }
+
+    for (auto lane = 0; lane < count; ++lane)
+        store(lane);
+}
+
+template <int FixedScale, typename Element>
+void storeStrided(
+    std::byte* first, const Element* value, const Word* mask, int count, Word scale)
+{
+    auto step = static_cast<std::size_t>(FixedScale > 0 ? FixedScale : scale)
+                * sizeof(Element);
 
     auto storeLane = [&](int lane)
     {
         std::memcpy(first + static_cast<std::size_t>(lane) * step,
                     value + lane,
-                    sizeof(Word));
+                    sizeof(Element));
     };
 
-    if (!isWholeRun(mask, count))
-    {
-        forEachActiveLane(mask, count, storeLane);
-        return;
-    }
-
-    for (auto lane = 0; lane < count; ++lane)
-        storeLane(lane);
+    forEachStoredLane(mask, count, storeLane);
 }
 
-void storeRun(const SlotView& view,
-              const LaneRun& run,
-              const Word* value,
-              const Word* mask,
-              Word scale)
+template <typename Element>
+void storeScaled(
+    std::byte* first, const Element* value, const Word* mask, int count, Word scale)
 {
-    auto* first = view.data + sizeof(Word) * run.element;
-    auto count = run.end - run.begin;
-    value += run.begin;
-    mask += run.begin;
-
     switch (scale)
     {
         case 1:
@@ -172,6 +201,47 @@ void storeRun(const SlotView& view,
     }
 }
 
+constexpr auto halfChunkLanes = 64;
+using HalfChunk = std::array<std::uint16_t, halfChunkLanes>;
+
+void storeHalvesScaled(
+    std::byte* first, const Word* value, const Word* mask, int count, Word scale)
+{
+    auto halves = HalfChunk {};
+    auto step = std::size_t {scale} * sizeof(std::uint16_t);
+
+    for (auto begin = 0; begin < count; begin += halfChunkLanes)
+    {
+        auto lanes = std::min(halfChunkLanes, count - begin);
+        narrowToHalves(halves.data(), value + begin, lanes);
+        storeScaled(first + static_cast<std::size_t>(begin) * step,
+                    halves.data(),
+                    mask != nullptr ? mask + begin : nullptr,
+                    lanes,
+                    scale);
+    }
+}
+
+void storeRun(const Context& context,
+              const SlotView& view,
+              const LaneRun& run,
+              const Word* value,
+              const MaskFrame& frame,
+              Word scale)
+{
+    auto elementSize = view.half ? sizeof(std::uint16_t) : sizeof(Word);
+    auto* first = view.data + elementSize * run.element;
+    auto count = run.end - run.begin;
+    const auto* mask =
+        isWholeRun(context, frame, run) ? nullptr : frame.mask + run.begin;
+    value += run.begin;
+
+    if (view.half)
+        storeHalvesScaled(first, value, mask, count, scale);
+    else
+        storeScaled(first, value, mask, count, scale);
+}
+
 // Never touches a masked-out lane's element: another thread may be writing it.
 void storeRamp(const Context& context,
                const Plan::Step& step,
@@ -186,14 +256,14 @@ void storeRamp(const Context& context,
     for (auto component = 0; component < width; ++component)
     {
         auto start = indices[0] + static_cast<Word>(component);
-        auto runs =
-            RampBounds(start, scale, context.plan.batchLanes()).inRange(view.count);
+        auto runs = RampBounds(start, scale, context.batchLanes).inRange(view.count);
 
         for (auto which = 0; which < runs.count; ++which)
-            storeRun(view,
+            storeRun(context,
+                     view,
                      runs.runs[static_cast<std::size_t>(which)],
                      context.lanes(value, component),
-                     frame.mask,
+                     frame,
                      scale);
     }
 }
@@ -212,7 +282,7 @@ void storeAtomically(const Context& context,
             view.atomicStore(indices[lane], values[lane]);
     };
 
-    forEachActiveLane(frame.mask, context.plan.batchLanes(), store);
+    forEachActiveLane(context, frame, store);
 }
 
 void storeStructFields(const Context& context,
@@ -236,7 +306,47 @@ void storeStructFields(const Context& context,
                              context.lanes(value, component)[lane]);
     };
 
-    forEachActiveLane(frame.mask, context.plan.batchLanes(), store);
+    forEachActiveLane(context, frame, store);
+}
+
+// Lanes in ascending order: the last one to name an element wins.
+void storeScatteredHalves(const Context& context,
+                          const Plan::Step& step,
+                          const MaskFrame& frame,
+                          const SlotView& view,
+                          int width)
+{
+    const auto* indices = context.lanes(context.plan.node(step.index));
+    const auto& value = context.plan.node(step.value);
+    auto count = context.batchLanes;
+    auto halves = std::array<HalfChunk, 4> {};
+
+    for (auto begin = 0; begin < count; begin += halfChunkLanes)
+    {
+        auto lanes = std::min(halfChunkLanes, count - begin);
+
+        for (auto component = 0; component < width; ++component)
+            narrowToHalves(halves[static_cast<std::size_t>(component)].data(),
+                           context.lanes(value, component) + begin,
+                           lanes);
+
+        auto store = [&](int lane)
+        {
+            for (auto component = 0; component < width; ++component)
+            {
+                const auto& row = halves[static_cast<std::size_t>(component)];
+                auto element = indices[begin + lane] + static_cast<Word>(component);
+
+                if (element < view.count)
+                    std::memcpy(view.data + sizeof(std::uint16_t) * element,
+                                row.data() + lane,
+                                sizeof(std::uint16_t));
+            }
+        };
+
+        forEachStoredLane(
+            frame.hasAll() ? nullptr : frame.mask + begin, lanes, store);
+    }
 }
 
 void storeElements(const Context& context,
@@ -263,7 +373,7 @@ void storeElements(const Context& context,
         return;
     }
 
-    if (step.ramp && !view.half)
+    if (step.ramp)
     {
         storeRamp(context, step, frame, width, step.rampScale);
         return;
@@ -272,16 +382,21 @@ void storeElements(const Context& context,
     const auto* indices = context.lanes(context.plan.node(step.index));
     const auto& value = context.plan.node(step.value);
 
-    if (width == 1 && !view.half
-        && isContiguousRow(indices, context.plan.batchLanes()))
+    if (width == 1 && isContiguousRow(indices, context.batchLanes))
     {
         storeRamp(context, step, frame, width, 1u);
         return;
     }
 
+    if (view.half)
+    {
+        storeScatteredHalves(context, step, frame, view, width);
+        return;
+    }
+
     forEachActiveLane(
-        frame.mask,
-        context.plan.batchLanes(),
+        context,
+        frame,
         [&](int lane)
         {
             for (auto component = 0; component < width; ++component)
@@ -308,8 +423,8 @@ void storeShared(const Context& context,
     auto components = shared.components;
 
     forEachActiveLane(
-        frame.mask,
-        context.plan.lanes(),
+        context,
+        frame,
         [&](int lane)
         {
             if (indices[lane] >= elements)
@@ -395,30 +510,66 @@ void runAtomic(const Context& context,
             exchanged[lane] = Lanes::maskOf(outcome.exchanged);
     };
 
-    forEachActiveLane(frame.mask, plan.lanes(), apply);
+    forEachActiveLane(context, frame, apply);
 }
 
-template <typename Fold>
-void foldHalving(Word* scratch, int first, int width, int end, Fold fold)
+constexpr bool hasFixedFold(int count)
 {
-    auto step = 1;
-
-    while (step * 2 < width)
-        step *= 2;
-
-    for (; step > 0; step >>= 1)
-        for (auto within = 0;
-             within < step && within + step < width && first + within + step < end;
-             ++within)
-            scratch[first + within] =
-                fold(scratch[first + within], scratch[first + within + step]);
+    return count == 64 || count == 32 || count == 16;
 }
 
-template <typename Fold>
-void foldBlocks(Word* scratch, int lanes, int width, Fold fold)
+template <int count, typename Fold>
+Word foldFixed(const Word* lanes, Fold fold)
 {
-    for (auto first = 0; first < lanes; first += width)
-        foldHalving(scratch, first, width, lanes, fold);
+    if constexpr (count == 1)
+    {
+        return lanes[0];
+    }
+    else
+    {
+        constexpr auto half = count / 2;
+        auto folded = std::array<Word, half> {};
+
+        for (auto lane = 0; lane < half; ++lane)
+            folded[static_cast<std::size_t>(lane)] =
+                fold(lanes[lane], lanes[lane + half]);
+
+        return foldFixed<half>(folded.data(), fold);
+    }
+}
+
+// The halving order defines a float sum's rounding. The scratch may be the lanes.
+template <typename Fold>
+Word foldHalving(const Word* lanes, Word* scratch, int count, Fold fold)
+{
+    if (!hasFixedFold(count) && lanes != scratch)
+    {
+        Lanes::copy(scratch, lanes, count);
+        lanes = scratch;
+    }
+
+    while (count > 1 && !hasFixedFold(count))
+    {
+        auto half =
+            static_cast<int>(std::bit_floor(static_cast<unsigned>(count - 1)));
+
+        for (auto lane = 0; lane < count - half; ++lane)
+            scratch[lane] = fold(scratch[lane], scratch[lane + half]);
+
+        count = half;
+    }
+
+    switch (count)
+    {
+        case 64:
+            return foldFixed<64>(lanes, fold);
+        case 32:
+            return foldFixed<32>(lanes, fold);
+        case 16:
+            return foldFixed<16>(lanes, fold);
+        default:
+            return lanes[0];
+    }
 }
 
 Word reductionIdentity(GroupReduction reduction, ValueType type)
@@ -445,14 +596,13 @@ Word reductionIdentity(GroupReduction reduction, ValueType type)
     return 0u;
 }
 
-void foldScratch(Word* scratch, int lanes, int width, const Plan::Step& step)
+template <typename Run>
+void withFold(const Plan::Step& step, Run run)
 {
     using Lanes::fromSigned;
     using Lanes::toFloat;
     using Lanes::toSigned;
     using Lanes::toWord;
-
-    auto run = [&](auto fold) { foldBlocks(scratch, lanes, width, fold); };
 
     if (step.type == ValueType::Float)
     {
@@ -509,6 +659,24 @@ int reductionWidth(const Plan& plan, ReductionScope scope)
     return simdGroupWidth;
 }
 
+template <typename Fold>
+void reduceMaskedBlock(Word* result,
+                       const Word* value,
+                       const Word* mask,
+                       Word* scratch,
+                       int count,
+                       Word identity,
+                       Fold fold)
+{
+    for (auto lane = 0; lane < count; ++lane)
+        scratch[lane] = (value[lane] & mask[lane]) | (identity & ~mask[lane]);
+
+    auto folded = foldHalving(scratch, scratch, count, fold);
+
+    for (auto lane = 0; lane < count; ++lane)
+        result[lane] = (folded & mask[lane]) | (result[lane] & ~mask[lane]);
+}
+
 void reduceGroup(const Context& context,
                  const Plan::Step& step,
                  const MaskFrame& frame)
@@ -523,26 +691,74 @@ void reduceGroup(const Context& context,
     auto lanes = plan.lanes();
     auto width = reductionWidth(plan, step.scope);
 
-    for (auto lane = 0; lane < lanes; ++lane)
-        scratch[lane] = frame.mask[lane] != 0 ? value[lane] : identity;
+    withFold(step,
+             [&](auto fold)
+             {
+                 for (auto first = 0; first < lanes; first += width)
+                 {
+                     auto count = std::min(width, lanes - first);
 
-    foldScratch(scratch, lanes, width, step);
-
-    for (auto lane = 0; lane < lanes; ++lane)
-    {
-        auto mask = frame.mask[lane];
-        auto folded = scratch[lane / width * width];
-        result[lane] = (folded & mask) | (result[lane] & ~mask);
-    }
+                     if (frame.hasAll())
+                         Lanes::fill(
+                             result + first,
+                             foldHalving(value + first, scratch, count, fold),
+                             count);
+                     else
+                         reduceMaskedBlock(result + first,
+                                           value + first,
+                                           frame.mask + first,
+                                           scratch,
+                                           count,
+                                           identity,
+                                           fold);
+                 }
+             });
 }
 
-void leaveLoop(MaskFrame& frame, const LoopFrame* loop, bool breaking, int stride)
+void clearFrame(const Context& context, MaskFrame& frame)
+{
+    if (frame.hasNone())
+        return;
+
+    Lanes::fill(frame.mask, 0u, context.computedLanes);
+    frame.state = MaskState::None;
+}
+
+void copyFrame(const Context& context, MaskFrame& frame, const MaskFrame& from)
+{
+    if (!frame.hasAll() || !from.hasAll())
+        Lanes::copy(frame.mask, from.mask, context.computedLanes);
+
+    frame.state = from.state;
+}
+
+void removeLanes(const Context& context, MaskFrame& frame, const MaskFrame& leaving)
+{
+    if (frame.hasNone() || leaving.hasNone())
+        return;
+
+    if (leaving.hasAll())
+    {
+        clearFrame(context, frame);
+        return;
+    }
+
+    auto* mask = frame.mask;
+    const auto* cleared = leaving.mask;
+    frame.state = buildMask(
+        context, mask, [=](int lane) { return mask[lane] & ~cleared[lane]; });
+}
+
+void leaveLoop(const Context& context,
+               MaskFrame& frame,
+               const LoopFrame* loop,
+               bool breaking)
 {
     if (&frame != loop->iteration)
     {
         for (auto* outer = frame.parent; outer != nullptr; outer = outer->parent)
         {
-            Lanes::clearWhere(outer->mask, frame.mask, stride);
+            removeLanes(context, *outer, frame);
 
             if (outer == loop->iteration)
                 break;
@@ -550,9 +766,50 @@ void leaveLoop(MaskFrame& frame, const LoopFrame* loop, bool breaking, int strid
     }
 
     if (breaking)
-        Lanes::clearWhere(loop->live, frame.mask, stride);
+        removeLanes(context, *loop->live, frame);
 
-    Lanes::fill(frame.mask, 0u, stride);
+    clearFrame(context, frame);
+}
+
+void splitFrame(const Context& context,
+                const Word* condition,
+                const MaskFrame& frame,
+                MaskFrame& whenTrue,
+                MaskFrame& whenFalse)
+{
+    auto lanes = context.batchLanes;
+    auto padding = context.computedLanes - lanes;
+    const auto* mask = frame.mask;
+    auto* trueMask = whenTrue.mask;
+    auto* falseMask = whenFalse.mask;
+    auto trueSummary = MaskSummary {};
+    auto falseSummary = MaskSummary {};
+
+    for (auto lane = 0; lane < lanes; ++lane)
+    {
+        auto taken = mask[lane] & condition[lane];
+        auto notTaken = mask[lane] & ~condition[lane];
+        trueMask[lane] = taken;
+        falseMask[lane] = notTaken;
+        trueSummary.add(taken);
+        falseSummary.add(notTaken);
+    }
+
+    Lanes::fill(trueMask + lanes, 0u, padding);
+    Lanes::fill(falseMask + lanes, 0u, padding);
+    whenTrue.state = trueSummary.state();
+    whenFalse.state = falseSummary.state();
+}
+
+void intersectFrame(const Context& context,
+                    const Word* condition,
+                    const MaskFrame& frame,
+                    MaskFrame& result)
+{
+    const auto* mask = frame.mask;
+    result.state = buildMask(context,
+                             result.mask,
+                             [=](int lane) { return mask[lane] & condition[lane]; });
 }
 
 void runBranch(const Context& context,
@@ -564,18 +821,18 @@ void runBranch(const Context& context,
     evaluateStep(context, step);
 
     const auto* condition = context.lanes(context.plan.node(step.value));
-    auto stride = context.stride;
-
     auto thenFrame = MaskFrame {statementFrame(context, depth, 0), &frame};
     auto elseFrame = MaskFrame {statementFrame(context, depth, 1), &frame};
 
-    Lanes::intersect(thenFrame.mask, frame.mask, condition, stride);
-    Lanes::intersectComplement(elseFrame.mask, frame.mask, condition, stride);
+    if (step.elseBody >= 0)
+        splitFrame(context, condition, frame, thenFrame, elseFrame);
+    else
+        intersectFrame(context, condition, frame, thenFrame);
 
-    if (Lanes::anyActive(thenFrame.mask, stride))
+    if (!thenFrame.hasNone())
         runBlock(context, step.body, thenFrame, depth + 1, loop);
 
-    if (step.elseBody >= 0 && Lanes::anyActive(elseFrame.mask, stride))
+    if (!elseFrame.hasNone())
         runBlock(context, step.elseBody, elseFrame, depth + 1, loop);
 }
 
@@ -589,20 +846,20 @@ void breakLoopIf(const Context& context,
 
     const auto* condition = context.lanes(context.plan.node(step.value));
     auto leaving = MaskFrame {statementFrame(context, depth, 0), &frame};
-    Lanes::intersect(leaving.mask, frame.mask, condition, context.stride);
-    leaveLoop(leaving, loop, true, context.stride);
+    intersectFrame(context, condition, frame, leaving);
+    leaveLoop(context, leaving, loop, true);
 }
 
 // The lanes leave every frame up to the root and every loop around them.
-void returnLanes(MaskFrame& frame, const LoopFrame* loop, int stride)
+void returnLanes(const Context& context, MaskFrame& frame, const LoopFrame* loop)
 {
     for (auto* outer = frame.parent; outer != nullptr; outer = outer->parent)
-        Lanes::clearWhere(outer->mask, frame.mask, stride);
+        removeLanes(context, *outer, frame);
 
     for (auto* enclosing = loop; enclosing != nullptr; enclosing = enclosing->outer)
-        Lanes::clearWhere(enclosing->live, frame.mask, stride);
+        removeLanes(context, *enclosing->live, frame);
 
-    Lanes::fill(frame.mask, 0u, stride);
+    clearFrame(context, frame);
 }
 
 bool isLabelled(const Context& context, const Plan::Step& clause, Word selector)
@@ -623,7 +880,7 @@ void findUnlabelled(const Context& context,
     const auto& plan = context.plan;
     const auto& clauses = plan.block(step.body);
 
-    for (auto lane = 0; lane < context.stride; ++lane)
+    for (auto lane = 0; lane < context.computedLanes; ++lane)
     {
         auto named = false;
 
@@ -659,15 +916,16 @@ void runSwitch(const Context& context,
         const auto& clause = plan.step(plan.blockStep(position));
         evaluateStep(context, clause);
 
-        for (auto lane = 0; lane < context.stride; ++lane)
+        auto clauseLane = [&](int lane)
         {
             auto taken = isLabelled(context, clause, selector[lane]);
             auto byDefault = clause.isDefault ? unlabelled[lane] : Word {0};
-            clauseFrame.mask[lane] =
-                frame.mask[lane] & (Lanes::maskOf(taken) | byDefault);
-        }
+            return frame.mask[lane] & (Lanes::maskOf(taken) | byDefault);
+        };
 
-        if (Lanes::anyActive(clauseFrame.mask, context.stride))
+        clauseFrame.state = buildMask(context, clauseFrame.mask, clauseLane);
+
+        if (!clauseFrame.hasNone())
             runBlock(context, clause.body, clauseFrame, depth + 1, loop);
     }
 }
@@ -681,8 +939,27 @@ void runCall(const Context& context,
     evaluateStep(context, step);
 
     auto body = MaskFrame {statementFrame(context, depth, 0), nullptr};
-    Lanes::copy(body.mask, frame.mask, context.stride);
+    copyFrame(context, body, frame);
     runBlock(context, step.body, body, depth + 1, nullptr);
+}
+
+void beginIteration(const Context& context,
+                    const Word* condition,
+                    MaskFrame& live,
+                    MaskFrame& iteration)
+{
+    auto* liveMask = live.mask;
+    auto* iterationMask = iteration.mask;
+
+    auto advance = [=](int lane)
+    {
+        auto mask = liveMask[lane] & condition[lane];
+        iterationMask[lane] = mask;
+        return mask;
+    };
+
+    live.state = buildMask(context, liveMask, advance);
+    iteration.state = live.state;
 }
 
 void runLoop(const Context& context,
@@ -691,29 +968,27 @@ void runLoop(const Context& context,
              int depth,
              const LoopFrame* enclosing)
 {
-    auto stride = context.stride;
-    auto* live = statementFrame(context, depth, 0);
+    auto live = MaskFrame {statementFrame(context, depth, 0), nullptr};
     auto iteration = MaskFrame {statementFrame(context, depth, 1), &frame};
-    auto loop = LoopFrame {&iteration, live, enclosing};
+    auto loop = LoopFrame {&iteration, &live, enclosing};
     const auto* condition = context.lanes(context.plan.node(step.value));
 
-    Lanes::copy(live, frame.mask, stride);
+    copyFrame(context, live, frame);
 
-    for (;;)
+    while (!live.hasNone())
     {
         evaluateStep(context, step);
-        Lanes::intersect(live, live, condition, stride);
+        beginIteration(context, condition, live, iteration);
 
-        if (!Lanes::anyActive(live, stride))
+        if (live.hasNone())
             return;
 
-        Lanes::copy(iteration.mask, live, stride);
         runBlock(context, step.body, iteration, depth + 1, &loop);
 
-        if (step.continuing < 0 || !Lanes::anyActive(live, stride))
+        if (step.continuing < 0 || live.hasNone())
             continue;
 
-        Lanes::copy(iteration.mask, live, stride);
+        copyFrame(context, iteration, live);
         runBlock(context, step.continuing, iteration, depth + 1, &loop);
     }
 }
@@ -742,8 +1017,7 @@ void runBlock(const Context& context,
             case StatementKind::If:
                 runBranch(context, step, frame, depth, loop);
 
-                if (step.bodiesJumpOut
-                    && !Lanes::anyActive(frame.mask, context.stride))
+                if (step.bodiesJumpOut && frame.hasNone())
                     return;
 
                 break;
@@ -751,8 +1025,7 @@ void runBlock(const Context& context,
             case StatementKind::Loop:
                 runLoop(context, step, frame, depth, loop);
 
-                if (step.bodiesJumpOut
-                    && !Lanes::anyActive(frame.mask, context.stride))
+                if (step.bodiesJumpOut && frame.hasNone())
                     return;
 
                 break;
@@ -760,18 +1033,17 @@ void runBlock(const Context& context,
             case StatementKind::Switch:
                 runSwitch(context, step, frame, depth, loop);
 
-                if (step.bodiesJumpOut
-                    && !Lanes::anyActive(frame.mask, context.stride))
+                if (step.bodiesJumpOut && frame.hasNone())
                     return;
 
                 break;
 
             case StatementKind::Break:
-                leaveLoop(frame, loop, true, context.stride);
+                leaveLoop(context, frame, loop, true);
                 return;
 
             case StatementKind::Continue:
-                leaveLoop(frame, loop, false, context.stride);
+                leaveLoop(context, frame, loop, false);
                 return;
 
             case StatementKind::BreakIf:
@@ -779,7 +1051,7 @@ void runBlock(const Context& context,
                 return;
 
             case StatementKind::Return:
-                returnLanes(frame, loop, context.stride);
+                returnLanes(context, frame, loop);
                 return;
 
             case StatementKind::Call:

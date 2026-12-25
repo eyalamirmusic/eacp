@@ -7,10 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <source_location>
+#include <span>
 #include <string>
 
 // WGSL's f16 on the CPU executor. Every f16 operation is computed in float and
@@ -794,6 +796,317 @@ auto tRefusals = test("Float16/aHalfSlotTakesOnlyAHalfBinding") = []
     asHalves.set(input, halves);
     asHalves.set(output, halves);
     check(executor.dispatch(asHalves, 4));
+};
+
+constexpr auto halfPatterns = 65536u;
+
+Vector<std::uint32_t> rowBitPatterns()
+{
+    auto patterns = Vector<std::uint32_t> {};
+
+    auto addAround = [&](std::uint32_t bits)
+    {
+        for (auto offset = 0u; offset < 5u; ++offset)
+            for (auto sign: {0u, 0x80000000u})
+                patterns.add((bits + offset - 2u) ^ sign);
+    };
+
+    for (auto half = 0u; half < halfPatterns / 2u; ++half)
+    {
+        auto low = std::bit_cast<std::uint32_t>(widenHalf((std::uint16_t) half));
+        auto high =
+            std::bit_cast<std::uint32_t>(widenHalf((std::uint16_t) (half + 1u)));
+        addAround(low);
+        addAround(low + (high - low) / 2u);
+    }
+
+    for (auto limit: {0x00000000u,
+                      0x00800000u,
+                      0x33000000u,
+                      0x33800000u,
+                      0x387fe000u,
+                      0x387ff000u,
+                      0x38800000u,
+                      0x477fe000u,
+                      0x477ff000u,
+                      0x47800000u,
+                      0x7f7fffffu,
+                      0x7f800000u,
+                      0x7fc00000u,
+                      0x7fffffffu})
+        addAround(limit);
+
+    for (auto exponent = 0u; exponent < 256u; ++exponent)
+        addAround(exponent << 23u);
+
+    auto state = 0x9e3779b9u;
+
+    for (auto i = 0; i < 1 << 20; ++i)
+    {
+        state ^= state << 13u;
+        state ^= state >> 17u;
+        state ^= state << 5u;
+        patterns.add(state);
+    }
+
+    return patterns;
+}
+
+auto tWidenedRows = test("Float16/aRowOfHalvesWidensAsEachDoesAlone") = []
+{
+    auto words = Vector<std::uint32_t> {};
+
+    for (auto half = 0u; half < halfPatterns; ++half)
+        words.add(half);
+
+    auto narrowed = filled((int) halfPatterns, halfSentinel);
+    widenHalves(words.data(), words.size());
+    narrowToHalves(narrowed.data(), words.data(), words.size());
+
+    auto failures = 0;
+
+    for (auto half = 0u; half < halfPatterns; ++half)
+    {
+        auto alone = widenHalf((std::uint16_t) half);
+        failures += words[(int) half] != std::bit_cast<std::uint32_t>(alone);
+        failures += narrowed[(int) half] != narrowToHalf(alone);
+    }
+
+    check(failures == 0);
+};
+
+auto tNarrowedRows = test("Float16/aRowOfFloatsNarrowsAndRoundsAsEachDoesAlone") = []
+{
+    auto patterns = rowBitPatterns();
+    auto narrowed = filled(patterns.size(), halfSentinel);
+    auto rounded = patterns;
+
+    narrowToHalves(narrowed.data(), patterns.data(), patterns.size());
+    roundToHalves(rounded.data(), rounded.size());
+
+    auto failures = 0;
+
+    for (auto i = 0; i < patterns.size(); ++i)
+    {
+        auto value = std::bit_cast<float>(patterns[i]);
+        failures += narrowed[i] != narrowToHalf(value);
+        failures += rounded[i] != std::bit_cast<std::uint32_t>(quantizeToF16(value));
+    }
+
+    check(failures == 0);
+};
+
+auto tShortRows = test("Float16/aShortRowConvertsItsLanesAndNoOthers") = []
+{
+    constexpr auto capacity = 40;
+    constexpr auto wordSentinel = 0xdeadbeefu;
+
+    for (auto count = 0; count < capacity; ++count)
+    {
+        auto widenedRow = filled(capacity, wordSentinel);
+        auto roundedRow = filled(capacity, wordSentinel);
+        auto narrowedRow = filled(capacity, halfSentinel);
+        auto source = filled(capacity, 0u);
+
+        for (auto lane = 0; lane < capacity; ++lane)
+            source[lane] = std::bit_cast<std::uint32_t>(0.1f * (float) (lane + 1));
+
+        for (auto lane = 0; lane < count; ++lane)
+        {
+            widenedRow[lane] = narrowToHalf(std::bit_cast<float>(source[lane]));
+            roundedRow[lane] = source[lane];
+        }
+
+        widenHalves(widenedRow.data(), count);
+        roundToHalves(roundedRow.data(), count);
+        narrowToHalves(narrowedRow.data(), source.data(), count);
+
+        for (auto lane = 0; lane < capacity; ++lane)
+        {
+            auto value = std::bit_cast<float>(source[lane]);
+            auto converted = lane < count;
+            auto half = std::bit_cast<std::uint32_t>(quantizeToF16(value));
+
+            check(widenedRow[lane] == (converted ? half : wordSentinel));
+            check(roundedRow[lane] == (converted ? half : wordSentinel));
+            check(narrowedRow[lane]
+                  == (converted ? narrowToHalf(value) : halfSentinel));
+        }
+    }
+};
+
+constexpr auto storeThreads = 1500;
+constexpr auto storeElementCount = 3000;
+
+using StoreIndex = std::uint32_t (*)(std::uint32_t thread);
+using StoreMask = bool (*)(std::uint32_t thread);
+
+Vector<float> storedFloats()
+{
+    auto values = Vector<float> {};
+    auto state = 0x2545f491u;
+
+    for (auto element = 0; element < storeThreads * 4; ++element)
+    {
+        state ^= state << 13u;
+        state ^= state >> 17u;
+        state ^= state << 5u;
+        auto bits = element % 5 == 0 ? state : 0x32000000u + state % 0x16000000u;
+        values.add(std::bit_cast<float>(bits));
+    }
+
+    return values;
+}
+
+// A width of 1 writes the element the index names, a wider one the record.
+void writeHalves(ShaderBuilder& builder,
+                 const HalfOutputBuffer& output,
+                 const UInt& index,
+                 const InputBuffer& values,
+                 const UInt& id,
+                 int width)
+{
+    auto first = id * 4u;
+    auto at = [&](unsigned component) { return toHalf(values[first + component]); };
+
+    if (width == 1)
+        builder.write(output, index, at(0u));
+    else if (width == 2)
+        builder.write(output, index, half2(at(0u), at(1u)));
+    else if (width == 3)
+        builder.write(output, index, half3(at(0u), at(1u), at(2u)));
+    else
+        builder.write(output, index, half4(at(0u), at(1u), at(2u), at(3u)));
+}
+
+struct StoreCase
+{
+    void run(const std::string& name) const
+    {
+        for (const auto& options: batchings)
+            for (auto shift = 0; shift < 2; ++shift)
+                runShifted(name, options, shift);
+    }
+
+    // The binding starts `shift` halves into the storage and ends before it does.
+    void runShifted(const std::string& name,
+                    const PlanOptions& options,
+                    int shift) const
+    {
+        auto builder = ShaderBuilder {};
+        auto values = builder.inputBuffer();
+        auto indices = builder.uintInputBuffer();
+        auto active = builder.uintInputBuffer();
+        auto output = builder.halfOutputBuffer();
+        auto id = builder.threadId();
+        auto element =
+            scale > 0u ? id * scale + offset : UInt {indices[id] + offset};
+        auto write = [&]
+        { writeHalves(builder, output, element, values, id, width); };
+
+        if (mask != nullptr)
+            builder.ifThen(active[id] != 0u, write);
+        else
+            write();
+
+        auto executor = Executor {builder.graph(), options};
+        check(executor.isValid(), executor.reason());
+
+        auto floats = storedFloats();
+        auto indexWords = Vector<std::uint32_t> {};
+        auto activeWords = Vector<std::uint32_t> {};
+
+        for (auto thread = 0u; thread < (unsigned) storeThreads; ++thread)
+        {
+            indexWords.add(index != nullptr ? index(thread) : 0u);
+            activeWords.add(mask == nullptr || mask(thread) ? 1u : 0u);
+        }
+
+        auto written = filled(storeElementCount + 8, halfSentinel);
+        auto expected = written;
+        auto bound =
+            std::span {written.data() + shift, (std::size_t) storeElementCount};
+
+        auto bindings = Bindings {};
+        bindings.set(values, floats);
+        bindings.set(indices, indexWords);
+        bindings.set(active, activeWords);
+        bindings.set(output, bound);
+        check(executor.dispatch(bindings, storeThreads), name);
+
+        for (auto thread = 0u; thread < (unsigned) storeThreads; ++thread)
+        {
+            if (activeWords[(int) thread] == 0u)
+                continue;
+
+            auto base = scale > 0u ? thread * scale : indexWords[(int) thread];
+            auto record = (base + offset) * (unsigned) width;
+
+            for (auto component = 0u; component < (unsigned) width; ++component)
+                if (record + component < (unsigned) storeElementCount)
+                    expected[(int) (record + component) + shift] =
+                        halfBits(floats[(int) (thread * 4u + component)]);
+        }
+
+        auto failures = 0;
+
+        for (auto half = 0; half < written.size(); ++half)
+            failures += written[half] != expected[half];
+
+        check(failures == 0,
+              Strings::format("{}, width {}, shift {}: {} halves differ",
+                              name,
+                              width,
+                              shift,
+                              failures));
+    }
+
+    // A scale of 0 takes each thread's index from a buffer instead.
+    unsigned scale = 0u;
+    unsigned offset = 0u;
+    StoreIndex index = nullptr;
+    StoreMask mask = nullptr;
+    int width = 1;
+};
+
+const auto storeMasks = std::array<StoreMask, 5> {
+    nullptr,
+    [](std::uint32_t thread) { return thread % 2u == 1u; },
+    [](std::uint32_t thread) { return thread % 7u < 3u; },
+    [](std::uint32_t thread) { return thread / 200u % 2u == 0u; },
+    [](std::uint32_t thread) { return thread == 701u; }};
+
+auto tStoredRamps = test("Float16/aRampOfHalvesStoresAsEachLaneDoesAlone") = []
+{
+    for (auto mask: storeMasks)
+        for (auto scale: {1u, 2u, 3u, 4u, 5u})
+            for (auto offset: {0u, 1u, 2990u, 0u - 37u, 0u - 38u})
+                for (auto width: {1, 2, 3, 4})
+                    StoreCase {scale, offset, nullptr, mask, width}.run(
+                        Strings::format("scale {}, offset {}", scale, offset));
+};
+
+auto tScatteredStores =
+    test("Float16/scatteredHalvesStoreInLaneOrderBesideUntouchedOnes") = []
+{
+    struct Pattern
+    {
+        const char* name;
+        StoreIndex index;
+    };
+
+    const auto patterns = std::array<Pattern, 6> {
+        {{"contiguous", [](std::uint32_t thread) { return thread; }},
+         {"clipped", [](std::uint32_t thread) { return thread + 2400u; }},
+         {"wrapping", [](std::uint32_t thread) { return thread - 99u; }},
+         {"scattered", [](std::uint32_t thread) { return thread * 1237u % 4001u; }},
+         {"duplicated", [](std::uint32_t thread) { return thread * 7u % 11u * 2u; }},
+         {"constant", [](std::uint32_t) { return 5u; }}}};
+
+    for (const auto& pattern: patterns)
+        for (auto mask: storeMasks)
+            for (auto width: {1, 2, 3, 4})
+                StoreCase {0u, 0u, pattern.index, mask, width}.run(pattern.name);
 };
 
 auto tNoAllocation = test("Float16/aDispatchAfterTheFirstAllocatesNothing") = []

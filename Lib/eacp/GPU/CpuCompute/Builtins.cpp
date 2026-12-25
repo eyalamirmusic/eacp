@@ -1,5 +1,6 @@
 #include "Helpers.h"
 #include "Interpreter.h"
+#include "SimdMath.h"
 
 #include <climits>
 #include <cmath>
@@ -50,29 +51,29 @@ float builtinFma(float a, float b, float c)
     return std::fma(a, b, c);
 }
 
-std::int32_t builtinIntFromFloat(float x)
+float builtinValueOrZero(float x, Word mask)
 {
-    if (x != x)
-        return 0;
-
-    if (x >= 2147483648.f)
-        return INT_MAX;
-
-    if (x <= -2147483648.f)
-        return INT_MIN;
-
-    return static_cast<std::int32_t>(x);
+    return toFloat(toWord(x) & mask);
 }
 
-std::uint32_t builtinUIntFromFloat(float x)
+Word builtinIntFromFloat(float x)
 {
-    if (!(x > 0.f))
-        return 0u;
+    constexpr auto limit = 0x1p31f;
+    auto above = Lanes::maskOf(x >= limit);
+    auto below = Lanes::maskOf(x < -limit);
+    auto inRange = Lanes::maskOf(x >= -limit) & ~above;
+    auto truncated = static_cast<std::int32_t>(builtinValueOrZero(x, inRange));
 
-    if (x >= 4294967296.f)
-        return UINT_MAX;
+    return Lanes::fromSigned(truncated) | (above & Lanes::fromSigned(INT_MAX))
+           | (below & Lanes::fromSigned(INT_MIN));
+}
 
-    return static_cast<std::uint32_t>(x);
+Word builtinUIntFromFloat(float x)
+{
+    auto above = Lanes::maskOf(x >= 0x1p32f);
+    auto inRange = Lanes::maskOf(x > 0.f) & ~above;
+
+    return static_cast<Word>(builtinValueOrZero(x, inRange)) | above;
 }
 
 template <typename Function>
@@ -81,7 +82,7 @@ void builtinMap(const Context& context, const Plan::Node& node, Function functio
     for (auto component = 0; component < node.components; ++component)
         Lanes::mapFloats(context.lanes(node, component),
                          context.operand(node, 0, component),
-                         context.stride,
+                         context.computedLanes,
                          function);
 }
 
@@ -92,7 +93,7 @@ void builtinZip(const Context& context, const Plan::Node& node, Function functio
         Lanes::zipFloats(context.lanes(node, component),
                          context.operand(node, 0, component),
                          context.operand(node, 1, component),
-                         context.stride,
+                         context.computedLanes,
                          function);
 }
 
@@ -104,7 +105,7 @@ void builtinZip3(const Context& context, const Plan::Node& node, Function functi
                           context.operand(node, 0, component),
                           context.operand(node, 1, component),
                           context.operand(node, 2, component),
-                          context.stride,
+                          context.computedLanes,
                           function);
 }
 
@@ -114,7 +115,7 @@ void builtinWords(const Context& context, const Plan::Node& node, Function funct
     for (auto component = 0; component < node.components; ++component)
         Lanes::mapWords(context.lanes(node, component),
                         context.operand(node, 0, component),
-                        context.stride,
+                        context.computedLanes,
                         function);
 }
 
@@ -127,7 +128,7 @@ void builtinZipWords(const Context& context,
         Lanes::zipWords(context.lanes(node, component),
                         context.operand(node, 0, component),
                         context.operand(node, 1, component),
-                        context.stride,
+                        context.computedLanes,
                         function);
 }
 
@@ -140,8 +141,20 @@ void builtinZipSigned(const Context& context,
         Lanes::zipSigned(context.lanes(node, component),
                          context.operand(node, 0, component),
                          context.operand(node, 1, component),
-                         context.stride,
+                         context.computedLanes,
                          function);
+}
+
+using BuiltinRowFunction = void (*)(Word*, const Word*, int);
+
+void builtinMapRows(const Context& context,
+                    const Plan::Node& node,
+                    BuiltinRowFunction function)
+{
+    for (auto component = 0; component < node.components; ++component)
+        function(context.lanes(node, component),
+                 context.operand(node, 0, component),
+                 context.computedLanes);
 }
 
 void builtinUnaryMath(const Context& context, const Plan::Node& node)
@@ -149,10 +162,10 @@ void builtinUnaryMath(const Context& context, const Plan::Node& node)
     switch ((MathFunction) node.sub)
     {
         case MathFunction::Sin:
-            builtinMap(context, node, [](float x) { return std::sin(x); });
+            builtinMapRows(context, node, SimdMath::sin);
             return;
         case MathFunction::Cos:
-            builtinMap(context, node, [](float x) { return std::cos(x); });
+            builtinMapRows(context, node, SimdMath::cos);
             return;
         case MathFunction::Tan:
             builtinMap(context, node, [](float x) { return std::tan(x); });
@@ -173,7 +186,7 @@ void builtinUnaryMath(const Context& context, const Plan::Node& node)
             builtinMap(context, node, [](float x) { return std::cosh(x); });
             return;
         case MathFunction::Tanh:
-            builtinMap(context, node, [](float x) { return std::tanh(x); });
+            builtinMapRows(context, node, SimdMath::tanh);
             return;
         case MathFunction::Asinh:
             builtinMap(context, node, [](float x) { return std::asinh(x); });
@@ -185,16 +198,16 @@ void builtinUnaryMath(const Context& context, const Plan::Node& node)
             builtinMap(context, node, [](float x) { return std::atanh(x); });
             return;
         case MathFunction::Exp:
-            builtinMap(context, node, [](float x) { return std::exp(x); });
+            builtinMapRows(context, node, SimdMath::exp);
             return;
         case MathFunction::Exp2:
-            builtinMap(context, node, [](float x) { return std::exp2(x); });
+            builtinMapRows(context, node, SimdMath::exp2);
             return;
         case MathFunction::Log:
-            builtinMap(context, node, [](float x) { return std::log(x); });
+            builtinMapRows(context, node, SimdMath::log);
             return;
         case MathFunction::Log2:
-            builtinMap(context, node, [](float x) { return std::log2(x); });
+            builtinMapRows(context, node, SimdMath::log2);
             return;
         case MathFunction::Log10:
             builtinMap(context, node, [](float x) { return std::log10(x); });
@@ -262,40 +275,64 @@ OutputLanes builtinOutput(const Context& context, const Plan::Node& node, int wi
     return output;
 }
 
-float builtinDotAt(const VectorLanes& a, const VectorLanes& b, int width, int lane)
+void builtinDot(
+    Word* out, const VectorLanes& a, const VectorLanes& b, int width, int count)
 {
-    auto sum = toFloat(a.component[0][lane]) * toFloat(b.component[0][lane]);
-
-    for (auto component = 1; component < width; ++component)
-        sum = sum
-              + toFloat(a.component[component][lane])
-                    * toFloat(b.component[component][lane]);
-
-    return sum;
+    for (auto component = 0; component < width; ++component)
+        Lanes::accumulateProduct(
+            out, a.component[component], b.component[component], component, count);
 }
 
-float builtinDistanceAt(const VectorLanes& a,
-                        const VectorLanes& b,
-                        int width,
-                        int lane)
+void builtinSquaredDistance(
+    Word* out, const VectorLanes& a, const VectorLanes& b, int width, int count)
 {
-    auto sum = 0.f;
-
-    for (auto component = 0; component < width; ++component)
+    auto squaredDifference = [](float x, float y)
     {
-        auto difference = toFloat(a.component[component][lane])
-                          - toFloat(b.component[component][lane]);
-        sum =
-            component == 0 ? difference * difference : sum + difference * difference;
-    }
+        auto difference = x - y;
+        return difference * difference;
+    };
 
-    return std::sqrt(sum);
+    Lanes::zipFloats(out, a.component[0], b.component[0], count, squaredDifference);
+
+    for (auto component = 1; component < width; ++component)
+        Lanes::updateFloats(out,
+                            a.component[component],
+                            b.component[component],
+                            count,
+                            [&](float sum, float x, float y)
+                            { return sum + squaredDifference(x, y); });
+}
+
+void builtinCopyFirstRow(const OutputLanes& out, int width, int count)
+{
+    for (auto component = 1; component < width; ++component)
+        Lanes::copy(out.component[component], out.component[0], count);
+}
+
+void builtinCrossRow(Word* out,
+                     const VectorLanes& a,
+                     const VectorLanes& b,
+                     int first,
+                     int second,
+                     int count)
+{
+    Lanes::zipFloats(out,
+                     a.component[first],
+                     b.component[second],
+                     count,
+                     [](float x, float y) { return x * y; });
+    Lanes::updateFloats(out,
+                        a.component[second],
+                        b.component[first],
+                        count,
+                        [](float product, float x, float y)
+                        { return product - x * y; });
 }
 
 void builtinGeometric(const Context& context, const Plan::Node& node)
 {
     auto width = static_cast<int>(node.order);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
     auto a = builtinVector(context, node, 0, width);
 
     switch (node.op)
@@ -303,21 +340,15 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
         case Op::Dot:
         {
             auto b = builtinVector(context, node, 1, width);
-            auto* out = context.lanes(node, 0);
-
-            for (auto lane = 0; lane < stride; ++lane)
-                out[lane] = toWord(builtinDotAt(a, b, width, lane));
-
+            builtinDot(context.lanes(node, 0), a, b, width, count);
             return;
         }
 
         case Op::Length:
         {
             auto* out = context.lanes(node, 0);
-
-            for (auto lane = 0; lane < stride; ++lane)
-                out[lane] = toWord(std::sqrt(builtinDotAt(a, a, width, lane)));
-
+            builtinDot(out, a, a, width, count);
+            Lanes::updateFloats(out, count, [](float x) { return std::sqrt(x); });
             return;
         }
 
@@ -325,25 +356,23 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
         {
             auto b = builtinVector(context, node, 1, width);
             auto* out = context.lanes(node, 0);
-
-            for (auto lane = 0; lane < stride; ++lane)
-                out[lane] = toWord(builtinDistanceAt(a, b, width, lane));
-
+            builtinSquaredDistance(out, a, b, width, count);
+            Lanes::updateFloats(out, count, [](float x) { return std::sqrt(x); });
             return;
         }
 
         case Op::Normalize:
         {
             auto out = builtinOutput(context, node, width);
+            builtinDot(out.component[0], a, a, width, count);
+            Lanes::updateFloats(out.component[0], count, builtinRsqrt);
+            builtinCopyFirstRow(out, width, count);
 
-            for (auto lane = 0; lane < stride; ++lane)
-            {
-                auto scale = builtinRsqrt(builtinDotAt(a, a, width, lane));
-
-                for (auto component = 0; component < width; ++component)
-                    out.component[component][lane] =
-                        toWord(toFloat(a.component[component][lane]) * scale);
-            }
+            for (auto component = 0; component < width; ++component)
+                Lanes::updateFloats(out.component[component],
+                                    a.component[component],
+                                    count,
+                                    [](float scale, float x) { return x * scale; });
 
             return;
         }
@@ -352,21 +381,9 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
         {
             auto b = builtinVector(context, node, 1, 3);
             auto out = builtinOutput(context, node, 3);
-
-            for (auto lane = 0; lane < stride; ++lane)
-            {
-                auto ax = toFloat(a.component[0][lane]);
-                auto ay = toFloat(a.component[1][lane]);
-                auto az = toFloat(a.component[2][lane]);
-                auto bx = toFloat(b.component[0][lane]);
-                auto by = toFloat(b.component[1][lane]);
-                auto bz = toFloat(b.component[2][lane]);
-
-                out.component[0][lane] = toWord(ay * bz - az * by);
-                out.component[1][lane] = toWord(az * bx - ax * bz);
-                out.component[2][lane] = toWord(ax * by - ay * bx);
-            }
-
+            builtinCrossRow(out.component[0], a, b, 1, 2, count);
+            builtinCrossRow(out.component[1], a, b, 2, 0, count);
+            builtinCrossRow(out.component[2], a, b, 0, 1, count);
             return;
         }
 
@@ -374,16 +391,16 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
         {
             auto normal = builtinVector(context, node, 1, width);
             auto out = builtinOutput(context, node, width);
+            builtinDot(out.component[0], normal, a, width, count);
+            builtinCopyFirstRow(out, width, count);
 
-            for (auto lane = 0; lane < stride; ++lane)
-            {
-                auto twice = 2.f * builtinDotAt(normal, a, width, lane);
-
-                for (auto component = 0; component < width; ++component)
-                    out.component[component][lane] =
-                        toWord(toFloat(a.component[component][lane])
-                               - twice * toFloat(normal.component[component][lane]));
-            }
+            for (auto component = 0; component < width; ++component)
+                Lanes::updateFloats(out.component[component],
+                                    a.component[component],
+                                    normal.component[component],
+                                    count,
+                                    [](float cosine, float incident, float n)
+                                    { return incident - 2.f * cosine * n; });
 
             return;
         }
@@ -393,24 +410,23 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
             auto normal = builtinVector(context, node, 1, width);
             const auto* etas = context.operand(node, 2, 0);
             auto out = builtinOutput(context, node, width);
+            builtinDot(out.component[0], normal, a, width, count);
+            builtinCopyFirstRow(out, width, count);
 
-            for (auto lane = 0; lane < stride; ++lane)
+            auto refract = [](float cosine, float incident, float n, float eta)
             {
-                auto eta = toFloat(etas[lane]);
-                auto cosine = builtinDotAt(normal, a, width, lane);
                 auto k = 1.f - eta * eta * (1.f - cosine * cosine);
+                auto refracted = eta * incident - (eta * cosine + std::sqrt(k)) * n;
+                return toFloat(toWord(refracted) & ~Lanes::maskOf(k < 0.f));
+            };
 
-                for (auto component = 0; component < width; ++component)
-                {
-                    auto incident = toFloat(a.component[component][lane]);
-                    auto n = toFloat(normal.component[component][lane]);
-                    auto refracted =
-                        eta * incident - (eta * cosine + std::sqrt(k)) * n;
-
-                    out.component[component][lane] =
-                        toWord(k < 0.f ? 0.f : refracted);
-                }
-            }
+            for (auto component = 0; component < width; ++component)
+                Lanes::updateFloats(out.component[component],
+                                    a.component[component],
+                                    normal.component[component],
+                                    etas,
+                                    count,
+                                    refract);
 
             return;
         }
@@ -420,17 +436,15 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
             auto incident = builtinVector(context, node, 1, width);
             auto reference = builtinVector(context, node, 2, width);
             auto out = builtinOutput(context, node, width);
+            builtinDot(out.component[0], reference, incident, width, count);
+            builtinCopyFirstRow(out, width, count);
 
-            for (auto lane = 0; lane < stride; ++lane)
-            {
-                auto facing = builtinDotAt(reference, incident, width, lane) < 0.f;
-
-                for (auto component = 0; component < width; ++component)
-                {
-                    auto n = toFloat(a.component[component][lane]);
-                    out.component[component][lane] = toWord(facing ? n : -n);
-                }
-            }
+            for (auto component = 0; component < width; ++component)
+                Lanes::updateFloats(out.component[component],
+                                    a.component[component],
+                                    count,
+                                    [](float cosine, float n)
+                                    { return cosine < 0.f ? n : -n; });
 
             return;
         }
@@ -449,7 +463,7 @@ void builtinTranspose(const Context& context, const Plan::Node& node)
         for (auto row = 0; row < columns; ++row)
             Lanes::copy(context.lanes(node, column * columns + row),
                         context.operand(node, 0, row * rows + column),
-                        context.stride);
+                        context.computedLanes);
 }
 
 struct MatrixLanes
@@ -528,9 +542,9 @@ void builtinDeterminant(const Context& context, const Plan::Node& node)
         matrix.element[index] = context.operand(node, 0, index);
 
     auto* out = context.lanes(node, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
-    for (auto lane = 0; lane < stride; ++lane)
+    for (auto lane = 0; lane < count; ++lane)
         out[lane] = toWord(builtinDeterminantAt(matrix, lane));
 }
 
@@ -540,9 +554,9 @@ void builtinUnpack(const Context& context, const Plan::Node& node, Function func
     auto width = static_cast<int>(node.components);
     auto out = builtinOutput(context, node, width);
     const auto* bits = context.operand(node, 0, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
-    for (auto lane = 0; lane < stride; ++lane)
+    for (auto lane = 0; lane < count; ++lane)
     {
         auto values = function(bits[lane]);
 
@@ -557,7 +571,7 @@ void builtinRead(const Context& context, const Plan::Node& node, Function functi
     Lanes::zipWords(context.lanes(node, 0),
                     context.operand(node, 0, 0),
                     context.operand(node, 1, 0),
-                    context.stride,
+                    context.computedLanes,
                     [function](Word bits, Word position)
                     { return toWord(function(bits, position)); });
 }
@@ -569,9 +583,9 @@ void builtinPackFloat2(const Context& context,
 {
     auto values = builtinVector(context, node, 0, 2);
     auto* out = context.lanes(node, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
-    for (auto lane = 0; lane < stride; ++lane)
+    for (auto lane = 0; lane < count; ++lane)
         out[lane] = function(HelperFloat2 {toFloat(values.component[0][lane]),
                                            toFloat(values.component[1][lane])});
 }
@@ -583,9 +597,9 @@ void builtinPackFloat4(const Context& context,
 {
     auto values = builtinVector(context, node, 0, 4);
     auto* out = context.lanes(node, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
-    for (auto lane = 0; lane < stride; ++lane)
+    for (auto lane = 0; lane < count; ++lane)
         out[lane] = function(HelperFloat4 {toFloat(values.component[0][lane]),
                                            toFloat(values.component[1][lane]),
                                            toFloat(values.component[2][lane]),
@@ -619,14 +633,14 @@ void builtinExtractField(const Context& context,
 {
     const auto* offsets = context.operand(node, 1, 0);
     const auto* counts = context.operand(node, 2, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
     for (auto component = 0; component < node.components; ++component)
     {
         auto* out = context.lanes(node, component);
         const auto* values = context.operand(node, 0, component);
 
-        for (auto lane = 0; lane < stride; ++lane)
+        for (auto lane = 0; lane < count; ++lane)
             out[lane] = function(values[lane], offsets[lane], counts[lane]);
     }
 }
@@ -635,7 +649,7 @@ void builtinInsertField(const Context& context, const Plan::Node& node)
 {
     const auto* offsets = context.operand(node, 2, 0);
     const auto* counts = context.operand(node, 3, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
     for (auto component = 0; component < node.components; ++component)
     {
@@ -643,7 +657,7 @@ void builtinInsertField(const Context& context, const Plan::Node& node)
         const auto* values = context.operand(node, 0, component);
         const auto* newBits = context.operand(node, 1, component);
 
-        for (auto lane = 0; lane < stride; ++lane)
+        for (auto lane = 0; lane < count; ++lane)
             out[lane] =
                 insertBits(values[lane], newBits[lane], offsets[lane], counts[lane]);
     }
@@ -653,9 +667,9 @@ void builtinPackInt8x4(const Context& context, const Plan::Node& node)
 {
     auto values = builtinVector(context, node, 0, 4);
     auto* out = context.lanes(node, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
-    for (auto lane = 0; lane < stride; ++lane)
+    for (auto lane = 0; lane < count; ++lane)
         out[lane] = packInt8x4(HelperInt4 {toSigned(values.component[0][lane]),
                                            toSigned(values.component[1][lane]),
                                            toSigned(values.component[2][lane]),
@@ -666,9 +680,9 @@ void builtinPackUInt8x4(const Context& context, const Plan::Node& node)
 {
     auto values = builtinVector(context, node, 0, 4);
     auto* out = context.lanes(node, 0);
-    auto stride = context.stride;
+    auto count = context.computedLanes;
 
-    for (auto lane = 0; lane < stride; ++lane)
+    for (auto lane = 0; lane < count; ++lane)
         out[lane] = packUInt8x4(HelperUInt4 {values.component[0][lane],
                                              values.component[1][lane],
                                              values.component[2][lane],
@@ -686,7 +700,7 @@ void builtinHelper(const Context& context, const Plan::Node& node)
             builtinMap(context, node, complementaryErrorFunction);
             return;
         case HelperFunction::SaturatingTanh:
-            builtinMap(context, node, saturatingTanh);
+            builtinMapRows(context, node, SimdMath::tanh);
             return;
         case HelperFunction::UnpackHalf2:
             builtinUnpack(context, node, unpackHalf2);
@@ -793,14 +807,14 @@ void builtinHelper(const Context& context, const Plan::Node& node)
 void builtinReduceMask(const Context& context, const Plan::Node& node, bool all)
 {
     auto* out = context.lanes(node, 0);
-    auto stride = context.stride;
-    Lanes::copy(out, context.operand(node, 0, 0), stride);
+    auto count = context.computedLanes;
+    Lanes::copy(out, context.operand(node, 0, 0), count);
 
     for (auto component = 1; component < static_cast<int>(node.order); ++component)
     {
         const auto* mask = context.operand(node, 0, component);
 
-        for (auto lane = 0; lane < stride; ++lane)
+        for (auto lane = 0; lane < count; ++lane)
             out[lane] = all ? out[lane] & mask[lane] : out[lane] | mask[lane];
     }
 }
@@ -818,7 +832,7 @@ void evaluateCall(const Context& context, const Plan::Node& node)
             for (auto component = 0; component < node.components; ++component)
                 Lanes::copy(context.lanes(node, component),
                             context.operand(node, 0, component),
-                            context.stride);
+                            context.computedLanes);
             return;
 
         case Op::AbsS:
@@ -940,11 +954,9 @@ void evaluateCall(const Context& context, const Plan::Node& node)
             return;
 
         case Op::IntFromF:
-            builtinWords(
-                context,
-                node,
-                [](Word a)
-                { return Lanes::fromSigned(builtinIntFromFloat(toFloat(a))); });
+            builtinWords(context,
+                         node,
+                         [](Word a) { return builtinIntFromFloat(toFloat(a)); });
             return;
 
         case Op::UIntFromF:

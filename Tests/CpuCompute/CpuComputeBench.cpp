@@ -18,11 +18,13 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <string_view>
 
 // The CPU executor against the loop a person would have written instead: the
 // same arithmetic in the same order, compiled with the same flags (-O3, no
-// multiply-add contraction, no errno), so the two agree bit for bit and the
-// ratio is the interpreter's overhead and nothing else.
+// multiply-add contraction, no errno), so the two agree bit for bit, but for the
+// transcendentals: the executor's are vectorised and the loop's are std::'s, so
+// those agree within a tolerance.
 //
 // The stream kernels are the example apps' own (Apps/GPU/Compute and
 // Apps/GPU/AsyncCompute) over a million elements; BinKernel runs over the paths
@@ -44,6 +46,15 @@ using UInts = Vector<std::uint32_t>;
 
 volatile std::uint64_t gSink = 0;
 auto gMismatches = 0;
+auto gFilter = std::string {};
+auto gRowsSelected = 0;
+
+bool isSelected(std::string_view name)
+{
+    auto selected = Strings::contains(name, gFilter);
+    gRowsSelected += selected ? 1 : 0;
+    return selected;
+}
 
 struct Timing
 {
@@ -361,12 +372,13 @@ int crewSize()
 
 // The same kernel with its groups shared over every hardware thread, against
 // the same single-threaded hand-written loop.
-template <typename Bind>
+template <typename Bind, typename Match>
 void benchStreamOnThreads(const std::string& name,
                           Executor& executor,
                           Bind&& bind,
                           const Timing& handTime,
-                          const Floats& handWritten)
+                          const Floats& handWritten,
+                          Match&& match)
 {
     auto threads = crewSize();
     auto interpreted = Floats(streamCount);
@@ -386,15 +398,36 @@ void benchStreamOnThreads(const std::string& name,
              crewTime,
              handTime,
              crew.footprintBytes(),
-             sameBits(label.c_str(), interpreted, handWritten));
+             match(label.c_str(), interpreted, handWritten));
+}
+
+// Matches where element i differs by no more than toleranceAt(i).
+template <typename Tolerance>
+auto matchWithin(Tolerance toleranceAt)
+{
+    return [toleranceAt](const char* name, const Floats& a, const Floats& b)
+    {
+        for (auto i = 0; i < a.size(); ++i)
+            if (!(std::fabs((double) a[i] - (double) b[i]) <= toleranceAt(i)))
+                return reportIfDifferent(name, i, bitsOf(a[i]), bitsOf(b[i]));
+
+        return true;
+    };
 }
 
 // One stream kernel against its hand-written twin: both write a fresh output
-// of the same length, timed, and compared bit for bit.
-template <typename Kernel, typename Bind, typename Hand>
-void benchStream(
-    const char* name, PlanOptions options, Kernel& kernel, Bind&& bind, Hand&& hand)
+// of the same length, timed, and compared by `match`.
+template <typename Kernel, typename Bind, typename Hand, typename Match>
+void benchStream(const char* name,
+                 PlanOptions options,
+                 Kernel& kernel,
+                 Bind&& bind,
+                 Hand&& hand,
+                 Match&& match)
 {
+    if (!isSelected(name))
+        return;
+
     auto executor = Executor {kernel, options};
 
     if (!executor.isValid())
@@ -423,10 +456,10 @@ void benchStream(
              interpretedTime,
              handTime,
              executor.plan().footprintBytes(),
-             sameBits(name, interpreted, handWritten));
+             match(name, interpreted, handWritten));
 
     if (crewSize() > 1)
-        benchStreamOnThreads(name, executor, bind, handTime, handWritten);
+        benchStreamOnThreads(name, executor, bind, handTime, handWritten, match);
 }
 
 void benchStreams(PlanOptions options)
@@ -463,7 +496,10 @@ void benchStreams(PlanOptions options)
         [&](Bindings& bindings, Floats& output)
         { bindings.set(tone.output, output); },
         [&](Floats& output)
-        { handTone(output.data(), streamCount, frequencyA, sampleRate); });
+        { handTone(output.data(), streamCount, frequencyA, sampleRate); },
+        matchWithin(
+            [&](int i)
+            { return toneTolerance((float) i / sampleRate * frequencyA * twoPi); }));
 
     auto crossfade = CrossfadeKernel {};
     crossfade.blend = 0.3f;
@@ -482,7 +518,8 @@ void benchStreams(PlanOptions options)
         {
             handCrossfade(
                 toneA.data(), toneB.data(), output.data(), streamCount, 0.3f, 0.8f);
-        });
+        },
+        sameBits);
 
     auto blended = Floats(streamCount);
     handCrossfade(
@@ -505,7 +542,8 @@ void benchStreams(PlanOptions options)
                        output.data(),
                        streamCount,
                        (std::uint32_t) streamCount);
-        });
+        },
+        sameBits);
 
     auto mixKernel = MixKernel {};
     mixKernel.scale = 0.001f;
@@ -516,7 +554,903 @@ void benchStreams(PlanOptions options)
         mixKernel,
         [&](Bindings& bindings, Floats& output)
         { bindings.set(mixKernel.output, output); },
-        [&](Floats& output) { handMix(output.data(), streamCount, 0.001f, 0.9f); });
+        [&](Floats& output) { handMix(output.data(), streamCount, 0.001f, 0.9f); },
+        matchWithin([](int i) { return mixTolerance((float) i * 0.001f); }));
+}
+
+using Halves = Vector<std::uint16_t>;
+
+std::uint32_t scrambled(std::uint32_t value)
+{
+    value = (value ^ (value >> 16u)) * 2246822519u;
+    value = (value ^ (value >> 13u)) * 3266489917u;
+    return value ^ (value >> 16u);
+}
+
+UInts randomWords(int count, std::uint32_t seed)
+{
+    auto words = UInts(count);
+
+    for (auto i = 0; i < count; ++i)
+        words[i] = scrambled((std::uint32_t) i + seed * 2654435761u);
+
+    return words;
+}
+
+// Never exactly low, high or a tie between two whole numbers.
+Floats randomFloats(int count, float low, float high, std::uint32_t seed)
+{
+    auto words = randomWords(count, seed);
+    auto values = Floats(count);
+
+    for (auto i = 0; i < count; ++i)
+    {
+        auto unit = ((float) (words[i] >> 12u) + 0.37f) / (float) (1 << 20);
+        values[i] = low + (high - low) * unit;
+    }
+
+    return values;
+}
+
+struct ExactMatch
+{
+    bool operator()(const char* name, const Floats& a, const Floats& b) const
+    {
+        return sameBits(name, a, b);
+    }
+
+    bool operator()(const char* name, const UInts& a, const UInts& b) const
+    {
+        return sameWords(name, a, b);
+    }
+
+    bool operator()(const char* name, const Halves& a, const Halves& b) const
+    {
+        for (auto i = 0; i < a.size(); ++i)
+            if (a[i] != b[i])
+                return reportIfDifferent(name, i, a[i], b[i]);
+
+        return true;
+    }
+};
+
+struct TranscendentalMatch
+{
+    bool operator()(const char* name, const Floats& a, const Floats& b) const
+    {
+        for (auto i = 0; i < a.size(); ++i)
+            if (ulpsBetween(a[i], b[i]) > transcendentalToleranceUlps)
+                return reportIfDifferent(name, i, bitsOf(a[i]), bitsOf(b[i]));
+
+        return true;
+    }
+};
+
+struct RowSize
+{
+    int outputs = 0;
+    long long items = 0;
+};
+
+template <typename Element,
+          typename Match = ExactMatch,
+          typename Kernel,
+          typename Bind,
+          typename Interpret,
+          typename Hand>
+void benchOperation(const char* name,
+                    RowSize size,
+                    Kernel& kernel,
+                    Bind&& bind,
+                    Interpret&& interpret,
+                    Hand&& hand)
+{
+    if (!isSelected(name))
+        return;
+
+    auto executor = Executor {kernel};
+
+    if (!executor.isValid())
+    {
+        Console::print(
+            Strings::format("  {:<34} invalid plan: {}", name, executor.reason()));
+        ++gMismatches;
+        return;
+    }
+
+    auto interpreted = Vector<Element>(size.outputs);
+    auto handWritten = Vector<Element>(size.outputs);
+
+    auto bindings = Bindings {};
+    bind(bindings, interpreted);
+
+    auto interpretedTime =
+        timeRuns(noPreparation, [&] { interpret(executor, bindings); });
+    auto handTime = timeRuns(noPreparation, [&] { hand(handWritten); });
+
+    gSink += (std::uint64_t) (std::int64_t) interpreted[size.outputs / 3];
+    gSink += (std::uint64_t) (std::int64_t) handWritten[size.outputs / 3];
+
+    printRow(name,
+             size.items,
+             interpretedTime,
+             handTime,
+             executor.plan().footprintBytes(),
+             Match {}(name, interpreted, handWritten));
+}
+
+RowSize elements(int count)
+{
+    return {count, count};
+}
+
+auto dispatchOf(int threads)
+{
+    return [threads](Executor& executor, const Bindings& bindings)
+    { executor.dispatch(bindings, threads); };
+}
+
+constexpr auto vectorCount = streamCount / 4;
+
+struct MatrixVectorKernel final : ComputeKernel
+{
+    MatrixVectorKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, transform * vectors.read4(i));
+    }
+
+    Uniform<Float4x4> transform;
+    Uniform<InputBuffer> vectors;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(transform, vectors, output)
+};
+
+void benchMatrixVector()
+{
+    auto vectors = randomFloats(streamCount, -2.f, 2.f, 1);
+    auto matrix = randomFloats(16, -1.f, 1.f, 2);
+
+    auto kernel = MatrixVectorKernel {};
+
+    for (auto k = 0; k < 16; ++k)
+        kernel.transform.value[k] = matrix[k];
+
+    benchOperation<float>(
+        "Ops/Mat4xVec4",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.vectors, vectors);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(vectorCount),
+        [&](Floats& output)
+        {
+            const auto* m = matrix.data();
+
+            for (auto i = 0; i < vectorCount; ++i)
+            {
+                const auto* v = vectors.data() + i * 4;
+
+                for (auto row = 0; row < 4; ++row)
+                    output[i * 4 + row] = m[row] * v[0] + m[4 + row] * v[1]
+                                          + m[8 + row] * v[2] + m[12 + row] * v[3];
+            }
+        });
+}
+
+struct DotNormalizeKernel final : ComputeKernel
+{
+    DotNormalizeKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto normal = normalize(normals.read4(i).xyz());
+        write(output, i, dot(normal, lights.read4(i).xyz()));
+    }
+
+    Uniform<InputBuffer> normals;
+    Uniform<InputBuffer> lights;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(normals, lights, output)
+};
+
+void benchDotNormalize()
+{
+    auto normals = randomFloats(streamCount, 0.1f, 2.f, 3);
+    auto lights = randomFloats(streamCount, -1.f, 1.f, 4);
+    auto kernel = DotNormalizeKernel {};
+
+    benchOperation<float>(
+        "Ops/DotNormalize",
+        elements(vectorCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.normals, normals);
+            bindings.set(kernel.lights, lights);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(vectorCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < vectorCount; ++i)
+            {
+                const auto* n = normals.data() + i * 4;
+                const auto* l = lights.data() + i * 4;
+                auto scale =
+                    1.f / std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                output[i] =
+                    n[0] * scale * l[0] + n[1] * scale * l[1] + n[2] * scale * l[2];
+            }
+        });
+}
+
+struct RoundingKernel final : ComputeKernel
+{
+    RoundingKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = a[i];
+        auto y = b[i];
+        write(output, i, min(floor(x), y) + max(round(y), x));
+    }
+
+    Uniform<InputBuffer> a;
+    Uniform<InputBuffer> b;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(a, b, output)
+};
+
+void benchRounding()
+{
+    auto a = randomFloats(streamCount, -100.f, 100.f, 5);
+    auto b = randomFloats(streamCount, -100.f, 100.f, 6);
+    auto kernel = RoundingKernel {};
+
+    benchOperation<float>(
+        "Ops/FloorRoundMinMax",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.a, a);
+            bindings.set(kernel.b, b);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] = std::fmin(std::floor(a[i]), b[i])
+                            + std::fmax(std::round(b[i]), a[i]);
+        });
+}
+
+struct ConversionKernel final : ComputeKernel
+{
+    ConversionKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = input[i];
+        write(output, i, x - toFloat(toInt(x)) + toFloat(toUInt(abs(x))));
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+void benchConversion()
+{
+    auto input = randomFloats(streamCount, -1000.f, 1000.f, 7);
+    auto kernel = ConversionKernel {};
+
+    benchOperation<float>(
+        "Ops/FloatIntConversion",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto x = input[i];
+                output[i] = x - (float) (std::int32_t) x
+                            + (float) (std::uint32_t) std::abs(x);
+            }
+        });
+}
+
+struct IntegerKernel final : ComputeKernel
+{
+    IntegerKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto mixed = input[i] * 2654435761u;
+        auto folded = mixed ^ (mixed >> 15u);
+        write(output, i, folded * 2246822519u + (folded << 7u));
+    }
+
+    Uniform<UIntInputBuffer> input;
+    Uniform<UIntOutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+void benchInteger()
+{
+    auto input = randomWords(streamCount, 8);
+    auto kernel = IntegerKernel {};
+
+    benchOperation<std::uint32_t>(
+        "Ops/IntMultiplyShift",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, UInts& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](UInts& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto mixed = input[i] * 2654435761u;
+                auto folded = mixed ^ (mixed >> 15u);
+                output[i] = folded * 2246822519u + (folded << 7u);
+            }
+        });
+}
+
+struct ExpOperation
+{
+    static constexpr auto name = "Math/Exp";
+    static constexpr auto low = -10.f;
+    static constexpr auto high = 10.f;
+    static Float shade(const Float& x) { return exp(x); }
+    static float hand(float x) { return std::exp(x); }
+};
+
+struct Exp2Operation
+{
+    static constexpr auto name = "Math/Exp2";
+    static constexpr auto low = -10.f;
+    static constexpr auto high = 10.f;
+    static Float shade(const Float& x) { return exp2(x); }
+    static float hand(float x) { return std::exp2(x); }
+};
+
+struct LogOperation
+{
+    static constexpr auto name = "Math/Log";
+    static constexpr auto low = 0.f;
+    static constexpr auto high = 1000.f;
+    static Float shade(const Float& x) { return log(x); }
+    static float hand(float x) { return std::log(x); }
+};
+
+struct Log2Operation
+{
+    static constexpr auto name = "Math/Log2";
+    static constexpr auto low = 0.f;
+    static constexpr auto high = 1000.f;
+    static Float shade(const Float& x) { return log2(x); }
+    static float hand(float x) { return std::log2(x); }
+};
+
+struct TanhOperation
+{
+    static constexpr auto name = "Math/Tanh";
+    static constexpr auto low = -4.f;
+    static constexpr auto high = 4.f;
+    static Float shade(const Float& x) { return tanh(x); }
+    static float hand(float x) { return std::tanh(x); }
+};
+
+template <typename Operation>
+struct TranscendentalKernel final : ComputeKernel
+{
+    TranscendentalKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, Operation::shade(input[i]));
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+template <typename Operation>
+void benchTranscendental()
+{
+    auto input = randomFloats(streamCount, Operation::low, Operation::high, 9);
+    auto kernel = TranscendentalKernel<Operation> {};
+
+    benchOperation<float, TranscendentalMatch>(
+        Operation::name,
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] = Operation::hand(input[i]);
+        });
+}
+
+struct PowKernel final : ComputeKernel
+{
+    PowKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, pow(bases[i], exponents[i]));
+    }
+
+    Uniform<InputBuffer> bases;
+    Uniform<InputBuffer> exponents;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(bases, exponents, output)
+};
+
+void benchPow()
+{
+    auto bases = randomFloats(streamCount, 0.f, 10.f, 10);
+    auto exponents = randomFloats(streamCount, -3.f, 3.f, 11);
+    auto kernel = PowKernel {};
+
+    benchOperation<float, TranscendentalMatch>(
+        "Math/Pow",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.bases, bases);
+            bindings.set(kernel.exponents, exponents);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] = std::pow(bases[i], exponents[i]);
+        });
+}
+
+struct GatherKernel final : ComputeKernel
+{
+    GatherKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, input[indices[i]]);
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<UIntInputBuffer> indices;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, indices, output)
+};
+
+void benchGather()
+{
+    auto input = randomFloats(streamCount, -1.f, 1.f, 12);
+    auto indices = randomWords(streamCount, 13);
+
+    for (auto& index: indices)
+        index %= (std::uint32_t) streamCount;
+
+    auto kernel = GatherKernel {};
+
+    benchOperation<float>(
+        "Memory/RandomGather",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.indices, indices);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            const auto* source = input.data();
+
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] = source[indices[i]];
+        });
+}
+
+constexpr auto halfScale = 1.5f;
+
+struct HalfKernel final : ComputeKernel
+{
+    HalfKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, input[i] * halfScale);
+    }
+
+    Uniform<HalfInputBuffer> input;
+    Uniform<HalfOutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+void benchHalf()
+{
+    auto input = Halves(streamCount);
+    auto values = randomFloats(streamCount, -100.f, 100.f, 14);
+
+    for (auto i = 0; i < streamCount; ++i)
+        input[i] = halfFromFloat(values[i]);
+
+    auto kernel = HalfKernel {};
+
+    benchOperation<std::uint16_t>(
+        "Memory/HalfReadWrite",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Halves& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Halves& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] = halfFromFloat(halfToFloat(input[i]) * halfScale);
+        });
+}
+
+struct MaskedAssignKernel final : ComputeKernel
+{
+    MaskedAssignKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = input[i];
+        auto value = var(x);
+        ifThen(x > 0.f, [&] { value = x * 0.5f + 1.f; });
+        write(output, i, value.get());
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+void benchMaskedAssign()
+{
+    auto input = randomFloats(streamCount, -1.f, 1.f, 15);
+    auto kernel = MaskedAssignKernel {};
+
+    benchOperation<float>(
+        "Flow/MaskedAssign",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto value = input[i];
+
+                if (value > 0.f)
+                    value = value * 0.5f + 1.f;
+
+                output[i] = value;
+            }
+        });
+}
+
+constexpr auto unevenLoopThreads = streamCount / 16;
+constexpr auto shortTrips = 4u;
+constexpr auto longTrips = 200u;
+constexpr auto oneInTwenty = 20u;
+
+struct UnevenLoopKernel final : ComputeKernel
+{
+    UnevenLoopKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto last = trips[i];
+        auto value = var(input[i]);
+        auto step = var(0u);
+
+        loop(step.get() < last,
+             [&]
+             {
+                 value = value.get() * 0.99f + 0.01f;
+                 step += 1u;
+             });
+
+        write(output, i, value.get());
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<UIntInputBuffer> trips;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, trips, output)
+};
+
+void benchUnevenLoop()
+{
+    auto input = randomFloats(unevenLoopThreads, -1.f, 1.f, 16);
+    auto trips = randomWords(unevenLoopThreads, 17);
+
+    for (auto& count: trips)
+        count = count % oneInTwenty == 0u ? longTrips : shortTrips;
+
+    auto kernel = UnevenLoopKernel {};
+
+    benchOperation<float>(
+        "Flow/UnevenLoop",
+        elements(unevenLoopThreads),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.trips, trips);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(unevenLoopThreads),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < unevenLoopThreads; ++i)
+            {
+                auto value = input[i];
+
+                for (auto step = 0u; step < trips[i]; ++step)
+                    value = value * 0.99f + 0.01f;
+
+                output[i] = value;
+            }
+        });
+}
+
+struct GroupSumKernel final : ComputeKernel
+{
+    GroupSumKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, groupSum(input[i]));
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+// Whole numbers small enough that their sum is exact in any order.
+Floats wholeNumbers(int count)
+{
+    auto values = Floats(count);
+
+    for (auto i = 0; i < count; ++i)
+        values[i] = (float) (i % 251 - 125);
+
+    return values;
+}
+
+void benchGroupSum()
+{
+    constexpr auto width = ComputePass::threadGroupWidth;
+    auto input = wholeNumbers(streamCount);
+    auto kernel = GroupSumKernel {};
+
+    benchOperation<float>(
+        "Group/GroupSum",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto first = 0; first < streamCount; first += width)
+            {
+                auto sum = 0.f;
+
+                for (auto lane = 0; lane < width; ++lane)
+                    sum += input[first + lane];
+
+                for (auto lane = 0; lane < width; ++lane)
+                    output[first + lane] = sum;
+            }
+        });
+}
+
+constexpr auto matrixSide = simdMatrixSize;
+constexpr auto matrixElements = matrixSide * matrixSide;
+constexpr auto matrixProducts = vectorCount / matrixElements;
+
+struct SimdMatrixKernel final : ComputeKernel
+{
+    SimdMatrixKernel()
+        : ComputeKernel({simdGroupWidth})
+    {
+        compile();
+    }
+
+    void define() override
+    {
+        auto block = groupId() * (unsigned) matrixElements;
+        auto stride = unsignedInteger((unsigned) matrixSide);
+        auto product = simdMatrix();
+        multiplyAccumulate(
+            product, simdMatrix(a, block, stride), simdMatrix(b, block, stride));
+        write(output, block, stride, product);
+    }
+
+    Uniform<InputBuffer> a;
+    Uniform<InputBuffer> b;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(a, b, output)
+};
+
+void handMatrixProduct(const float* a, const float* b, float* output)
+{
+    for (auto row = 0; row < matrixSide; ++row)
+    {
+        auto sums = std::array<float, matrixSide> {};
+
+        for (auto k = 0; k < matrixSide; ++k)
+            for (auto column = 0; column < matrixSide; ++column)
+                sums[(std::size_t) column] +=
+                    a[row * matrixSide + k] * b[k * matrixSide + column];
+
+        std::copy(sums.begin(), sums.end(), output + row * matrixSide);
+    }
+}
+
+void benchSimdMatrix()
+{
+    auto a = randomFloats(vectorCount, -1.f, 1.f, 18);
+    auto b = randomFloats(vectorCount, -1.f, 1.f, 19);
+    auto kernel = SimdMatrixKernel {};
+
+    benchOperation<float>(
+        "Group/SimdMatrix8x8Multiply",
+        elements(vectorCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.a, a);
+            bindings.set(kernel.b, b);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(matrixProducts * simdGroupWidth),
+        [&](Floats& output)
+        {
+            for (auto product = 0; product < matrixProducts; ++product)
+            {
+                auto first = product * matrixElements;
+                handMatrixProduct(
+                    a.data() + first, b.data() + first, output.data() + first);
+            }
+        });
+}
+
+struct GainKernel final : ComputeKernel
+{
+    GainKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, input[i] * gain);
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    Uniform<Float> gain;
+    EACP_SHADER(input, output, gain)
+};
+
+// One item is one whole dispatch, so its ns columns are ns per dispatch.
+void benchSmallDispatch()
+{
+    constexpr auto lanes = 64;
+    constexpr auto dispatches = 1000;
+
+    auto input = randomFloats(lanes, -1.f, 1.f, 20);
+    auto kernel = GainKernel {};
+
+    benchOperation<float>(
+        "Dispatch/64Lanes",
+        {lanes, dispatches},
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        [&](Executor& executor, const Bindings& bindings)
+        {
+            for (auto k = 0; k < dispatches; ++k)
+            {
+                kernel.gain = (float) k;
+                executor.dispatch(bindings, lanes);
+            }
+        },
+        [&](Floats& output)
+        {
+            for (auto k = 0; k < dispatches; ++k)
+                for (auto i = 0; i < lanes; ++i)
+                    output[i] = input[i] * (float) k;
+        });
+}
+
+void benchOperations()
+{
+    Console::print(
+        "\noperation kernels, one feature each (compare interp ms between "
+        "builds: the hand-written\nloops are compiled for the baseline "
+        "instruction set, so the ratio is not a target):");
+    printHeader("kernel", "items");
+
+    benchMatrixVector();
+    benchDotNormalize();
+    benchRounding();
+    benchConversion();
+    benchInteger();
+    benchTranscendental<ExpOperation>();
+    benchTranscendental<Exp2Operation>();
+    benchTranscendental<LogOperation>();
+    benchTranscendental<Log2Operation>();
+    benchTranscendental<TanhOperation>();
+    benchPow();
+    benchGather();
+    benchHalf();
+    benchMaskedAssign();
+    benchUnevenLoop();
+    benchGroupSum();
+    benchSimdMatrix();
+    benchSmallDispatch();
 }
 
 #if EACP_BENCH_PATHS
@@ -922,6 +1856,9 @@ bool sameRuns(const char* name, const BinArrays& interpreted, const BinArrays& h
 
 void benchScene(const char* name, const Scene& scene)
 {
+    if (!isSelected(name))
+        return;
+
     auto kernel = GPUWidgets::BinKernel {};
     kernel.entryCapacity = (std::uint32_t) scene.entries;
     kernel.pathCount = scene.paths;
@@ -1030,6 +1967,9 @@ int main(int argc, char** argv)
                              "eacp-cpu-compute's interpreter against hand-written "
                              "C++. Exits 1 if any result differs."};
     cli.flag("--sweep", sweep, "time the stream kernels again at each batch width");
+    cli.option("--filter",
+               gFilter,
+               "run only the rows whose name contains this, case-sensitive");
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
@@ -1043,6 +1983,7 @@ int main(int argc, char** argv)
                    "median of runs\n");
 
     benchStreams(PlanOptions {});
+    benchOperations();
 
     if (sweep)
         sweepBatchWidths();
@@ -1052,6 +1993,12 @@ int main(int argc, char** argv)
 #else
     Console::print("\nBinKernel skipped: this build has no eacp-gpuwidgets.");
 #endif
+
+    if (gRowsSelected == 0)
+    {
+        Console::print(Strings::format("\nno row's name contains '{}'", gFilter));
+        return 1;
+    }
 
     Console::print(
         Strings::format("\nchecksum {}", static_cast<std::uint64_t>(gSink)));
