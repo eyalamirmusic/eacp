@@ -22,9 +22,9 @@ constexpr std::int64_t linearPixel = 48;
 constexpr std::int64_t radialPixel = 128;
 } // namespace GradientCost
 
-// The most ramp cells a gradient may have on the GPU: its ramp takes two words a
+// The most ramp cells a gradient has, as on the CPU: its ramp takes two words a
 // cell, at most 32 MiB. RadialGradientCells has the same bound.
-constexpr int largestGradientCells = (1 << 22) - 1;
+constexpr int largestGradientCells = Canvas::largestGradientCells;
 
 // One gradient draw as the kernels read it: `gradientRecordWords` words in
 // the records buffer, at a word offset the dispatch names.
@@ -104,8 +104,8 @@ struct GradientDraw
 
 // What preparing a gradient gives: a draw, nothing to draw (as ColorCanvas
 // draws nothing), or a gradient the GPU route refuses, with why: radial fields
-// that need RadialField::at in doubles, ramps over largestGradientCells,
-// positions beyond 64 bits.
+// that need RadialField::at in doubles. Ramps over largestGradientCells and
+// linear positions of 2^61 or more draw nothing, on the CPU too.
 struct PreparedGradient
 {
     enum class Status

@@ -1560,17 +1560,21 @@ void HairlineKernel::define()
                     auto column = var(signedField(itemFirst) + k.get());
                     auto step = var(column.get() - signedField(first));
 
-                    // hairlineCentre.
+                    // hairlineCentre in 32 bits, each factor and the centre in
+                    // 12-bit halves: within range for a step below 2^19 and a
+                    // centre of 0 to 2^24.
                     auto stepFraction_ = var(signedField(stepFraction));
                     auto stepWhole_ = var(signedField(stepWhole));
+                    auto centre_ = var(signedField(centre));
                     auto fractionPart = var(
                         (step.get() * (stepFraction_.get() >> half)
                          + ((step.get() * (stepFraction_.get() & halfMask)) >> half))
                         >> half);
-                    auto rest = var(signedField(centre)
+                    auto rest = var((centre_.get() & halfMask)
                                     + step.get() * (stepWhole_.get() & halfMask)
                                     + fractionPart.get());
-                    auto scaled = var(step.get() * (stepWhole_.get() >> half)
+                    auto scaled = var((centre_.get() >> half)
+                                      + step.get() * (stepWhole_.get() >> half)
                                       + (rest.get() >> half));
                     auto centreRow =
                         var(signedField(origin) + (scaled.get() >> half));

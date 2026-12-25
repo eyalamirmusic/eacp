@@ -29,6 +29,9 @@ constexpr int ditherRanks[16][16] = {
 constexpr auto cellBits = 32;
 constexpr auto cellOne = std::int64_t {1} << cellBits;
 constexpr auto tieTolerance = std::int64_t {1} << 12;
+constexpr auto farLocation = 1e30;
+constexpr auto farthestCorner = 1073741824.0;
+constexpr auto linearPositionLimit = 2305843009213693952.0;
 
 struct UnitColour
 {
@@ -48,7 +51,7 @@ double magnitude(double x, double y)
 
 float unitFloat(double value)
 {
-    return (float) std::clamp(value, 0.0, 1.0);
+    return (float) unitInterval(value);
 }
 
 UnitColour unitColour(const GradientStop& stop)
@@ -121,8 +124,12 @@ std::uint8_t ditherChannel(int value, int rank)
     return (std::uint8_t) ((value + 255 - rank) >> 8);
 }
 
-std::int64_t toCellFixed(double value)
+// Below 2^62 in 32 fractional bits, else nothing.
+std::optional<std::int64_t> toCellFixed(double value)
 {
+    if (!(std::abs(value) < std::ldexp(1.0, 30)))
+        return std::nullopt;
+
     return std::llround(value * (double) cellOne);
 }
 } // namespace
@@ -131,6 +138,13 @@ GradientRamp::GradientRamp(Vector<GradientStop> stops, int cellCount)
 {
     if (stops.empty())
         stops.add({});
+
+    for (auto& stop: stops)
+        stop.location = std::isnan(stop.location)
+                            ? 0.0
+                            : std::clamp(stop.location, -farLocation, farLocation);
+
+    cellCount = std::clamp(cellCount, 0, largestGradientCells);
 
     std::stable_sort(stops.begin(),
                      stops.end(),
@@ -155,7 +169,12 @@ GradientRamp::GradientRamp(Vector<GradientStop> stops, int cellCount)
 
 int GradientRamp::cellCountFor(double length)
 {
-    return 16 * (int) std::ceil((length + 2.0) / 16.0) - 2;
+    auto cells = 16.0 * std::ceil((length + 2.0) / 16.0) - 2.0;
+
+    if (!(cells <= largestGradientCells))
+        return largestGradientCells + 1;
+
+    return 16 * (int) std::ceil((std::max(length, -2.0) + 2.0) / 16.0) - 2;
 }
 
 Rgba16 GradientRamp::at(int cell) const
@@ -290,7 +309,7 @@ GradientSample sampleOf(double t, int cellCount)
 
     auto position = t * cellCount;
 
-    if (position < -cellTolerance)
+    if (std::isnan(position) || position < -cellTolerance)
         return {Place::beforeStart, -1};
 
     if (position >= cellCount - cellTolerance)
@@ -371,7 +390,7 @@ std::optional<double> RadialField::at(Point p, GradientExtent extent) const
         auto radiusThere =
             radiusStep == 0.0 ? radius : radius + roots[i] * radiusStep;
 
-        if (radiusThere >= 0.0 && allowed(roots[i], extent))
+        if (!std::isnan(roots[i]) && radiusThere >= 0.0 && allowed(roots[i], extent))
             return roots[i];
     }
 
@@ -446,10 +465,17 @@ LinearGradientCells::LinearGradientCells(const LinearField& field,
     if (!(field.length() > 0.0) || !std::isfinite(field.length()))
         return;
 
+    auto column = toCellFixed(field.perX * cellCount);
+    auto row = toCellFixed(-field.perY * cellCount);
+    auto origin = toCellFixed(field.at({0.5, height - 0.5}) * cellCount);
+
+    if (!column || !row || !origin)
+        return;
+
     cells = cellCount;
-    perColumn = toCellFixed(field.perX * cellCount);
-    perRow = toCellFixed(-field.perY * cellCount);
-    atOrigin = toCellFixed(field.at({0.5, height - 0.5}) * cellCount);
+    perColumn = *column;
+    perRow = *row;
+    atOrigin = *origin;
 }
 
 GradientSample LinearGradientCells::at(int x, int rowFromTop) const
@@ -823,6 +849,9 @@ std::optional<std::array<int, 2>>
 
     for (const auto& p: polygon)
     {
+        if (!(std::abs(p.x) < farthestCorner) || !(std::abs(p.y) < farthestCorner))
+            return std::nullopt;
+
         left = std::min(left, p.x);
         highest = std::max(highest, p.y);
     }
@@ -873,14 +902,27 @@ std::optional<LinearGradientPlan>
                        const PixelBox& covered,
                        int height)
 {
-    if (!isDrawable(stops))
+    if (!isDrawable(stops) || !isFinite(start) || !isFinite(end)
+        || !isFinite(transform))
         return std::nullopt;
 
     auto field = LinearField {start, end, transform};
-    auto ramp = GradientRamp {stops, GradientRamp::cellCountFor(field.length())};
+    auto cellCount = GradientRamp::cellCountFor(field.length());
+
+    if (cellCount > largestGradientCells)
+        return std::nullopt;
+
+    auto ramp = GradientRamp {stops, cellCount};
     auto cells = LinearGradientCells {field, ramp.getCellCount(), height};
 
     if (cells.isEmpty())
+        return std::nullopt;
+
+    auto reach = std::abs((double) cells.getAtOrigin())
+                 + std::abs((double) cells.getPerColumn()) * (covered.right - 1)
+                 + std::abs((double) cells.getPerRow()) * (covered.bottom - 1);
+
+    if (!(reach < linearPositionLimit))
         return std::nullopt;
 
     auto band = Vector<HalfPlane> {};
@@ -920,13 +962,18 @@ std::optional<RadialGradientPlan>
                        int width,
                        int height)
 {
-    auto field =
-        RadialField {startCentre, startRadius, endCentre, endRadius, transform};
-
-    if (field.isEmpty() || !isDrawable(stops))
+    if (!isFinite(startCentre) || !isFinite(endCentre) || !std::isfinite(startRadius)
+        || !std::isfinite(endRadius) || !isFinite(transform))
         return std::nullopt;
 
-    auto ramp = GradientRamp {stops, GradientRamp::cellCountFor(field.length())};
+    auto field =
+        RadialField {startCentre, startRadius, endCentre, endRadius, transform};
+    auto cellCount = GradientRamp::cellCountFor(field.length());
+
+    if (field.isEmpty() || !isDrawable(stops) || cellCount > largestGradientCells)
+        return std::nullopt;
+
+    auto ramp = GradientRamp {stops, cellCount};
     auto band = Vector<HalfPlane> {};
 
     if (!extent.beforeStart && !extent.afterEnd)

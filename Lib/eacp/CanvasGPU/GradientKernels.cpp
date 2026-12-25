@@ -31,10 +31,6 @@ constexpr auto linearTolerance = std::int64_t {1} << 12;
 constexpr auto radialBits = 24;
 constexpr auto radialTolerance = std::int64_t {1} << 4;
 
-// Linear positions stay below this over the drawn pixels, so that their sums and
-// the cell division hold in 64 bits.
-constexpr auto linearPositionLimit = 2305843009213693952.0;
-
 void putWord(Vector<std::uint32_t>& record, int at, std::uint32_t value)
 {
     record[at] = value;
@@ -74,12 +70,6 @@ bool isTooLarge(int width, int height)
 {
     return width > ComputeCanvas::largestWidth
            || (std::int64_t) width * height > ComputeCanvas::largestPixels;
-}
-
-bool hasTooManyCells(double length)
-{
-    auto cells = 16.0 * std::ceil((length + 2.0) / 16.0) - 2.0;
-    return !(cells <= largestGradientCells);
 }
 
 Vector<std::uint32_t> rampWordsOf(const Canvas::GradientRamp& ramp)
@@ -256,15 +246,6 @@ PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops
     if (isTooLarge(width, height))
         return unsupported("bitmap over ComputeCanvas::largestPixels");
 
-    auto length = Canvas::LinearField {start, end, transform}.length();
-
-    if (!(length > 0.0) || !std::isfinite(length))
-        return nothing();
-
-    if (hasTooManyCells(length))
-        return unsupported("linear gradient: more ramp cells than "
-                           "largestGradientCells");
-
     auto plan = Canvas::planLinearGradient(
         stops, start, end, extent, transform, tileBoxOf(paint), height);
 
@@ -272,14 +253,6 @@ PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops
         return nothing();
 
     const auto& cells = plan->cells;
-    auto drawn = drawnBoxOf(paint, width, height);
-    auto reach = std::abs((double) cells.getAtOrigin())
-                 + std::abs((double) cells.getPerColumn()) * (drawn.right - 1)
-                 + std::abs((double) cells.getPerRow()) * (drawn.bottom - 1);
-
-    if (!(reach < linearPositionLimit))
-        return unsupported("linear gradient: positions beyond 2^61");
-
     auto prepared = PreparedGradient {};
     prepared.status = PreparedGradient::Status::draws;
     prepared.draw =
@@ -295,7 +268,8 @@ PreparedGradient prepareLinearGradient(const Vector<Canvas::GradientStop>& stops
     putWide(record, GradientRecord::coefficients + 4, cells.getAtOrigin());
 
     if (paint.shadowBox)
-        prepared.caster = casterOf(prepared.draw, plan->tileOrigin[0], drawn);
+        prepared.caster = casterOf(
+            prepared.draw, plan->tileOrigin[0], drawnBoxOf(paint, width, height));
 
     return prepared;
 }
@@ -319,16 +293,6 @@ PreparedGradient prepareRadialGradient(const Vector<Canvas::GradientStop>& stops
 
     if (isTooLarge(width, height))
         return unsupported("bitmap over ComputeCanvas::largestPixels");
-
-    auto field = Canvas::RadialField {
-        startCentre, startRadius, endCentre, endRadius, transform};
-
-    if (field.isEmpty())
-        return nothing();
-
-    if (hasTooManyCells(field.length()))
-        return unsupported("radial gradient: more ramp cells than "
-                           "largestGradientCells");
 
     auto plan = Canvas::planRadialGradient(stops,
                                            startCentre,

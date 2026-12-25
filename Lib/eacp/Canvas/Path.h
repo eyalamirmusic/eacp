@@ -92,4 +92,11 @@ struct Transform
 };
 
 Path transformed(const Path& path, const Transform& transform);
+
+// Whether every coordinate is a finite number: a path, point, rect or
+// transform with a NaN or an infinity draws nothing (README, Bad input).
+bool isFinite(Point point);
+bool isFinite(const Rect& rect);
+bool isFinite(const Path& path);
+bool isFinite(const Transform& transform);
 } // namespace eacp::Canvas

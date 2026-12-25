@@ -32,11 +32,6 @@ int ceilWithin(double position, int low, int high)
     return (int) std::clamp(std::ceil(position), (double) low, (double) high);
 }
 
-bool isFinite(Point point)
-{
-    return std::isfinite(point.x) && std::isfinite(point.y);
-}
-
 // Too small for a position's fraction, as the cosine of a quarter turn is.
 bool isNoStep(double step)
 {

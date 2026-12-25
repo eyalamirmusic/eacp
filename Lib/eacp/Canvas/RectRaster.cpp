@@ -206,10 +206,33 @@ Mask productMask(const Vector<int>& columns, const Vector<int>& rows)
     return mask;
 }
 
+// Sides beyond 2^31 pixels are taken at 2^31, and a rect with a NaN side, such
+// as an infinite origin and the opposite infinite size, is empty.
 Rect normalized(const Rect& rect)
 {
-    auto left = std::min(rect.x, rect.x + rect.width);
-    auto bottom = std::min(rect.y, rect.y + rect.height);
+    constexpr auto limit = 2147483648.0;
+    auto x1 = rect.x + rect.width;
+    auto y1 = rect.y + rect.height;
+
+    if (std::isnan(x1) || std::isnan(y1))
+        return {};
+
+    auto inRange = [&](double v) { return std::abs(v) <= limit; };
+
+    if (!inRange(rect.x) || !inRange(x1) || !inRange(rect.y) || !inRange(y1))
+    {
+        auto x0 = std::clamp(rect.x, -limit, limit);
+        auto y0 = std::clamp(rect.y, -limit, limit);
+        x1 = std::clamp(x1, -limit, limit);
+        y1 = std::clamp(y1, -limit, limit);
+        return {std::min(x0, x1),
+                std::min(y0, y1),
+                std::abs(x1 - x0),
+                std::abs(y1 - y0)};
+    }
+
+    auto left = std::min(rect.x, x1);
+    auto bottom = std::min(rect.y, y1);
     return {left, bottom, std::abs(rect.width), std::abs(rect.height)};
 }
 

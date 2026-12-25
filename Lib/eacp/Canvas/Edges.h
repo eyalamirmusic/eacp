@@ -11,7 +11,8 @@ namespace eacp::Canvas
 constexpr auto subpixelBits = 12;
 constexpr auto subpixelScale = std::int64_t {1} << subpixelBits;
 
-// v * 4096 rounded half up: a coordinate in subpixel units.
+// v * 4096 rounded half up: a coordinate in subpixel units, v clamped to
+// +-2^30 pixels and NaN taken as 0.
 std::int64_t snapToSubpixel(double v);
 
 // A straight piece of an edge in subpixel units, y up, lying within one pixel

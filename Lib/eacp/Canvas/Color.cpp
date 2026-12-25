@@ -1,6 +1,8 @@
 #include "Color.h"
+#include "Mask.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace eacp::Canvas
@@ -11,7 +13,7 @@ constexpr auto full = 255;
 
 float unitFloat(double value)
 {
-    return (float) std::clamp(value, 0.0, 1.0);
+    return (float) unitInterval(value);
 }
 
 std::uint8_t premultiplyChannel(float channel, float alpha255)
@@ -563,6 +565,14 @@ Rgba8 blendOntoOpaque(Rgba8 destination, BlendMode mode, Blend&& blendAs)
 }
 } // namespace
 
+double unitInterval(double value)
+{
+    if (std::isnan(value))
+        return 0.0;
+
+    return std::clamp(value, 0.0, 1.0);
+}
+
 Rgba8 premultiply(double red, double green, double blue, double alpha)
 {
     auto alpha255 = unitFloat(alpha) * 255.0f;
@@ -735,7 +745,7 @@ ColorBitmap::ColorBitmap(int widthToUse, int heightToUse)
     : width(widthToUse)
     , height(heightToUse)
 {
-    pixels.resize(width * height);
+    pixels.resize(bitmapPixelCount(width, height));
 }
 
 Rgba8 ColorBitmap::at(int x, int rowFromTop) const

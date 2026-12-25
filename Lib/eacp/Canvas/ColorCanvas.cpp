@@ -67,17 +67,23 @@ ColorCanvas::ColorCanvas(int widthToUse, int heightToUse, BitmapAlpha alphaToUse
 
 void ColorCanvas::setFillColor(double red, double green, double blue, double alpha)
 {
-    state.fill = {red, green, blue, alpha};
+    state.fill = {unitInterval(red),
+                  unitInterval(green),
+                  unitInterval(blue),
+                  unitInterval(alpha)};
 }
 
 void ColorCanvas::setStrokeColor(double red, double green, double blue, double alpha)
 {
-    state.stroke = {red, green, blue, alpha};
+    state.stroke = {unitInterval(red),
+                    unitInterval(green),
+                    unitInterval(blue),
+                    unitInterval(alpha)};
 }
 
 void ColorCanvas::setAlpha(double alpha)
 {
-    state.globalAlpha = alpha;
+    state.globalAlpha = unitInterval(alpha);
 }
 
 void ColorCanvas::setBlendMode(BlendMode mode)

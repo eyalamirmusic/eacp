@@ -10,9 +10,9 @@ namespace
 {
 constexpr auto majorAxisTieTolerance = 1e-9;
 constexpr auto positionBits = hairlinePositionBits;
-constexpr auto halfBits = positionBits / 2;
-constexpr auto halfMask = (1 << halfBits) - 1;
 constexpr auto fractionMask = hairlineOne - 1;
+constexpr auto farthestCentre = 1073741824.0;
+constexpr auto farthestRow = std::int64_t {1} << 30;
 
 // Set-up: floor(value * 2^bits + 1/2).
 std::int64_t toFixed(double value, int bits)
@@ -28,6 +28,10 @@ std::uint16_t coverageValue(double area)
 std::optional<HairlineRectangle> rectangleOf(
     double left, double top, double right, double bottom, int maskW, int maskH)
 {
+    if (std::isnan(left) || std::isnan(top) || std::isnan(right)
+        || std::isnan(bottom))
+        return std::nullopt;
+
     left = std::clamp(left, -1.0, maskW + 1.0);
     right = std::clamp(right, -1.0, maskW + 1.0);
     top = std::clamp(top, -1.0, maskH + 1.0);
@@ -153,6 +157,16 @@ std::optional<HairlineSegment>
     { return std::min(major1, column + 1.0) - std::max(major0, column); };
 
     auto centre = minor0 + (first + 0.5 - major0) * slope;
+
+    // A segment that stays off the mask draws nothing, nor does one whose
+    // centre lies 2^30 pixels or more away.
+    auto minorSize = yMajor ? maskW : maskH;
+    auto reach = std::abs(slope) * (last - first + 1.0) + 8.0;
+
+    if (!(std::abs(centre) < farthestCentre) || !(centre + reach >= 0.0)
+        || !(centre - reach <= minorSize))
+        return std::nullopt;
+
     auto origin = std::floor(centre);
     auto step = toFixed(slope, 2 * positionBits);
     auto stepWhole = step >> positionBits;
@@ -423,21 +437,17 @@ void addEndColumns(Mask& mask, const HairlineSegment& segment)
 
 HairlineCentre hairlineCentre(const HairlineSegment& segment, std::int32_t k)
 {
-    // centre + k * stepWhole + floor(k * stepFraction / 2^24), split into a
-    // whole row and a fraction without leaving 32 bits: each factor is taken
-    // in 12-bit halves, k being below 2^15.
-    auto fractionHigh = segment.stepFraction >> halfBits;
-    auto fractionLow = segment.stepFraction & halfMask;
-    auto fractionPart =
-        (k * fractionHigh + ((k * fractionLow) >> halfBits)) >> halfBits;
-    auto wholeHigh = segment.stepWhole >> halfBits;
-    auto wholeLow = segment.stepWhole & halfMask;
-    auto rest = segment.centre + k * wholeLow + fractionPart;
-    auto scaled = k * wholeHigh + (rest >> halfBits);
+    // centre + k * stepWhole + floor(k * stepFraction / 2^24), in 64 bits for
+    // any k: HairlineKernel keeps 32 bits up to ComputeCanvas::largestWidth.
+    // The row is clamped to +-2^30, off any bitmap a column of it reaches.
+    auto k64 = (std::int64_t) k;
+    auto position = (std::int64_t) segment.centre + k64 * segment.stepWhole
+                    + ((k64 * segment.stepFraction) >> positionBits);
+    auto row = (std::int64_t) segment.origin + (position >> positionBits);
 
     auto centre = HairlineCentre {};
-    centre.row = segment.origin + (scaled >> halfBits);
-    centre.fraction = ((scaled & halfMask) << halfBits) | (rest & halfMask);
+    centre.row = (std::int32_t) std::clamp(row, -farthestRow, farthestRow);
+    centre.fraction = (std::int32_t) (position & fractionMask);
     return centre;
 }
 

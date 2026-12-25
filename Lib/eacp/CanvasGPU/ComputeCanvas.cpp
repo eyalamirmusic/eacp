@@ -3332,7 +3332,10 @@ void ComputeColorCanvas::setFillColor(double red,
                                       double blue,
                                       double alpha)
 {
-    state.fill = {red, green, blue, alpha};
+    state.fill = {Canvas::unitInterval(red),
+                  Canvas::unitInterval(green),
+                  Canvas::unitInterval(blue),
+                  Canvas::unitInterval(alpha)};
 }
 
 void ComputeColorCanvas::setStrokeColor(double red,
@@ -3340,12 +3343,15 @@ void ComputeColorCanvas::setStrokeColor(double red,
                                         double blue,
                                         double alpha)
 {
-    state.stroke = {red, green, blue, alpha};
+    state.stroke = {Canvas::unitInterval(red),
+                    Canvas::unitInterval(green),
+                    Canvas::unitInterval(blue),
+                    Canvas::unitInterval(alpha)};
 }
 
 void ComputeColorCanvas::setAlpha(double alpha)
 {
-    state.globalAlpha = alpha;
+    state.globalAlpha = Canvas::unitInterval(alpha);
 }
 
 void ComputeColorCanvas::setBlendMode(BlendMode mode)

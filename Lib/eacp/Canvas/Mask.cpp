@@ -1,14 +1,27 @@
 #include "Mask.h"
 
 #include <algorithm>
+#include <limits>
+#include <stdexcept>
 
 namespace eacp::Canvas
 {
+std::size_t bitmapPixelCount(int width, int height)
+{
+    auto count = (std::int64_t) width * height;
+
+    if (width < 0 || height < 0 || count > std::numeric_limits<int>::max())
+        throw std::length_error("eacp-canvas: a bitmap side below 0 or more than "
+                                "2^31 - 1 pixels");
+
+    return (std::size_t) count;
+}
+
 Mask::Mask(int widthToUse, int heightToUse, std::uint8_t value)
     : width(widthToUse)
     , height(heightToUse)
 {
-    pixels.resize(width * height, value);
+    pixels.resize(bitmapPixelCount(width, height), value);
 }
 
 std::uint8_t Mask::at(int x, int rowFromTop) const

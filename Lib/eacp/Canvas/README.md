@@ -138,7 +138,9 @@ CoreGraphics strokes wider lines. The outline is the one
   of no length is a segment 1/65536 long, and a dash ending on a segment's
   end carries such a piece into the next. Curves are measured along a
   polyline halved until its second differences are within 0.3625 pixel, and
-  cut by de Casteljau.
+  cut by de Casteljau. Dashes whose lengths add up to less than a pixel
+  along the line are a solid line, as are more than 2^16 dashes and gaps
+  along the path ("Bad input").
 
 A line at most one pixel wide under a rotation, reflection or uniform scale
 is drawn by `hairlineStroke` and `hairlineCoverage` (`Hairline.h`), after
@@ -175,6 +177,10 @@ and inner pixels. `hairlineCoverage` then works per pixel with 32-bit integer
 operations alone, so the same values can be computed on a GPU: the column's
 centre from 12-bit halves of the step, the band's area from the slope by long
 division a few bits at a time, and the combination of columns with shifts.
+The column's centre alone is taken in 64 bits here, exact for any number of
+columns; `eacp-canvas-gpu` keeps it in 32 bits from 12-bit halves of the step
+and of the first centre, exact up to `ComputeCanvas::largestWidth` columns,
+its widest and tallest bitmap, so the two agree on every bitmap both draw.
 
 The column profile is a level or two off CoreGraphics' near the peak and in
 the tails; joins between an x-stepped and a y-stepped segment, the start of a
@@ -760,3 +766,55 @@ vertical or horizontal, CoreText often leaves out a notch of area `a²` or
 1/20 pixel switches the notch on and off, so it is not translation
 invariant; corners of straight edges never get one, and offsetting curve
 pieces before flattening does not produce it.
+
+## Bad input
+
+NaN, infinities, huge values and near-zero lengths give one result on every
+machine, the same on `AlphaCanvas`, `ColorCanvas`, `ComputeCanvas` and
+`ComputeColorCanvas`, in bounded time and memory. Where CoreGraphics' own
+result is clear and repeatable it is matched ("CG"); elsewhere the rule is
+this library's own ("ours"), most often: the call draws nothing and the state
+is unchanged. CoreGraphics' results come from its public API, each case run
+alone with a time limit, since it may hang on bad input.
+
+| Input | CoreGraphics | Here | |
+|---|---|---|---|
+| A fill's path with a NaN or infinite coordinate | draws parts of the path, which parts depending on the curve type | draws nothing | ours |
+| A clip's path with a NaN or infinite coordinate | the clip covers nothing | the clip covers nothing until the matching restore | CG; a rect with an infinite side clips in CG as a rect reaching past the bitmap, here it covers nothing |
+| A path reaching about 1e9 pixels or more | a fill or stroke draws nothing (at no clean threshold) | coordinates clamp to +-2^30 pixels, so the far vertices move to the clamp | ours |
+| Rounded rect corner negative | a plain rect | a plain rect; NaN too | CG; NaN and infinite corners are ours |
+| Stroke transform with a NaN or infinite part, or overflowing the path to one | draws nothing | draws nothing | CG |
+| Stroke transform of determinant 0 | draws nothing | draws nothing | CG |
+| Line width NaN, infinite, 0 or below | NaN, infinite, 0: nothing; below 0: the setting is ignored | nothing | CG but for widths below 0, which have no earlier setting here to keep |
+| Line width huge but finite | 1e300 draws nothing, 1e10 to 3e38 cover the bitmap | the outline as built, often overflowing to infinities and then nothing | ours |
+| Miter limit NaN | as an infinite limit | as an infinite limit | CG |
+| Miter limit below 0 | bevels, as 0 does | bevels, as 0 does | CG |
+| Dash phase NaN | a solid line | a solid line | CG |
+| Dash phase infinite, or above about 1e30 | hangs | infinite: a solid line; finite: taken modulo the pattern exactly | ours |
+| Dash length negative or NaN, or all zero | a solid line | a solid line | CG |
+| Dash length infinite | a dash or gap to the end of the path | a dash or gap to the end; a negative phase starts at the pattern's start | CG |
+| Dash lengths adding up to less than a pixel along a line wider than one pixel | a solid line (along the line: the device length over the user length) | a solid line, the scale measured over the whole path for a transform other than a similarity | CG; the whole-path measure is ours where a non-uniform transform stretches the path's segments differently |
+| Fine dashes on a thin line (1e-9 on a 30-pixel line) | partial coverage | dashed as given up to `largestDashCount` | ours |
+| More than `largestDashCount` (2^16) dashes and gaps along the whole path (1e-300 dashes, a 1e12-pixel line in 1-pixel dashes) | a solid line; a line reaching 1e9 pixels: nothing | a solid line | CG for the solid cases, ours otherwise |
+| Flattening tolerance (`flatten`) 0, below or NaN | (flatness: NaN and large flatten coarsely, 0 and below finely) | halves each curve to the depth limit, 65,536 lines | ours; the canvases take no tolerance |
+| Fill or stroke colour part, or global alpha, NaN | 0 | 0 | CG |
+| Colour part or alpha below 0 or above 1, infinite | clamped to 0 to 1 | clamped to 0 to 1, each before they multiply | CG |
+| fillRect with a NaN | draws nothing | draws nothing | CG |
+| fillRect with an infinite side, or one beyond 2^31 pixels | reaches past the bitmap | reaches past the bitmap; an infinite origin with the opposite infinite size is NaN, so nothing | CG |
+| fillRect of negative size | the rect spanned | the rect spanned | CG |
+| Gradient point, radius or transform NaN or infinite | draws nothing | draws nothing | CG |
+| Radius below 0 | draws, by a rule not found | draws nothing | ours |
+| Gradient longer than `largestGradientCells` (2^22 - 1) cells, about 4.2 million pixels | draws | draws nothing | ours |
+| Linear positions of 2^61 or more over the covered pixels (a gradient a 1e-12 of a pixel long, or under a CTM of scale 1e-12) | draws | draws nothing | ours |
+| Stop location NaN, infinite or outside 0 to 1, or no stops | draws nothing; NaN: a few pixels | draws nothing | CG |
+| Stop colour part NaN | 0 | 0 | CG |
+| Stop alpha NaN | almost nothing | 0 | ours |
+| Stop colour part or alpha out of 0 to 1 | clamped | clamped | CG |
+| Glyph size NaN, infinite, 0 or below | NaN, infinite: nothing; 0 and below: the font's default size | nothing | CG for NaN and infinite |
+| Glyph size huge but finite | nothing from 1e5 | the outline as scaled, clamped to +-2^30 pixels, or nothing where a point overflows | ours |
+| Glyph pen NaN | draws at another place | nothing | ours |
+| Glyph pen infinite or far | nothing | nothing | CG |
+| Bitmap side below 0, or more than 2^31 - 1 pixels | no bitmap | `std::length_error` (`ComputeCanvas`: `std::logic_error` past its own limits) | ours |
+
+A thin line's segment whose centre stays off the bitmap, or lies 2^30 pixels
+or more from it, draws nothing.

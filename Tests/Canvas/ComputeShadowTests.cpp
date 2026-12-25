@@ -296,10 +296,19 @@ auto tRefusal = nano::test("Canvas/Compute/quick/shadowedGradientRefusals") = []
     stops.add({0.0, 1.0, 0.0, 0.0, 1.0});
     stops.add({1.0, 0.0, 0.0, 1.0, 1.0});
     canvas.setShadow({2.0, 2.0}, 3.0, 0.0, 0.0, 0.0, 0.5);
-    nano::check(!canvas.drawLinearGradient(stops, {0.0, 0.0}, {1.0e8, 0.0}, {}));
     auto blank = ColorCanvas {40, 30};
+
+    nano::check(!canvas.drawRadialGradient(
+                    stops, {0.0, 0.0}, 0.0, {0.0, 0.0}, 0.001, {true, true}),
+                "a radial gradient whose values leave 2^22 cells is refused");
     nano::check(canvas.getBitmap().pixels == blank.getBitmap().pixels,
                 "a refused gradient casts no shadow");
+
+    nano::check(
+        canvas.drawLinearGradient(stops, {0.0, 0.0}, {1.0e8, 0.0}, {true, true}),
+        "a linear gradient over 2^22 cells is not refused");
+    nano::check(canvas.getBitmap().pixels == blank.getBitmap().pixels,
+                "a gradient that draws nothing casts no shadow");
 };
 
 auto tFar = nano::test("Canvas/Compute/quick/farShadowThrows") = []
