@@ -319,12 +319,12 @@ scheduler thread (`Threads/CallAfter.cpp` is not built there); a `Timer` is the
 page's `setInterval` with each tick queued the same way, one at a time: a tick
 already queued absorbs the intervals that pass before it runs, and one queued
 when the timer is destroyed does nothing (`Threads/Timer-Web.cpp`).
-`isMainThread()` is always true in a one-thread executable and asks
-Emscripten for the main runtime thread in a `THREADS` one, and
-`assertMainThread()` asserts it; naming a thread, setting its priority and
-asking for realtime do nothing (`Threads/ThreadUtils-Web.cpp`). A worker's
-`callAsync`, `callAfter`, `quit()` and `stopEventLoop()` are handed to the
-main thread (see "Threads"), whose state the loop is.
+`isMainThread()` is always true in a one-thread executable. In a `THREADS` one
+it asks Emscripten for the main runtime thread until that thread has called it
+once, then compares with the remembered thread. Naming a thread, setting its
+priority and asking for realtime do nothing (`Threads/ThreadUtils-Web.cpp`).
+A worker's `callAsync`, `callAfter`, `quit()` and `stopEventLoop()` are handed
+to the main thread (see "Threads"), whose state the loop is.
 
 The interval and the timeout are the plain JS `setInterval` and `setTimeout`,
 not `emscripten_set_interval` and `emscripten_set_timeout`, because those hold

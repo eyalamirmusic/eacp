@@ -2,6 +2,7 @@
 
 #include "EventLoop.h"
 #include "CallAfter.h"
+#include "MainThread.h"
 #include "Mutex.h"
 #include "Thread.h"
 #include "ThreadUtils-Windows.h"
@@ -514,7 +515,7 @@ void scheduleStartup(const Callback& func)
 
 void attachCurrentThreadAsMain()
 {
-    setCurrentThreadAsMainFallback();
+    Detail::setCurrentThreadAsMain();
     ensureMessageWindow();
 
     if (auto hwnd = getEventLoopState().messageWindow.load())

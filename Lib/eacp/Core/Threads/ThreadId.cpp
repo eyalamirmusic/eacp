@@ -1,6 +1,9 @@
+#include "MainThread.h"
 #include "ThreadUtils.h"
 #include "../Utils/Strings.h"
 
+#include <atomic>
+#include <cassert>
 #include <functional>
 #include <thread>
 
@@ -8,6 +11,25 @@ namespace eacp::Threads
 {
 namespace
 {
+std::atomic<std::thread::id> knownMainThread;
+static_assert(std::atomic<std::thread::id>::is_always_lock_free);
+
+void setCurrentThreadAsMainIfNoneKnown()
+{
+    auto noThread = std::thread::id {};
+    knownMainThread.compare_exchange_strong(
+        noThread, std::this_thread::get_id(), std::memory_order_relaxed);
+}
+
+bool checkDefaultMainThread()
+{
+    if (!Detail::isDefaultMainThread())
+        return false;
+
+    setCurrentThreadAsMainIfNoneKnown();
+    return true;
+}
+
 std::size_t threadNameNumberStart(std::string_view name)
 {
     auto lastNonDigit = name.find_last_not_of("0123456789");
@@ -22,6 +44,26 @@ std::size_t threadNameNumberStart(std::string_view name)
     return start;
 }
 } // namespace
+
+void Detail::setCurrentThreadAsMain()
+{
+    knownMainThread.store(std::this_thread::get_id(), std::memory_order_relaxed);
+}
+
+bool isMainThread()
+{
+    auto mainThread = knownMainThread.load(std::memory_order_relaxed);
+
+    if (mainThread == std::thread::id {})
+        return checkDefaultMainThread();
+
+    return std::this_thread::get_id() == mainThread;
+}
+
+void assertMainThread()
+{
+    assert(isMainThread() && "Must be accessed from Main Thread");
+}
 
 std::uint64_t currentThreadId()
 {
