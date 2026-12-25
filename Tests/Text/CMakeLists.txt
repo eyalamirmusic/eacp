@@ -46,6 +46,7 @@ endif ()
 if (WIN32)
     target_sources(TextTests PRIVATE
             CanvasEngine-WindowsTests.cpp
+            CanvasItalic-WindowsTests.cpp
             FontResolution-WindowsTests.cpp
             PlatformItalic-WindowsTests.cpp)
 endif ()

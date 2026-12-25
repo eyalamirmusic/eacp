@@ -441,14 +441,9 @@ struct GlyphRasterizer::Native
         return simulated;
     }
 
-    bool leansVariableFonts() const
+    static int matchedOblique(IDWriteFont* matched, const FontVariant& variant)
     {
-        return request.engine == GlyphEngine::Platform;
-    }
-
-    int matchedOblique(IDWriteFont* matched, const FontVariant& variant) const
-    {
-        if (!leansVariableFonts() || withholdsSyntheticItalic(variant))
+        if (withholdsSyntheticItalic(variant))
             return DWRITE_FONT_SIMULATIONS_NONE;
 
         return matched->GetSimulations() & DWRITE_FONT_SIMULATIONS_OBLIQUE;
@@ -631,13 +626,13 @@ struct GlyphRasterizer::Native
         float emSize = 0.f;
     };
 
-    bool isRequestedWithoutItsLean(IDWriteFontFace* face,
-                                   IDWriteFontFace* requested) const
+    static bool isRequestedWithoutItsLean(IDWriteFontFace* face,
+                                          IDWriteFontFace* requested)
     {
         const auto leans =
             (requested->GetSimulations() & DWRITE_FONT_SIMULATIONS_OBLIQUE) != 0;
 
-        return leansVariableFonts() && leans
+        return leans
                && sameFontFace(face, requested, DWRITE_FONT_SIMULATIONS_OBLIQUE)
                && sameAxisValues(face, requested);
     }
