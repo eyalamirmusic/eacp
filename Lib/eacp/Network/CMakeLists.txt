@@ -34,7 +34,7 @@ if (EACP_HAS_SOCKETS)
             WebSocket/Server.cpp)
 endif ()
 
-target_link_libraries(eacp-network PUBLIC eacp-core)
+target_link_libraries(eacp-network PUBLIC eacp-core PRIVATE ESIMD)
 
 target_compile_definitions(eacp-network PRIVATE
         EACP_VERSION_STRING="${eacp_VERSION}")

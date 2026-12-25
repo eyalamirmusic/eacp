@@ -4,6 +4,8 @@
 
 #include <eacp/Core/Utils/Base64.h>
 
+#include <ESIMD/Ops.h>
+
 #include <random>
 #include <utility>
 
@@ -352,8 +354,9 @@ std::string encode(const Frame& frame, bool masked)
     for (auto byte: key)
         out.push_back((char) byte);
 
-    for (auto i = 0; i < (int) frame.payload.size(); ++i)
-        out.push_back((char) (webSocketByteAt(frame.payload, i) ^ key[i % 4]));
+    auto payloadStart = (int) out.size();
+    out += frame.payload;
+    esimd::xorRepeatingKey(out, key, payloadStart);
 
     return out;
 }
@@ -431,9 +434,7 @@ std::optional<Decoded> decode(std::string_view buffer)
         std::string(buffer.substr((std::size_t) header, (std::size_t) length));
 
     if (masked)
-        for (auto i = 0; i < (int) decoded.frame.payload.size(); ++i)
-            decoded.frame.payload[i] =
-                (char) (webSocketByteAt(decoded.frame.payload, i) ^ key[i % 4]);
+        esimd::xorRepeatingKey(decoded.frame.payload, key);
 
     return decoded;
 }
