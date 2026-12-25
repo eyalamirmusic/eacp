@@ -88,12 +88,14 @@ endif ()
 
 add_library(eacp-gpu STATIC)
 
-target_link_libraries(eacp-gpu PUBLIC eacp-graphics eacp-gpu-codegen)
+target_link_libraries(eacp-gpu PUBLIC
+        eacp-graphics eacp-gpu-codegen eacp-cpu-compute)
 
 target_sources(eacp-gpu PRIVATE
         Buffer/Buffer.cpp
         Buffer/RetainedBuffers.cpp
         Buffer/StreamingBuffers.cpp
+        Codegen/ComputeBufferVisitor.cpp
         Codegen/ComputeProgram.cpp
         Codegen/ShaderProgram.cpp
         Codegen/ShaderWarmUp.cpp
@@ -104,10 +106,13 @@ target_sources(eacp-gpu PRIVATE
         Device/Device.cpp
         Device/PowerPreference.cpp
         Frame/ComputePass.cpp
+        Frame/DispatchGroups.cpp
         Frame/Frame.cpp
         Frame/IndirectDrawPlan.cpp
         Frame/OcclusionQueries.cpp
         Frame/PassBinding.cpp
+        Frame/PreparedCompute.cpp
+        Frame/RealtimeCompute.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
         RayTracing/AccelerationStructure.cpp
@@ -142,6 +147,7 @@ if (APPLE)
             Frame/ComputePass-Apple.mm
             Frame/Frame-Apple.mm
             Frame/OcclusionQueries-Apple.mm
+            Frame/PreparedCompute-Apple.mm
             Frame/RenderPass-Apple.mm
             Pipeline/AsyncPipelines-Default.cpp
             Pipeline/ComputePipeline-Apple.mm
@@ -177,6 +183,7 @@ elseif (WIN32)
             Frame/ComputePass-Windows.cpp
             Frame/Frame-Windows.cpp
             Frame/OcclusionQueries-Windows.cpp
+            Frame/PreparedCompute-Default.cpp
             Frame/RenderPass-Windows.cpp
             Pipeline/AsyncPipelines-Default.cpp
             Pipeline/ComputePipeline-Windows.cpp
@@ -206,6 +213,7 @@ elseif (EMSCRIPTEN)
             Frame/ComputePass-Web.cpp
             Frame/Frame-Web.cpp
             Frame/OcclusionQueries-Web.cpp
+            Frame/PreparedCompute-Default.cpp
             Frame/RenderPass-Web.cpp
             Pipeline/AsyncPipelines-Web.cpp
             Pipeline/ComputePipeline-Web.cpp
@@ -250,6 +258,7 @@ else ()
             Frame/ComputePass-Linux.cpp
             Frame/Frame-Linux.cpp
             Frame/OcclusionQueries-Linux.cpp
+            Frame/PreparedCompute-Default.cpp
             Frame/RenderPass-Linux.cpp
             Pipeline/AsyncPipelines-Default.cpp
             Pipeline/ComputePipeline-Linux.cpp

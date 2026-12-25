@@ -706,6 +706,35 @@ directly.
   (the web) every pool has zero threads: its queue runs on the main thread one
   task per loop turn, the first submit after a pass adding the same stop, and
   the waits run it inline (`Tests/Core/ThreadlessTests-Web.cpp`)
+- `RealtimeHandOff` (`Threads/RealtimeHandOff.h`): one realtime caller, such as
+  an audio callback, trades fixed-size byte blocks with a worker thread. It has
+  no GPU in it; `GPU::RealtimeCompute` is the one whose worker runs a compute
+  kernel (`Lib/eacp/GPU/README.md`, "A kernel behind an audio callback").
+  `exchange(input, parameters, output)` never allocates, locks, logs or blocks,
+  and is wait-free with a zero `deadline`, the default; any other lets it spin
+  that long for the result. The result due in call k is block
+  k - `latencyBlocks`: the previous block by default, the same one at 0, where
+  a deadline is what gives the worker time to answer. A due block with no
+  result, late, failed or dropped from a full queue (`capacity`), returns
+  `HandOffResult::Missed` and is answered by `onMiss`: `RepeatLast` (the last
+  fresh output), `Silence`, or `Fallback`, the caller's function run inside
+  `exchange()` on the block that is due, in the hand-off's own memory, and so
+  bound by the same rules as the caller. The first `latencyBlocks` calls have
+  no block due and give zeros. A late result is discarded, never delivered for
+  another block. The processor is made, called and destroyed on the worker,
+  whose `ThreadOptions` are `options.thread`; until it is made (`isReady()`)
+  the policy answers. An idle worker spins for `workerSpin`, then sleeps until
+  the caller wakes it through an atomic's `notify_one`. `exchange()` is for one
+  thread, the queries for any, and the destructor joins the worker after the
+  block it is on, abandoning the queued ones. Where `Platform::hasThreads()` is
+  false the worker never starts and the policy answers every block.
+  `Tests/Realtime/RealtimeHandOffTests.cpp` holds the calling thread to no heap
+  operation at all, on macOS and Linux
+- `BlockRing` (`Threads/BlockRing.h`): the ring under it, for one producer and
+  one consumer thread, wait-free, with fixed-size byte records written and read
+  in place and nothing allocated after construction
+- `spinPause()` (`Threads/ThreadUtils.h`): the CPU's pause hint for the body of
+  a spin loop, never a system call
 - `DisplayLink`: CADisplayLink-backed V-sync synchronized callbacks
 - `FramePacer` (`Graphics/Helpers/FramePacer.h`): the frame-rate divider
   behind `DisplayLink::setMaxFps`, `ComponentHost::setAnimationMaxFps` and
@@ -1301,6 +1330,9 @@ construction (`isValid()`/`reason()`), with `ComputePass`'s dispatch forms and
 allocates, locks, logs or makes a syscall. Semantics, the undefined-case table
 and the realtime contract: `Lib/eacp/GPU/README.md`, "Running a kernel on the
 CPU"; the GPU-against-CPU test helper is `Tests/GPU/CpuCrossCheck.h`.
+`GPU::RealtimeCompute` runs a kernel on the GPU from an audio callback, with
+this interpreter as an optional answer to late blocks: the same README, "A
+kernel behind an audio callback".
 
 ## DXC at run time (`Lib/eacp/GPU/Shader/Dxc.h`)
 

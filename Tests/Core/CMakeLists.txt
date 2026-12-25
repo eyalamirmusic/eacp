@@ -11,6 +11,7 @@ set(core_test_sources
         AsyncScopeTests.cpp
         AsyncTests.cpp
         Base64Tests.cpp
+        BlockRingTests.cpp
         # Touches the real system clipboard, and restores whatever was there.
         ClipboardTests.cpp
         EnvironmentTests.cpp
@@ -50,6 +51,8 @@ set(core_test_sources
         PluginObjectTests.cpp
         RandomTests.cpp
         RangeTests.cpp
+        # Checks only where Platform::hasThreads() is false.
+        RealtimeHandOffWithoutThreadsTests.cpp
         # Keeps the screen awake for the moment each case's holders live.
         ScreenAwakeTests.cpp
         SeededNormalTests.cpp
@@ -118,7 +121,11 @@ endif ()
 # the main thread, which ThreadlessTests-Web.cpp covers instead; a mutex or a
 # condition variable has nothing to exclude or wake.
 if (EACP_HAS_THREADS)
-    list(APPEND core_test_sources MutexTests.cpp ThreadPoolTests.cpp ThreadTests.cpp)
+    list(APPEND core_test_sources
+            MutexTests.cpp
+            RealtimeHandOffTests.cpp
+            ThreadPoolTests.cpp
+            ThreadTests.cpp)
 else ()
     list(APPEND core_test_sources ThreadlessTests-Web.cpp)
 endif ()

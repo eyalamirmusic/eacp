@@ -1,6 +1,7 @@
 #import <Metal/Metal.h>
 
 #include "ComputePass.h"
+#include "DispatchGroups-Apple.h"
 
 #include "../Buffer/Buffer.h"
 #include "../Device/Device.h"
@@ -246,15 +247,7 @@ void ComputePass::encodeDispatch(int count)
     if (activeEncoder == nil || !boundPipeline || count <= 0)
         return;
 
-    auto group = groupFor1D();
-    auto width = (NSUInteger) group.x;
-    auto groups = ((NSUInteger) count + width - 1) / width;
-
-    [activeEncoder
-         dispatchThreadgroups:MTLSizeMake(groups, 1, 1)
-        threadsPerThreadgroup:MTLSizeMake(width,
-                                          (NSUInteger) group.y,
-                                          (NSUInteger) group.z)];
+    Detail::encodeGroups(activeEncoder, dispatchGroupsCovering(groupFor1D(), count));
 }
 
 void ComputePass::encodeDispatch(int width, int height)
@@ -264,15 +257,8 @@ void ComputePass::encodeDispatch(int width, int height)
     if (activeEncoder == nil || !boundPipeline || width <= 0 || height <= 0)
         return;
 
-    auto group = groupFor2D();
-    auto sizeX = (NSUInteger) group.x;
-    auto sizeY = (NSUInteger) group.y;
-    auto groupsX = ((NSUInteger) width + sizeX - 1) / sizeX;
-    auto groupsY = ((NSUInteger) height + sizeY - 1) / sizeY;
-
-    [activeEncoder
-         dispatchThreadgroups:MTLSizeMake(groupsX, groupsY, 1)
-        threadsPerThreadgroup:MTLSizeMake(sizeX, sizeY, (NSUInteger) group.z)];
+    Detail::encodeGroups(activeEncoder,
+                         dispatchGroupsCovering(groupFor2D(), width, height));
 }
 
 void ComputePass::encodeDispatch(int width, int height, int depth)
@@ -283,16 +269,8 @@ void ComputePass::encodeDispatch(int width, int height, int depth)
         || depth <= 0)
         return;
 
-    auto group = groupFor3D();
-    auto sizeX = (NSUInteger) group.x;
-    auto sizeY = (NSUInteger) group.y;
-    auto sizeZ = (NSUInteger) group.z;
-    auto groupsX = ((NSUInteger) width + sizeX - 1) / sizeX;
-    auto groupsY = ((NSUInteger) height + sizeY - 1) / sizeY;
-    auto groupsZ = ((NSUInteger) depth + sizeZ - 1) / sizeZ;
-
-    [activeEncoder dispatchThreadgroups:MTLSizeMake(groupsX, groupsY, groupsZ)
-                  threadsPerThreadgroup:MTLSizeMake(sizeX, sizeY, sizeZ)];
+    Detail::encodeGroups(activeEncoder,
+                         dispatchGroupsCovering(groupFor3D(), width, height, depth));
 }
 
 void ComputePass::encodeDispatchIndirect(const Buffer& arguments,

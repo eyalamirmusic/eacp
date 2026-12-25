@@ -101,6 +101,9 @@ backend-specific in any header.
   so an audio callback or a driverless box runs the very kernel the GPU does.
   One tier up, tensor-level compute over the same buffers compiles to a
   Core ML program for the Apple Neural Engine.
+- **The GPU behind an audio callback** — a worker thread runs the kernel, the
+  callback trades blocks with it without allocating or locking, and a block the
+  GPU does not answer in time can be computed on the CPU instead.
 
 ## UI on the GPU
 

@@ -1,5 +1,7 @@
 #include "ComputePass.h"
 
+#include "DispatchGroups.h"
+
 #include "../RayTracing/ComputeAccelerationStructure.h"
 
 namespace eacp::GPU
@@ -73,23 +75,17 @@ const ComputePass::Recorded& ComputePass::recorded() const
 
 ThreadGroupShape ComputePass::groupFor1D() const
 {
-    return boundGroup.isSet() ? boundGroup
-                              : ThreadGroupShape {threadGroupWidth, 1, 1};
+    return threadGroupShapeFor(DispatchRank::OneD, boundGroup);
 }
 
 ThreadGroupShape ComputePass::groupFor2D() const
 {
-    return boundGroup.isSet()
-               ? boundGroup
-               : ThreadGroupShape {threadGroupSize2D, threadGroupSize2D, 1};
+    return threadGroupShapeFor(DispatchRank::TwoD, boundGroup);
 }
 
 ThreadGroupShape ComputePass::groupFor3D() const
 {
-    return boundGroup.isSet() ? boundGroup
-                              : ThreadGroupShape {threadGroupSize3D,
-                                                  threadGroupSize3D,
-                                                  threadGroupSize3D};
+    return threadGroupShapeFor(DispatchRank::ThreeD, boundGroup);
 }
 
 void ComputePass::setPipeline(const ComputePipeline& pipeline)

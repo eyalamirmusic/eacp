@@ -151,6 +151,7 @@ set(gpu_test_sources
         PerDeviceTests.cpp
         PipelineStateTests.cpp
         PrecompiledShaderTests.cpp
+        PreparedComputeTests.cpp
         ProgramGraphTests.cpp
         RayQueryDeviceTests.cpp
         RayQueryPathTests.cpp
@@ -206,6 +207,10 @@ set(gpu_test_sources
         ViewportTests.cpp
         WgslIntrinsicTests.cpp
         TestMain.cpp)
+
+if (EACP_HAS_THREADS)
+    list(APPEND gpu_test_sources RealtimeComputeTests.cpp)
+endif ()
 
 # The zero-copy CVPixelBuffer wrap test and the Metal build-failure policy are
 # Metal-only Objective-C++; the ray queries' MSL is compiled by Metal beside
@@ -416,6 +421,13 @@ endif ()
 
 if (APPLE AND NOT IOS)
     target_link_libraries(GPUTests PRIVATE "-framework Cocoa")
+endif ()
+
+# One small dispatch timed from input to output, ordinary and prepared, on a
+# thread of its own.
+if (EACP_HAS_THREADS)
+    add_executable(GPUComputeLatencyBench GPUComputeLatencyBench.cpp)
+    target_link_libraries(GPUComputeLatencyBench PRIVATE eacp-gpu)
 endif ()
 
 # The present cases open a window each, and on the X11 lane they share the

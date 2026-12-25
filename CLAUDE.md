@@ -29,11 +29,11 @@ the README.
 ## Platform coverage
 
 `Lib`, `Apps` and `Tests` gate on the capability variables `EACP_HAS_DRAW`,
-`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS` and
-`_SOCKETS` (set once in the top-level `CMakeLists.txt`), never on a platform
-test of their own; `_THREADS` and `_SOCKETS` are off only on the web. Which
-platform has which, and what builds everywhere: `Docs/Build.md`, "Capability
-variables".
+`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS`,
+`_SOCKETS` and `_ALLOCATION_CHECKS` (set once in the top-level
+`CMakeLists.txt`), never on a platform test of their own; `_THREADS` and
+`_SOCKETS` are off only on the web. Which platform has which, and what builds
+everywhere: `Docs/Build.md`, "Capability variables".
 
 ## Build Commands
 
@@ -143,9 +143,10 @@ are checked before `UNIX`, which both also set.
   helpers, a Gallery demo turned into an app) → `Docs/Consuming.md`
 - Core module APIs: app lifecycle, shutdown order, alerts, `View` key routing,
   `GameInput`/gamepads, `EmbeddedView`/`NativeChildSurface`, event loop,
-  `callAsync`/`callAfter`/`Timer`, `Thread`/`launch`/`ThreadPool`, Linux loop
-  sources and `FdWatcher`, HTTP/WebSocket/`OnlineResource`, processes and
-  `BuildRunner`, files, file watchers, zip; plus summaries of `GPUComponent`,
+  `callAsync`/`callAfter`/`Timer`, `Thread`/`launch`/`ThreadPool`,
+  `RealtimeHandOff`, Linux loop sources and `FdWatcher`,
+  HTTP/WebSocket/`OnlineResource`, processes and `BuildRunner`, files, file
+  watchers, zip; plus summaries of `GPUComponent`,
   CPU compute, DXC and ML, and per-platform framework dependencies →
   `Docs/Architecture.md`
 - Reusing existing helpers instead of writing new ones → `Docs/Toolbox.md`

@@ -7,6 +7,10 @@
 #include <functional>
 #include <thread>
 
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+
 namespace eacp::Threads
 {
 namespace
@@ -79,6 +83,19 @@ int hardwareConcurrency()
 void yieldCurrentThread()
 {
     std::this_thread::yield();
+}
+
+void spinPause() noexcept
+{
+#if defined(_MSC_VER) && (defined(_M_ARM64) || defined(_M_ARM64EC))
+    __yield();
+#elif defined(_MSC_VER)
+    _mm_pause();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+    __asm__ __volatile__("yield");
+#endif
 }
 
 RealtimeOptions RealtimeOptions::forAudio(int framesPerBuffer, double sampleRate)
