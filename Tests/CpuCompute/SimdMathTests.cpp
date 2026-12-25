@@ -144,10 +144,6 @@ float referenceOf(int function, float x)
 {
     switch (function)
     {
-        case Sine:
-            return std::sin(x);
-        case Cosine:
-            return std::cos(x);
         case Exp:
             return std::exp(x);
         case Exp2:
@@ -170,21 +166,63 @@ constexpr auto rowFunctions = std::array<RowFunction, 7> {SimdMath::sin,
                                                           SimdMath::exp2,
                                                           SimdMath::log,
                                                           SimdMath::log2};
-} // namespace
 
-auto tSimdMathReference = test("SimdMath/everyFunctionIsWithinAFewUlpsOfStd") = []
+Vector<float> multiplesEitherSideOfZero(float spacing)
 {
-    auto input = Vector<float> {};
+    auto values = Vector<float> {};
 
     for (auto step = 1; step <= 20000; ++step)
     {
-        input.add((float) step * 0.00431f);
-        input.add((float) step * -0.00431f);
+        values.add((float) step * spacing);
+        values.add((float) step * -spacing);
     }
 
+    return values;
+}
+
+double ulpsFromExact(float result, double exact)
+{
+    constexpr auto mantissaBits = 23;
+    auto ulp = std::ldexp(1.0, std::ilogb(exact) - mantissaBits);
+    return std::fabs((double) result - exact) / ulp;
+}
+} // namespace
+
+auto tSimdMathSine = test("SimdMath/sineAndCosineAreWithinTheirBounds") = []
+{
+    constexpr auto sineUlps = 3.7;
+    constexpr auto sineErrorBesideMultiplesOfPi = 1e-9;
+    constexpr auto cosineUlpsAboveHalf = 2.9;
+
+    for (auto spacing: {0.00431f, 3.2767f})
+    {
+        auto input = multiplesEitherSideOfZero(spacing);
+        auto output = evaluated(input);
+
+        for (auto i = 0; i < input.size(); ++i)
+        {
+            auto x = (double) input[i];
+            auto sine = output[i * functionCount + Sine];
+            auto cosine = output[i * functionCount + Cosine];
+            auto exactSine = std::sin(x);
+            auto exactCosine = std::cos(x);
+
+            check(std::fabs(sine - exactSine) <= sineErrorBesideMultiplesOfPi
+                  || ulpsFromExact(sine, exactSine) <= sineUlps);
+            check(std::fabs(cosine - exactCosine) <= sineErrorBound(x));
+            check(std::fabs(exactCosine) <= 0.5
+                  || ulpsFromExact(cosine, exactCosine) <= cosineUlpsAboveHalf);
+        }
+    }
+};
+
+auto tSimdMathReference =
+    test("SimdMath/everyOtherFunctionIsWithinAFewUlpsOfStd") = []
+{
+    auto input = multiplesEitherSideOfZero(0.00431f);
     auto output = evaluated(input);
 
-    for (auto function = 0; function < functionCount; ++function)
+    for (auto function = (int) Tanh; function < functionCount; ++function)
     {
         auto worst = std::int64_t {0};
 
@@ -273,10 +311,10 @@ auto tSimdMathExp = test("SimdMath/expOverflowsToInfinityAndUnderflowsToZero") =
 
 auto tSimdMathLargeAngles = test("SimdMath/largeAnglesLoseAccuracyThenStop") = []
 {
-    for (auto x: {65535.5f, 65536.f, -65536.f, 1e5f, 1e6f, -4e6f})
+    for (auto x: {65535.5f, 65536.f, -65536.f, 1e5f, -2e5f, 1e6f, -4e6f})
     {
         auto results = evaluatedAt(x);
-        auto tolerance = sineTolerance(x);
+        auto tolerance = sineErrorBound(x);
         check(std::fabs((double) results[Sine] - std::sin((double) x)) <= tolerance);
         check(std::fabs((double) results[Cosine] - std::cos((double) x))
               <= tolerance);

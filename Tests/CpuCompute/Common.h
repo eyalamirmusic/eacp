@@ -78,15 +78,25 @@ inline std::int64_t ulpsBetween(float a, float b)
 // error depends on the C library.
 constexpr auto transcendentalToleranceUlps = std::int64_t {4};
 
+constexpr auto ulpBelowOne = 0x1p-24;
+
+// The documented absolute error of the executor's sin or cos of `argument`.
+inline double sineErrorBound(double argument)
+{
+    auto magnitude = std::fabs(argument);
+
+    if (magnitude <= 65536.0)
+        return 2.3e-7;
+
+    return magnitude <= 205000.0 ? 2.2e-6 : magnitude * ulpBelowOne;
+}
+
 // The absolute difference allowed between the executor's sin or cos of
-// `argument` and std::'s.
+// `argument` and the single-precision std:: one.
 inline double sineTolerance(double argument)
 {
-    constexpr auto ulpBelowOne = 0x1p-24;
-    constexpr auto largestAccurateArgument = 65536.0;
-
-    auto magnitude = std::fabs(argument);
-    return ulpBelowOne * (magnitude <= largestAccurateArgument ? 3.0 : magnitude);
+    constexpr auto stdError = ulpBelowOne;
+    return sineErrorBound(argument) + stdError;
 }
 
 // Both sides' rounding of the few additions and products that combine sines.
