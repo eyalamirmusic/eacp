@@ -35,6 +35,11 @@ struct BitmapPlace
     Transform toBitmap() const;
     PixelBox toBitmap(const PixelBox& boxOnCanvas) const;
 
+    // A rectangle of the canvas, y down from the top of the bitmap, and the transform
+    // that maps canvas coordinates so.
+    Rect fromTop(const Rect& rectOnCanvas) const;
+    Transform fromTop() const;
+
     // The bitmap's coverage of the frame, 0 around it.
     Mask inFrame(Mask coverage) const;
 

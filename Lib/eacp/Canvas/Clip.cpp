@@ -183,6 +183,20 @@ PixelBox BitmapPlace::toBitmap(const PixelBox& boxOnCanvas) const
             boxOnCanvas.bottom - box.top};
 }
 
+Rect BitmapPlace::fromTop(const Rect& rectOnCanvas) const
+{
+    return {rectOnCanvas.x - box.left,
+            (double) (canvasHeight - box.top) - rectOnCanvas.y - rectOnCanvas.height,
+            rectOnCanvas.width,
+            rectOnCanvas.height};
+}
+
+Transform BitmapPlace::fromTop() const
+{
+    return {
+        1.0, 0.0, 0.0, -1.0, (double) -box.left, (double) (canvasHeight - box.top)};
+}
+
 Mask BitmapPlace::inFrame(Mask coverage) const
 {
     if (box == frame)

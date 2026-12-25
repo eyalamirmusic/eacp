@@ -64,13 +64,7 @@ AdvancedLandingKernel::AdvancedLandingKernel()
 void AdvancedLandingKernel::define()
 {
     auto land = [&](const Pixels& pixels)
-    {
-        auto result = var(pixels.destination);
-        auto asLayer = [&] { result = advancedLayerBlend(pixels); };
-        auto asShading = [&] { result = advancedShadingBlend(pixels, alpha); };
-        ifThen(byLayerRule != 0u, asLayer, asShading);
-        return result.get();
-    };
+    { return advancedLanding(pixels, alpha, byLayerRule); };
     definePixel(land);
 }
 } // namespace eacp::CanvasGPU

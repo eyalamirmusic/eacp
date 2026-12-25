@@ -61,6 +61,10 @@ public:
     std::array<int, 2> samplesRead() const;
     int largestSpan() const;
 
+    // One for each reduced sample of the range.
+    const Vector<SampleSpan>& getSpans() const { return spans; }
+    const Vector<std::int16_t>& getWeights() const { return weights; }
+
 private:
     void addBox(int reducedSample);
     void addLanczos(double centre, double step, double inverse);
@@ -100,6 +104,22 @@ public:
     // The selected columns of a row.
     void read(int row, Vector<Rgba8>& target);
 
+    // What `read` averages the selected columns and rows from, columns first: each
+    // axis inactive unless reduced, and the source's columns and rows.
+    const AxisReduction& getAcross() const { return across; }
+    const AxisReduction& getDown() const { return down; }
+    const std::array<int, 2>& getSourceColumns() const { return sourceColumns; }
+    const std::array<int, 2>& getSourceRows() const { return sourceRows; }
+
+    // Whether `read` raises alpha to the largest colour.
+    bool raisesAlpha() const
+    {
+        return quality == Interpolation::high && isReduced();
+    }
+
+    // The premultiplied source columns of a source row.
+    void readSource(int row, Vector<Rgba8>& target) const;
+
 private:
     void premultiplySource(int row, Rgba8* target) const;
     void readAcross(int row, Rgba8* target);
@@ -112,6 +132,7 @@ private:
     int reducedHeight = 0;
     std::array<int, 2> columns = {};
     std::array<int, 2> sourceColumns = {};
+    std::array<int, 2> sourceRows = {};
     AxisReduction across;
     AxisReduction down;
     Vector<Rgba8> sourceRow;

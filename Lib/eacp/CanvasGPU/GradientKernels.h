@@ -178,15 +178,10 @@ Vector<GradientRange> planGradientSubmissions(const GradientDraw& draw,
 // The 32-bit pieces the gradient kernels share: 64- and 128-bit sums, products,
 // the rounded square root and quotient, and the cell division, as GPU
 // functions. Values are little-endian words; 64-bit ones two's complement.
-struct GradientArithmetic
+struct GradientArithmetic : WideArithmetic
 {
-    GPU::ShaderFunction<GPU::UInt2(GPU::UInt2, GPU::UInt2)> add64;
     GPU::ShaderFunction<GPU::UInt2(GPU::UInt2, GPU::UInt2)> subtract64;
     GPU::ShaderFunction<GPU::UInt2(GPU::UInt2)> negate64;
-    GPU::ShaderFunction<GPU::UInt2(GPU::UInt, GPU::UInt)> multiply32;
-
-    // An int64 times a uint32, wrapping at 2^64 as the CPU's sums do.
-    GPU::ShaderFunction<GPU::UInt2(GPU::UInt2, GPU::UInt)> multiplyBy;
 
     // RadialGradientCells::Affine::at: the coefficients' sum rounded from 40 to
     // 24 fractional bits.

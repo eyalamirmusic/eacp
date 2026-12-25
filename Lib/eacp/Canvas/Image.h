@@ -5,6 +5,8 @@
 #include "Mask.h"
 #include "Path.h"
 
+#include <optional>
+
 namespace eacp::Canvas
 {
 // `samples` samples over `size` pixels from `start` on, in an image whose other axis
@@ -102,6 +104,13 @@ struct SampledRange
 // The samples that the taps read, at least one tap.
 SampledRange sampledBy(const Vector<ImageTap>& taps);
 
+// The rectangle a transform that only moves it and scales it by positive factors takes
+// `rect` to, for ImageSampler; nothing for any other transform.
+std::optional<Rect> uprightRect(const Rect& rect, const Transform& transform);
+
+// The coverage of a pixel an upright image covers these shares of, across and down.
+int imageCoverage(double columnShare, double rowShare);
+
 // An image drawn over a rectangle, y down from the top of the bitmap, a row at a
 // time: its premultiplied colours and how much of each pixel it covers.
 class ImageSampler
@@ -109,6 +118,9 @@ class ImageSampler
 public:
     // Whether the image and rectangle hold pixels.
     static bool canSample(const ImageView& image, const Rect& rect);
+
+    // Whether every sample lands on a pixel of its own: unscaled and at whole pixels.
+    static bool fitsPixels(const ImageView& image, const Rect& rect);
 
     // `bottom` is how far the rectangle ends above the bitmap's bottom. Rows far from
     // the area to keep, which holds the area, are left out before sampling.
@@ -122,7 +134,7 @@ public:
     // The pixels of the area the image touches.
     const PixelBox& getPixelBox() const { return box; }
 
-    // Unscaled and at whole pixels.
+    // As fitsPixels.
     bool isWhole() const { return whole; }
 
     // At whole pixels, and reduced to exactly as many samples.
@@ -133,6 +145,18 @@ public:
     std::array<int, 2> getColumns() const { return {box.left, box.right}; }
     Rgba8 at(int x) const;
     int coverageAt(int x) const;
+
+    // For each column and row of the pixel box, unless it is empty.
+    const Vector<ImageTap>& getColumnTaps() const { return columns; }
+    const Vector<ImageTap>& getRowTaps() const { return rows; }
+    const Vector<double>& getColumnShares() const { return columnShares; }
+    const Vector<double>& getRowShares() const { return rowShares; }
+
+    // The samples the taps read, rows from the top of the image, reduced or not.
+    const PixelBox& getSampleBox() const { return sampleBox; }
+
+    // With the sample box selected.
+    const ImageRows& getSamples() const { return image; }
 
 private:
     struct SourceRow
@@ -151,7 +175,7 @@ private:
     Vector<ImageTap> rows;
     Vector<double> columnShares;
     Vector<double> rowShares;
-    int firstSample = 0;
+    PixelBox sampleBox;
     std::array<SourceRow, 2> sourceRows;
     Vector<Rgba8> mixedRow;
     const Rgba8* current = nullptr;

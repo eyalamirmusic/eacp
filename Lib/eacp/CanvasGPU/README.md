@@ -21,7 +21,7 @@ auto bitmap = colour.getBitmap();
 and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
 all 28 blend modes, `setAlpha`, clips, `save` and `restore`, and transparency
 layers (`beginLayer`, `endLayer`; Layers, below), and shadows from all of them
-(`setShadow`, `clearShadow`; Shadows, below). The bitmap
+(`setShadow`, `clearShadow`; Shadows, below), and images (Images, below). The bitmap
 always keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear,
 without layers, the bytes are also those of the `opaque` format.
 
@@ -165,6 +165,82 @@ not either, is worked out on the CPU over the whole canvas.
 
 `CoverageStatistics::shadows` counts the shapes, gradients and layers drawn with one.
 `runShadow` is `Canvas::castShadow` on the kernels, for the tests.
+
+## Images
+
+`setInterpolation` and `drawImage` follow `ColorCanvas` (`Lib/eacp/Canvas/README.md`,
+"Images") at every quality, in every blend mode, at any global alpha, through any clip
+and in layers. An image is upright when its transform only moves it and scales it by
+positive factors, and else transformed: rotated, sheared, mirrored or turned by
+quarters.
+
+`drawImage` returns false, with the canvas as it was, for:
+
+- any shadow, also one that does not show;
+- an image beyond the limits (`fitsImageLimits`), whatever the clip leaves of it:
+  - its samples, ten words for each sample along an axis that `medium` or `high`
+    averages down and those of its pixels, together at most
+    `ComputeCanvas::largestPixels` (2^26) words. The pixels of an upright image count
+    two words for each column and row of the target; those of a transformed one a word
+    for each pixel of the box around it within the target, and nine for each row;
+  - the output of its reductions, the image with its columns reduced and then with its
+    rows reduced, at most as many words again;
+  - an axis averaged down at most `ComputeCanvas::largestWidth` (524287) samples;
+- what `ColorCanvas` refuses, a transform without an inverse among them.
+
+`Canvas::ImageSampler` does the set-up of an upright image on the CPU, as for
+`ColorCanvas`, and `Canvas::TransformedImageGrid` that of a transformed one. `planImage`
+packs it into the words that each draw uploads; nothing is kept between draws. For an
+upright image (`ImageWords`):
+
+- nine coverages: of the first, inner and last columns in the first, inner and last
+  rows of the pixels drawn. Only the outer ones can be partly covered;
+- the tap of each column, then of each row, in two words: the sample's index, then
+  the neighbour's index above three bits of shift, 0 for no neighbour.
+
+For a transformed one (`TransformedImageWords`):
+
+- four words for each axis of the image: the 64-bit step between columns, the number of
+  samples and the largest shift that mixes a neighbour in;
+- nine words for each row of the box around the pixels drawn: the columns the image
+  touches and those it covers wholly, where the row's edge pixels start, and the 64-bit
+  position of each axis in the box's first column;
+- one word for each edge pixel, those touched but not covered wholly: the coverage in
+  eight bits, then two bits for each axis with the end of the image that cuts through
+  the pixel, if one does.
+
+Then for both:
+
+- for each axis averaged down, the `Canvas::AxisReduction` that `ColorCanvas` uses:
+  three words for each reduced sample read (its first source sample, their count and
+  the first one's weight), then the weights in 16384ths, a word each;
+- the image's own premultiplied samples from the first to the last column and row
+  read, so a clip that hides part of an image shrinks its upload. Drawing an image
+  smaller does not: the samples between those read are uploaded too.
+
+`medium` and `high` average the samples down in a pass for each axis reduced
+(`ImageReductionKernels.h`), columns first, one thread per reduced sample, in 32-bit
+integers. `FirstReductionKernel` reads the uploaded samples and
+`SecondReductionKernel` the first's output; both write packed pixels among the batch's
+coverage words. The last pass raises alpha at `high`. A thread costs a unit of
+`submissionFuel` and one more for every four samples it averages, by the longest span
+of its pass. Only the columns and rows that the taps read are reduced, over all the
+source rows those need.
+
+`ImageKernel` (normal, copy and clear) and `AdvancedImageKernel` (every other mode),
+one thread per pixel, mix the neighbouring rows, then the columns, in integers as
+`Canvas::mixSamples` does, multiply the coverage by the clip's, rounded down, and
+blend as a landing does (`advancedLanding`): by the layer's rule only for an unscaled
+image at whole pixels. `TransformedImageKernel` and `AdvancedTransformedImageKernel` do
+the same for a transformed image, over the box around it, always by the shading's rule.
+They step each axis's position in 64 bits (`WideArithmetic`), the row's start plus the
+column times the step, and find its tap as `Canvas::ImageStepping::tapAt` does. A pixel
+covered wholly has coverage 255, an edge pixel its word's, and any other none. Each
+pipeline is built at first use.
+
+An image joins the batch, its words among those uploaded, while these stay within
+2^24 and its pixels and reductions within the paint budget; a larger one flushes the
+batch and reduces and paints in submissions of its own. `CoverageStatistics::images` counts them.
 
 ## Windows and batches
 

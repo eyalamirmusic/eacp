@@ -16,6 +16,7 @@ struct GradientDraw;
 struct GradientPaint;
 struct PreparedGradient;
 struct CasterPixels;
+struct ImagePlan;
 
 enum class Backend
 {
@@ -88,6 +89,7 @@ struct CoverageStatistics
     int clipSpills = 0;
 
     int gradients = 0;
+    int images = 0;
     int layers = 0;
 
     // Shapes and layers drawn with a shadow in force.
@@ -267,6 +269,14 @@ private:
                    Canvas::BlendMode mode,
                    const Canvas::Shadow& shadow,
                    const std::optional<Paint>& shadowInk);
+
+    // Has `call` blend the pixels of `box` through the clip, as a layer or as a
+    // shading.
+    void blendThroughClip(PaintCall& call,
+                          double globalAlpha,
+                          Canvas::BlendMode mode,
+                          const Canvas::PixelBox& box,
+                          bool landsAsLayer);
     Canvas::ClipEdges clipEdgesWithin(const Canvas::PixelBox& box) const;
 
     // Before a paint of `box` of the target.
@@ -361,6 +371,15 @@ private:
     void enqueueGradient(const GradientDraw& draw,
                          const TargetPixels& target,
                          const Paint& how);
+
+    // Through the clip; `sampler`, an ImageSampler or a TransformedImageGrid, holds the
+    // clip's pixel box as its area. `isWhole` as ImageSampler has it.
+    template <typename Sampler>
+    void drawImage(Sampler& sampler,
+                   bool isWhole,
+                   double globalAlpha,
+                   Canvas::BlendMode mode);
+    void enqueueImage(PaintCall call, ImagePlan& plan);
     Vector<std::uint32_t> readPixels() const;
 
     // A slot no clip uses, 0 all over `frame`; -1 when only the current clip's can
@@ -474,8 +493,19 @@ public:
     void clip(const Canvas::Path& path,
               Canvas::FillRule rule = Canvas::FillRule::nonZero);
 
-    // Saves and restores the clip, fill and stroke colours, alpha, blend mode and
-    // shadow.
+    // CGContextSetInterpolationQuality, for drawImage.
+    void setInterpolation(Canvas::Interpolation quality);
+
+    // CGContextDrawImage as ColorCanvas draws it. What ColorCanvas refuses is refused,
+    // as is an image that takes more than ComputeCanvas::largestPixels words or is
+    // reduced along more than ComputeCanvas::largestWidth samples: false, and the
+    // canvas is left as it was.
+    [[nodiscard]] bool drawImage(const Canvas::ImageView& image,
+                                 const Canvas::Rect& destination,
+                                 const Canvas::Transform& transform = {});
+
+    // Saves and restores the clip, fill and stroke colours, alpha, blend mode,
+    // shadow and interpolation.
     void save();
     void restore();
 
@@ -506,6 +536,7 @@ private:
         double globalAlpha = 1.0;
         Canvas::BlendMode mode = Canvas::BlendMode::normal;
         std::optional<Canvas::Shadow> shadow;
+        Canvas::Interpolation interpolation = Canvas::Interpolation::standard;
     };
 
     ComputeCanvas::Paint paint(const Ink& ink) const;
@@ -515,6 +546,12 @@ private:
 
     // False where the gradient is refused.
     bool drawPrepared(const PreparedGradient& prepared);
+
+    // False where the image is refused.
+    bool drawUprightImage(const Canvas::ImageView& image, const Canvas::Rect& rect);
+    bool drawTransformedImage(const Canvas::ImageView& image,
+                              const Canvas::Rect& destination,
+                              const Canvas::Transform& transform);
 
     // `shape` is callable as a ComputeCanvas::DrawShape.
     template <typename Shape>

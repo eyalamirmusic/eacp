@@ -39,7 +39,7 @@ const auto& mask = canvas.getMask();
 | `Color.h` | `Rgba8`, `premultiply` (an sRGB colour to bytes), `blend` (one pixel), `BlendMode`, `BitmapAlpha`, `ColorBitmap`. |
 | `ColorCanvas.h` | `setFillColor`, `setStrokeColor`, `setAlpha`, `setBlendMode`, `fill`, `fillRect`, `fillGlyph`, `stroke`, `drawLinearGradient`, `drawRadialGradient`, `setShadow`, `clip`, `save`/`restore` on an RGBA bitmap. |
 | `Image.h` | `ImageSampler`, an image resampled over a rectangle a row at a time. |
-| `TransformedImage.h` | `TransformedImageSampler`, the same for an image rotated, sheared, mirrored or turned by quarters. |
+| `TransformedImage.h` | `TransformedImageSampler`, the same for an image rotated, sheared, mirrored or turned by quarters, and `TransformedImageGrid`, which samples it takes. |
 | `ImagePosition.h` | The fixed-point positions both samplers step, and how neighbouring samples mix. |
 | `ImageReduction.h` | `ImageView`, `Interpolation`; `AxisReduction` (the weights that average an axis down), `ImageRows` (an image's premultiplied rows, reduced for medium and high). |
 | `Shadow.h` | `Shadow`, `shadowWeights`, `castShadow`: a shape's coverage blurred and moved. |
@@ -612,7 +612,8 @@ auto drawn = canvas.drawImage(view, {10, 10, 200, 100});
 
 It returns false, with nothing drawn, for an image or a destination without a
 positive finite size and for a transform without an inverse. `standard` (the default)
-draws as `low`. `ComputeColorCanvas` has no `drawImage`.
+draws as `low`. `ComputeColorCanvas` also refuses every image while a shadow is set
+and images beyond its limits (`Lib/eacp/CanvasGPU/README.md`, "Images").
 
 These are the rules of an upright image, whose transform only moves it and scales
 it by positive factors:

@@ -323,19 +323,28 @@ public:
         : TransformedImageSampler(
               imageToUse, rect, toBox, quality, wholeBox, leastCastingReach)
     {
-        auto isLevel = across.rowStep == 0 && down.columnStep == 0;
-        isTurned = across.columnStep == 0 && down.rowStep == 0;
+        auto isLevel = across.rowStep == 0 && down.stepping.columnStep == 0;
+        isTurned = across.stepping.columnStep == 0 && down.rowStep == 0;
         auto isStraight = isLevel || isTurned;
         isCut = !isStraight || hasCutPixels();
-        across.isUnscaled = isCut && isStraight && stepsByWholeSamples(across);
-        down.isUnscaled = isCut && isStraight && stepsByWholeSamples(down);
-
-        if (!isCut && quality != Interpolation::none)
+        auto isNearestAlong = [&](const Axis& axis)
         {
-            across.isNearest =
-                isNearestAcrossBoth(largestStep(across), largestStep(down));
-            down.isNearest = across.isNearest;
-        }
+            return isCut || quality == Interpolation::none
+                       ? axis.isNearest()
+                       : isNearestAcrossBoth(largestStep(across), largestStep(down));
+        };
+        auto setShares = [&](Axis& axis)
+        {
+            auto isNearest = isNearestAlong(axis);
+            axis.takeEveryShare();
+
+            if (isNearest)
+                axis.takeNearest();
+            else if (isCut && isStraight && stepsByWholeSamples(axis))
+                axis.leaveOutSmallestShare();
+        };
+        setShares(across);
+        setShares(down);
 
         lastSample = isCut ? LastSample::itsRed
                      : isLevel && isUnscaledAtWholePixels()
@@ -353,7 +362,7 @@ private:
     static bool stepsByWholeSamples(const Axis& axis)
     {
         constexpr auto one = (std::int64_t) oneSample;
-        return axis.columnStep % one == 0 && axis.rowStep % one == 0;
+        return axis.stepping.columnStep % one == 0 && axis.rowStep % one == 0;
     }
 
     static double largestStep(const Axis& axis)
@@ -391,7 +400,7 @@ private:
 
     int alphaOf(int column, int row) const
     {
-        if (column != across.samples - 1 || row != down.samples - 1
+        if (column != across.stepping.samples - 1 || row != down.stepping.samples - 1
             || lastSample == LastSample::itsAlpha)
             return sampleAt(column, row).a;
 
@@ -406,9 +415,8 @@ private:
 
     int cutAlphaAt(int x) const
     {
-        auto isWhole = isFull(x);
-        auto column = isWhole ? across.tapAt(x) : across.tapAtEdge(x);
-        auto row = isWhole ? down.tapAt(x) : down.tapAtEdge(x);
+        auto column = columnTapAt(x);
+        auto row = rowTapAt(x);
         auto mixesNoOtherRow = row.shift == 0 || row.neighbour == row.sample;
         auto mixedRows = [&](int sample) -> int
         {
@@ -432,13 +440,14 @@ private:
     }
 
     // Its own sample alone where an end of the image comes before the pixel's.
-    static ImageTap uncutTapAt(const Axis& axis, int x)
+    ImageTap uncutTapAt(const Axis& axis, int x) const
     {
-        auto position = axis.positionAt(x);
+        const auto& stepping = axis.stepping;
+        auto position = stepping.positionAt(x - box.left);
         auto half = (std::int64_t) std::min(
             0.5 * axis.samplesAcrossPixel * oneSample, largestPosition);
-        auto end = (std::int64_t) axis.samples << 32;
-        auto tap = axis.tapAt(x);
+        auto end = (std::int64_t) stepping.samples << 32;
+        auto tap = stepping.tapAt(x - box.left);
 
         if (position < half || position > end - half)
             tap.shift = 0;

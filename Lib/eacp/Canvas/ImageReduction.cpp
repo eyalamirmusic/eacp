@@ -244,6 +244,7 @@ void ImageRows::select(const std::array<int, 2>& columnsToRead,
 {
     columns = columnsToRead;
     sourceColumns = columnsToRead;
+    sourceRows = rowsToRead;
 
     if (reducedWidth != image.width)
     {
@@ -255,6 +256,7 @@ void ImageRows::select(const std::array<int, 2>& columnsToRead,
     if (reducedHeight != image.height)
     {
         down = AxisReduction {image.height, reducedHeight, quality, rowsToRead};
+        sourceRows = down.samplesRead();
         auto width = columns[1] - columns[0];
         heldRows.resize(down.largestSpan(), -1);
         heldPixels.resize(heldRows.size() * width);
@@ -271,9 +273,15 @@ void ImageRows::read(int row, Vector<Rgba8>& target)
     else
         readAcross(row, target.data());
 
-    if (quality == Interpolation::high && isReduced())
+    if (raisesAlpha())
         for (auto& pixel: target)
             pixel = withAlphaOfLargest(pixel);
+}
+
+void ImageRows::readSource(int row, Vector<Rgba8>& target) const
+{
+    target.resize(sourceColumns[1] - sourceColumns[0]);
+    premultiplySource(row, target.data());
 }
 
 void ImageRows::premultiplySource(int row, Rgba8* target) const

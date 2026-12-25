@@ -19,15 +19,35 @@ constexpr bool isBasicBlend(Canvas::BlendMode mode)
            || mode == Canvas::BlendMode::clear;
 }
 
+// A premultiplied pixel as the kernels hold it, red in the low byte.
+constexpr std::uint32_t packedPixel(const Canvas::Rgba8& pixel)
+{
+    return (std::uint32_t) pixel.r | ((std::uint32_t) pixel.g << 8)
+           | ((std::uint32_t) pixel.b << 16) | ((std::uint32_t) pixel.a << 24);
+}
+
 // Whether a transparency layer lands by advancedLayerBlend; otherwise it lands as a
 // shading does, at the global alpha's byte. `isFaded`: a global alpha below 1.
 bool landsByLayerRule(Canvas::BlendMode mode, bool isFaded, Canvas::ClipEdges edges);
+
+// 64-bit sums and products as GPU functions, wrapping at 2^64 as the CPU's do. Values
+// are little-endian words in two's complement.
+struct WideArithmetic
+{
+    GPU::ShaderFunction<GPU::UInt2(GPU::UInt2, GPU::UInt2)> add64;
+    GPU::ShaderFunction<GPU::UInt2(GPU::UInt, GPU::UInt)> multiply32;
+
+    // An int64 times a uint32.
+    GPU::ShaderFunction<GPU::UInt2(GPU::UInt2, GPU::UInt)> multiplyBy;
+};
 
 // Canvas::blend, Canvas::blendShading and Canvas::blendLayer in 32-bit integers on
 // packed premultiplied pixels, red in the low byte, `mode` a blendNumber.
 class BlendKernelBase : public GPU::ComputeProgram
 {
 protected:
+    WideArithmetic defineWideArithmetic();
+
     struct Pixels
     {
         GPU::UInt destination;
@@ -48,6 +68,11 @@ protected:
 
     // Canvas::blendLayer in the modes of landsByLayerRule.
     GPU::UInt advancedLayerBlend(const Pixels& pixels);
+
+    // advancedLayerBlend where `byLayerRule` is not 0, else advancedShadingBlend.
+    GPU::UInt advancedLanding(const Pixels& pixels,
+                              const GPU::UInt& alpha,
+                              const GPU::UInt& byLayerRule);
 
 private:
     struct Channels;

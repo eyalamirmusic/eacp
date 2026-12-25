@@ -2,6 +2,7 @@
 #include "CoverageKernels.h"
 #include "Elapsed.h"
 #include "GradientKernels.h"
+#include "ImageKernels.h"
 #include "LayerKernels.h"
 #include "ShadowKernels.h"
 
@@ -25,8 +26,12 @@ enum class PaintKind
     hairline,
     clear,
     landing,
+    image,
+    transformedImage,
     rowBlur,
-    columnBlur
+    columnBlur,
+    firstReduction,
+    secondReduction
 };
 
 // The canvas or a layer: pixel (x, y) of the canvas is word base + y * width + x of
@@ -48,8 +53,13 @@ struct ComputeCanvas::TargetPixels
 // boxWidth by boxHeight.
 // A clear: the target's words [first, first + count).
 // A landing: `layer` onto the target by `how`'s blend, through its clip.
+// An image, transformed or not: blended as a landing, the window its pixel box, its
+// plan's words from uploaded word `base` on, its samples from word `samplesBase` of the
+// uploaded or the coverage words on.
 // A blur: `blur`'s output words [first, first + count), the rows' source being
 // `layer` or the clip buffer, the weights among the uploaded words.
+// A reduction: `reduction`'s output words [first, first + count), among the coverage
+// words.
 struct ComputeCanvas::PaintCall
 {
     PaintKind kind = PaintKind::coverage;
@@ -57,8 +67,11 @@ struct ComputeCanvas::PaintCall
     TargetPixels layer;
     BlurPass blur;
     bool blursClip = false;
+    ReductionPass reduction;
     unsigned landingAlpha = 255;
     bool byLayerRule = false;
+    std::uint32_t samplesBase = 0;
+    int samplesAcross = 0;
     int boxWidth = 0;
     int boxHeight = 0;
     std::uint32_t records = 0;
@@ -86,6 +99,9 @@ constexpr int batchPaints = 1024;
 // The most gradient ramp words one submission holds: room for the largest
 // ramp (largestGradientCells) with the dither ranks.
 constexpr std::int64_t gradientRampWords = std::int64_t {1} << 24;
+
+// An image joins a submission while the words uploaded for it stay within these.
+constexpr std::int64_t batchImageWords = std::int64_t {1} << 24;
 
 template <typename T>
 std::span<T> spanOf(Vector<T>& values)
@@ -189,15 +205,14 @@ void setClear(ClearKernel& kernel, const PaintCall& call, std::int64_t first)
     kernel.pixelCount = (unsigned) (call.first + call.count);
 }
 
-void setLanding(LandingKernelBase& kernel, const PaintCall& call, std::int64_t first)
+template <typename Kernel>
+void setBlendThroughClip(Kernel& kernel, const PaintCall& call, std::int64_t first)
 {
     kernel.firstPixel = (unsigned) first;
     kernel.pixelCount = (unsigned) (call.first + call.count);
     kernel.rectLeft = (unsigned) call.rectLeft;
     kernel.rectTop = (unsigned) call.rectTop;
     kernel.rectWidth = (unsigned) std::max(call.rectWidth, 1);
-    kernel.layerBase = call.layer.base;
-    kernel.layerWidth = call.layer.width;
     kernel.clipped = call.how.clipRule == PaintKernel::noClip ? 0u : 1u;
     kernel.clipBase = call.how.clipBase;
     kernel.clipWidth = call.how.clipWidth;
@@ -206,6 +221,25 @@ void setLanding(LandingKernelBase& kernel, const PaintCall& call, std::int64_t f
     kernel.alpha = call.landingAlpha;
     kernel.blend = call.how.blend;
     kernel.byLayerRule = call.byLayerRule ? 1u : 0u;
+}
+
+void setLanding(LandingKernelBase& kernel, const PaintCall& call, std::int64_t first)
+{
+    setBlendThroughClip(kernel, call, first);
+    kernel.layerBase = call.layer.base;
+    kernel.layerWidth = call.layer.width;
+}
+
+void setImage(ImageKernelBase& kernel, const PaintCall& call, std::int64_t first)
+{
+    setBlendThroughClip(kernel, call, first);
+    kernel.imageBase = call.base;
+    kernel.imageLeft = (unsigned) call.windowLeft;
+    kernel.imageTop = (unsigned) call.windowTop;
+    kernel.imageWidth = (unsigned) call.windowWidth;
+    kernel.imageHeight = (unsigned) call.windowRows;
+    kernel.samplesBase = call.samplesBase;
+    kernel.samplesAcross = (unsigned) call.samplesAcross;
 }
 
 bool hasAdvancedBlend(const PaintCall& call)
@@ -234,6 +268,26 @@ bool isAdvancedLanding(const PaintCall& call)
     return call.kind == PaintKind::landing && hasAdvancedBlend(call);
 }
 
+bool isBasicImage(const PaintCall& call)
+{
+    return call.kind == PaintKind::image && !hasAdvancedBlend(call);
+}
+
+bool isAdvancedImage(const PaintCall& call)
+{
+    return call.kind == PaintKind::image && hasAdvancedBlend(call);
+}
+
+bool isBasicTransformedImage(const PaintCall& call)
+{
+    return call.kind == PaintKind::transformedImage && !hasAdvancedBlend(call);
+}
+
+bool isAdvancedTransformedImage(const PaintCall& call)
+{
+    return call.kind == PaintKind::transformedImage && hasAdvancedBlend(call);
+}
+
 bool isClear(const PaintCall& call)
 {
     return call.kind == PaintKind::clear;
@@ -247,6 +301,16 @@ bool isRowBlur(const PaintCall& call)
 bool isColumnBlur(const PaintCall& call)
 {
     return call.kind == PaintKind::columnBlur;
+}
+
+bool isFirstReduction(const PaintCall& call)
+{
+    return call.kind == PaintKind::firstReduction;
+}
+
+bool isSecondReduction(const PaintCall& call)
+{
+    return call.kind == PaintKind::secondReduction;
 }
 } // namespace
 
@@ -450,11 +514,29 @@ private:
                 else
                     runLanding(made(basicLanding), paint);
                 break;
+            case PaintKind::image:
+                if (isAdvancedImage(paint))
+                    runImage(made(advancedImage), paint);
+                else
+                    runImage(made(basicImage), paint);
+                break;
+            case PaintKind::transformedImage:
+                if (isAdvancedTransformedImage(paint))
+                    runImage(made(advancedTransformedImage), paint);
+                else
+                    runImage(made(basicTransformedImage), paint);
+                break;
             case PaintKind::rowBlur:
                 runRowBlur(made(rowBlur), paint);
                 break;
             case PaintKind::columnBlur:
                 runColumnBlur(made(columnBlur), paint);
+                break;
+            case PaintKind::firstReduction:
+                runReduction(made(firstReduction), paint);
+                break;
+            case PaintKind::secondReduction:
+                runReduction(made(secondReduction), paint);
                 break;
             case PaintKind::coverage:
                 if (isAdvancedPaint(paint))
@@ -509,6 +591,22 @@ private:
         inDispatches(paint, dispatch);
     }
 
+    template <typename Kernel>
+    void runReduction(Painter<Kernel>& painter, const PaintCall& paint)
+    {
+        auto bindings = GPU::CpuCompute::Bindings {};
+        bindings.set(painter.kernel.uploaded, constSpanOf(uploaded));
+        bindings.set(painter.kernel.reduced, spanOf(coverage));
+
+        auto dispatch = [&](std::int64_t first, int threads)
+        {
+            painter.kernel.setPass(
+                paint.reduction, first, paint.first + paint.count);
+            painter.executor.dispatch(bindings, threads);
+        };
+        inDispatches(paint, dispatch);
+    }
+
     void runClear(Painter<ClearKernel>& painter, const PaintCall& paint)
     {
         auto bindings = GPU::CpuCompute::Bindings {};
@@ -534,6 +632,25 @@ private:
         auto dispatch = [&](std::int64_t first, int threads)
         {
             setLanding(kernel, paint, first);
+            painter.executor.dispatch(bindings, threads);
+        };
+        inDispatches(paint, dispatch);
+    }
+
+    template <typename Kernel>
+    void runImage(Painter<Kernel>& painter, const PaintCall& paint)
+    {
+        auto& kernel = painter.kernel;
+        auto bindings = GPU::CpuCompute::Bindings {};
+        bindings.set(kernel.image, constSpanOf(uploaded));
+        bindings.set(kernel.samples,
+                     paint.uploaded ? constSpanOf(uploaded) : constSpanOf(coverage));
+        bindings.set(kernel.clip, constSpanOf(clip));
+        bindings.set(kernel.target, spanOf(surfaces[paint.target.surface]));
+
+        auto dispatch = [&](std::int64_t first, int threads)
+        {
+            setImage(kernel, paint, first);
             painter.executor.dispatch(bindings, threads);
         };
         inDispatches(paint, dispatch);
@@ -587,8 +704,15 @@ private:
     std::unique_ptr<Painter<ClearKernel>> clearing;
     std::unique_ptr<Painter<LandingKernel>> basicLanding;
     std::unique_ptr<Painter<AdvancedLandingKernel>> advancedLanding;
+    std::unique_ptr<Painter<ImageKernel>> basicImage;
+    std::unique_ptr<Painter<AdvancedImageKernel>> advancedImage;
+    std::unique_ptr<Painter<TransformedImageKernel>> basicTransformedImage;
+    std::unique_ptr<Painter<AdvancedTransformedImageKernel>>
+        advancedTransformedImage;
     std::unique_ptr<Painter<RowBlurKernel>> rowBlur;
     std::unique_ptr<Painter<ColumnBlurKernel>> columnBlur;
+    std::unique_ptr<Painter<FirstReductionKernel>> firstReduction;
+    std::unique_ptr<Painter<SecondReductionKernel>> secondReduction;
     HairlineKernel hairlineKernel;
     GPU::CpuCompute::Executor coverageExecutor {coverageKernel};
     GPU::CpuCompute::Executor hairlineExecutor {hairlineKernel};
@@ -717,8 +841,14 @@ public:
         prepareFor(clearKernel, isClear);
         prepareFor(landingKernel, isBasicLanding);
         prepareFor(advancedLandingKernel, isAdvancedLanding);
+        prepareFor(imageKernel, isBasicImage);
+        prepareFor(advancedImageKernel, isAdvancedImage);
+        prepareFor(transformedImageKernel, isBasicTransformedImage);
+        prepareFor(advancedTransformedImageKernel, isAdvancedTransformedImage);
         prepareFor(rowBlurKernel, isRowBlur);
         prepareFor(columnBlurKernel, isColumnBlur);
+        prepareFor(firstReductionKernel, isFirstReduction);
+        prepareFor(secondReductionKernel, isSecondReduction);
 
         auto started = Time::Instant::now();
         auto commands = device.makeCommandBuffer();
@@ -830,6 +960,18 @@ private:
                 else
                     dispatchLanding(pass, *landingKernel, paint);
                 break;
+            case PaintKind::image:
+                if (isAdvancedImage(paint))
+                    dispatchImage(pass, *advancedImageKernel, paint);
+                else
+                    dispatchImage(pass, *imageKernel, paint);
+                break;
+            case PaintKind::transformedImage:
+                if (isAdvancedTransformedImage(paint))
+                    dispatchImage(pass, *advancedTransformedImageKernel, paint);
+                else
+                    dispatchImage(pass, *transformedImageKernel, paint);
+                break;
             case PaintKind::rowBlur:
                 rowBlurKernel->source =
                     paint.blursClip ? clip : surfaces[paint.layer.surface];
@@ -837,6 +979,12 @@ private:
                 break;
             case PaintKind::columnBlur:
                 dispatchBlur(pass, *columnBlurKernel, paint);
+                break;
+            case PaintKind::firstReduction:
+                dispatchReduction(pass, *firstReductionKernel, paint);
+                break;
+            case PaintKind::secondReduction:
+                dispatchReduction(pass, *secondReductionKernel, paint);
                 break;
             case PaintKind::coverage:
                 if (isAdvancedPaint(paint))
@@ -874,6 +1022,22 @@ private:
         inDispatches(paint, dispatchPart);
     }
 
+    template <typename Kernel>
+    void dispatchReduction(GPU::ComputePass& pass,
+                           Kernel& kernel,
+                           const PaintCall& paint)
+    {
+        kernel.uploaded = uploaded.buffer;
+        kernel.reduced = coverage.buffer;
+
+        auto dispatchPart = [&](std::int64_t first, int threads)
+        {
+            kernel.setPass(paint.reduction, first, paint.first + paint.count);
+            pass.dispatch(kernel, threads);
+        };
+        inDispatches(paint, dispatchPart);
+    }
+
     void dispatchClear(GPU::ComputePass& pass, const PaintCall& paint)
     {
         clearKernel->target = surfaces[paint.target.surface];
@@ -898,6 +1062,23 @@ private:
         auto dispatchPart = [&](std::int64_t first, int threads)
         {
             setLanding(kernel, paint, first);
+            pass.dispatch(kernel, threads);
+        };
+        inDispatches(paint, dispatchPart);
+    }
+
+    template <typename Kernel>
+    void
+        dispatchImage(GPU::ComputePass& pass, Kernel& kernel, const PaintCall& paint)
+    {
+        kernel.image = uploaded.buffer;
+        kernel.samples = paint.uploaded ? uploaded.buffer : coverage.buffer;
+        kernel.clip = clip;
+        kernel.target = surfaces[paint.target.surface];
+
+        auto dispatchPart = [&](std::int64_t first, int threads)
+        {
+            setImage(kernel, paint, first);
             pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatchPart);
@@ -977,8 +1158,14 @@ private:
     std::optional<ClearKernel> clearKernel;
     std::optional<LandingKernel> landingKernel;
     std::optional<AdvancedLandingKernel> advancedLandingKernel;
+    std::optional<ImageKernel> imageKernel;
+    std::optional<AdvancedImageKernel> advancedImageKernel;
+    std::optional<TransformedImageKernel> transformedImageKernel;
+    std::optional<AdvancedTransformedImageKernel> advancedTransformedImageKernel;
     std::optional<RowBlurKernel> rowBlurKernel;
     std::optional<ColumnBlurKernel> columnBlurKernel;
+    std::optional<FirstReductionKernel> firstReductionKernel;
+    std::optional<SecondReductionKernel> secondReductionKernel;
     HairlineKernel hairlineKernel;
 };
 
@@ -2201,22 +2388,30 @@ void ComputeCanvas::landLayer(double globalAlpha,
 
     inkTarget(box);
 
-    auto isFaded = (float) globalAlpha < 1.0f;
-    auto dependsOnEdges = mode == BlendMode::destinationAtop && !isFaded;
-    auto edges = dependsOnEdges
-                     ? clipEdgesWithin(intersectBoxes(layer.box, targetBox()))
-                     : ClipEdges::hard;
-
     auto landing = PaintCall {};
     landing.kind = PaintKind::landing;
     landing.target = targetPixels();
     landing.layer = pixelsOf(layer);
-    landing.landingAlpha = premultiply(1.0, 1.0, 1.0, globalAlpha).a;
-    landing.byLayerRule = landsByLayerRule(mode, isFaded, edges);
-    landing.how.blend = blendNumber(mode);
-    readClip(landing.how, false);
+    blendThroughClip(
+        landing, globalAlpha, mode, intersectBoxes(layer.box, targetBox()), true);
     paintBox(landing, box);
     enqueuePixels(landing);
+}
+
+void ComputeCanvas::blendThroughClip(PaintCall& call,
+                                     double globalAlpha,
+                                     BlendMode mode,
+                                     const PixelBox& box,
+                                     bool landsAsLayer)
+{
+    auto isFaded = (float) globalAlpha < 1.0f;
+    auto dependsOnEdges =
+        landsAsLayer && mode == BlendMode::destinationAtop && !isFaded;
+    auto edges = dependsOnEdges ? clipEdgesWithin(box) : ClipEdges::hard;
+    call.landingAlpha = premultiply(1.0, 1.0, 1.0, globalAlpha).a;
+    call.byLayerRule = landsAsLayer && landsByLayerRule(mode, isFaded, edges);
+    call.how.blend = blendNumber(mode);
+    readClip(call.how, false);
 }
 
 // ClipRegion::getEdgesWithin of the clip so far, drawn again on the CPU: the GPU's
@@ -3301,6 +3496,102 @@ void ComputeCanvas::enqueueGradient(const GradientDraw& draw,
     b.paints.add(call);
 }
 
+template <typename Sampler>
+void ComputeCanvas::drawImage(Sampler& sampler,
+                              bool isWhole,
+                              double globalAlpha,
+                              BlendMode mode)
+{
+    ++stats.images;
+    const auto& drawn = sampler.getPixelBox();
+
+    if (drawn == PixelBox {})
+        return;
+
+    auto corner = targetBox();
+    auto image = PixelBox {corner.left + drawn.left,
+                           corner.top + drawn.top,
+                           corner.left + drawn.right,
+                           corner.top + drawn.bottom};
+    coverTargetWithClip();
+    auto box = hasClip ? intersectBoxes(image, slots[clipSlot].support) : image;
+
+    if (box == PixelBox {})
+        return;
+
+    inkTarget(box);
+
+    auto call = PaintCall {};
+    call.target = targetPixels();
+    call.windowLeft = image.left;
+    call.windowTop = image.top;
+    call.windowWidth = image.right - image.left;
+    call.windowRows = image.bottom - image.top;
+    blendThroughClip(call, globalAlpha, mode, image, isWhole);
+    paintBox(call, box);
+
+    auto uploadStarted = Time::Instant::now();
+    auto plan = planImage(sampler);
+    call.kind = plan.isTransformed ? PaintKind::transformedImage : PaintKind::image;
+    stats.uploadSeconds += secondsSince(uploadStarted);
+    enqueueImage(call, plan);
+}
+
+// An image joins the batch with its words and reductions, or beyond one submission's
+// fuel or words runs alone.
+void ComputeCanvas::enqueueImage(PaintCall call, ImagePlan& plan)
+{
+    auto& b = *batch;
+    auto fuel = plan.reductionFuel(limits) + call.count;
+    auto runsAlone =
+        fuel > limits.submissionFuel || plan.words.size() > batchImageWords;
+
+    if (runsAlone || b.paints.size() + plan.passes.size() >= batchPaints
+        || b.paintPixels + fuel > limits.submissionFuel
+        || b.uploaded.size() + plan.words.size() > batchImageWords)
+        flush();
+
+    call.base = (std::uint32_t) b.uploaded.size();
+    plan.moveBy(call.base, (std::uint32_t) b.coverageWords);
+    call.uploaded = plan.passes.empty();
+    call.samplesBase = plan.samplesBase;
+    call.samplesAcross = plan.samplesAcross;
+    auto reductions = Vector<PaintCall> {};
+
+    for (const auto& pass: plan.passes)
+    {
+        auto reduction = PaintCall {};
+        reduction.kind = reductions.empty() ? PaintKind::firstReduction
+                                            : PaintKind::secondReduction;
+        reduction.reduction = pass;
+        reduction.count = pass.count;
+        reductions.add(reduction);
+    }
+
+    if (runsAlone)
+    {
+        auto uploadStarted = Time::Instant::now();
+        engine->upload({}, {}, 0, 0, plan.reducedWords, plan.words, {});
+        stats.uploadSeconds += secondsSince(uploadStarted);
+
+        for (const auto& reduction: reductions)
+            paintInParts(reduction, reduction.reduction.threadCost(limits));
+
+        paintInParts(call);
+        return;
+    }
+
+    for (auto word: plan.words)
+        b.uploaded.add(word);
+
+    for (const auto& reduction: reductions)
+        b.paints.add(reduction);
+
+    b.paints.add(call);
+    b.coverageWords += plan.reducedWords;
+    b.paintPixels += fuel;
+}
+
 Vector<std::uint32_t> ComputeCanvas::readPixels() const
 {
     flush();
@@ -3411,9 +3702,7 @@ ComputeCanvas::Paint ComputeColorCanvas::paint(const Ink& ink) const
     auto source =
         premultiply(ink.red, ink.green, ink.blue, ink.alpha * state.globalAlpha);
     return {.mode = PaintKernel::colorMode,
-            .color = (std::uint32_t) source.r | ((std::uint32_t) source.g << 8)
-                     | ((std::uint32_t) source.b << 16)
-                     | ((std::uint32_t) source.a << 24),
+            .color = packedPixel(source),
             .blend = blendNumber(state.mode)};
 }
 
@@ -3525,6 +3814,81 @@ bool ComputeColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
                                               gradientPaint(),
                                               place.width(),
                                               place.height()));
+}
+
+void ComputeColorCanvas::setInterpolation(Interpolation quality)
+{
+    state.interpolation = quality;
+}
+
+bool ComputeColorCanvas::drawImage(const ImageView& image,
+                                   const Rect& destination,
+                                   const Transform& transform)
+{
+    if (hasShadow())
+        return false;
+
+    if (auto upright = uprightRect(destination, transform))
+        return drawUprightImage(image, *upright);
+
+    return drawTransformedImage(image, destination, transform);
+}
+
+bool ComputeColorCanvas::drawUprightImage(const ImageView& image, const Rect& rect)
+{
+    auto place = canvas.getPlace();
+    auto fromTop = place.fromTop(rect);
+
+    if (!ImageSampler::canSample(image, fromTop))
+        return false;
+
+    if (!fitsImageLimits(image,
+                         {fromTop.width, fromTop.height},
+                         state.interpolation,
+                         place.width(),
+                         place.height()))
+        return false;
+
+    if (auto clipBox = canvas.clipPixelBox())
+    {
+        auto area = place.toBitmap(*clipBox);
+        auto sampler =
+            ImageSampler {image, fromTop, rect.y, state.interpolation, area, area};
+        canvas.drawImage(sampler, sampler.isWhole(), state.globalAlpha, state.mode);
+    }
+
+    return true;
+}
+
+bool ComputeColorCanvas::drawTransformedImage(const ImageView& image,
+                                              const Rect& destination,
+                                              const Transform& transform)
+{
+    auto place = canvas.getPlace();
+    auto toBitmap = place.fromTop().after(transform);
+
+    if (!TransformedImageGrid::canSample(image, destination, toBitmap))
+        return false;
+
+    auto bitmap = PixelBox {0, 0, place.width(), place.height()};
+    auto samples = TransformedImageGrid::rowsOf(
+        image, destination, toBitmap, state.interpolation);
+    auto pixelBox = TransformedImageGrid::pixelBoxOf(destination, toBitmap, bitmap);
+
+    if (!fitsImageLimits(image, samples, pixelBox))
+        return false;
+
+    if (auto clipBox = canvas.clipPixelBox())
+    {
+        auto grid = TransformedImageGrid {image,
+                                          destination,
+                                          toBitmap,
+                                          state.interpolation,
+                                          place.toBitmap(*clipBox)};
+        canvas.drawImage(grid, false, state.globalAlpha, state.mode);
+    }
+
+    return true;
 }
 
 void ComputeColorCanvas::clip(const Path& path, FillRule rule)

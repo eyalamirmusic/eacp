@@ -22,6 +22,11 @@ std::int64_t stepped(std::int64_t first, std::int64_t step, int count)
                            + (std::uint64_t) step * (std::uint64_t) count);
 }
 
+bool isWithinPositions(double samples)
+{
+    return std::abs(samples) < largestPosition / oneSample;
+}
+
 int floorWithin(double position, int low, int high)
 {
     return (int) std::clamp(std::floor(position), (double) low, (double) high);
@@ -58,68 +63,14 @@ bool isFarReduced(double perColumn, double perRow)
 }
 } // namespace
 
-TransformedImageSampler::Axis::Axis(int samplesToUse,
-                                    double perColumnToUse,
-                                    double perRowToUse,
-                                    Point origin)
-    : samples(samplesToUse)
-    , perColumn(perColumnToUse)
-    , perRow(perRowToUse)
-    , offset(-product(origin.x, perColumn) - product(origin.y, perRow))
-    , samplesAcrossPixel(std::abs(perColumn) + std::abs(perRow))
-    , isNearest(isFarReduced(perColumn, perRow))
-    , columnStep(toStep(perColumn))
-    , rowStep(toStep(perRow))
+std::int64_t ImageStepping::positionAt(int columnInBox) const
 {
+    return stepped(rowStart, columnStep, columnInBox);
 }
 
-double TransformedImageSampler::Axis::at(double x, double y) const
+ImageTap ImageStepping::tapAt(int columnInBox) const
 {
-    return product(x, perColumn) + product(y, perRow) + offset;
-}
-
-void TransformedImageSampler::Axis::startAt(const PixelBox& box)
-{
-    first = toPosition(at(box.left + 0.5, box.top + 0.5));
-    firstColumn = box.left;
-}
-
-void TransformedImageSampler::Axis::setRow(int row, const PixelBox& box)
-{
-    rowPosition = product(row + 0.5, perRow) + offset;
-    rowFirst = stepped(first, rowStep, row - box.top);
-}
-
-double TransformedImageSampler::Axis::exactShareAt(int x) const
-{
-    auto position = (x + 0.5) * perColumn + rowPosition;
-    auto shareAfter = [&](double distance)
-    { return std::clamp(0.5 + distance / samplesAcrossPixel, 0.0, 1.0); };
-    return std::max(shareAfter(position) + shareAfter(samples - position) - 1.0,
-                    0.0);
-}
-
-double TransformedImageSampler::Axis::shareAt(int x) const
-{
-    auto share = exactShareAt(x);
-    return share < 1.0 ? share - partialShareBias : share;
-}
-
-bool TransformedImageSampler::Axis::isFullAt(int x) const
-{
-    auto position = (x + 0.5) * perColumn + rowPosition;
-    auto half = leastFullReach * samplesAcrossPixel;
-    return position >= half && samples - position >= half;
-}
-
-std::int64_t TransformedImageSampler::Axis::positionAt(int x) const
-{
-    return stepped(rowFirst, columnStep, x - firstColumn);
-}
-
-ImageTap TransformedImageSampler::Axis::tapAt(int x) const
-{
-    auto position = positionAt(x);
+    auto position = positionAt(columnInBox);
     auto within = [&](std::int64_t sample)
     {
         return (int) std::clamp(
@@ -128,34 +79,95 @@ ImageTap TransformedImageSampler::Axis::tapAt(int x) const
     auto sample = within(position >> 32);
     auto neighbour = neighbourAt(position);
 
-    if (isNearest || neighbour.shift == 0
-        || (isUnscaled && neighbour.shift == smallestShift))
+    if (neighbour.shift == 0 || neighbour.shift > largestShift)
         return {sample, sample, 0};
 
     return {sample, within((position >> 32) + neighbour.side), neighbour.shift};
 }
 
-ImageTap TransformedImageSampler::Axis::tapAtEdge(int x) const
+TransformedImageGrid::Axis::Axis(int samples,
+                                 double perColumnToUse,
+                                 double perRowToUse,
+                                 Point origin)
+    : stepping({samples, smallestShift, toStep(perColumnToUse), 0})
+    , perColumn(perColumnToUse)
+    , perRow(perRowToUse)
+    , offset(-product(origin.x, perColumn) - product(origin.y, perRow))
+    , samplesAcrossPixel(std::abs(perColumn) + std::abs(perRow))
+    , rowStep(toStep(perRow))
+{
+    if (isFarReduced(perColumn, perRow))
+        takeNearest();
+}
+
+void TransformedImageGrid::Axis::leaveOutSmallestShare()
+{
+    stepping.largestShift = std::min(stepping.largestShift, smallestShift - 1);
+}
+
+double TransformedImageGrid::Axis::at(double x, double y) const
+{
+    return product(x, perColumn) + product(y, perRow) + offset;
+}
+
+void TransformedImageGrid::Axis::startAt(const PixelBox& box)
+{
+    first = toPosition(at(box.left + 0.5, box.top + 0.5));
+}
+
+void TransformedImageGrid::Axis::setRow(int row, const PixelBox& box)
+{
+    rowPosition = product(row + 0.5, perRow) + offset;
+    stepping.rowStart = stepped(first, rowStep, row - box.top);
+}
+
+double TransformedImageGrid::Axis::exactShareAt(int x) const
+{
+    auto position = (x + 0.5) * perColumn + rowPosition;
+    auto shareAfter = [&](double distance)
+    { return std::clamp(0.5 + distance / samplesAcrossPixel, 0.0, 1.0); };
+    return std::max(
+        shareAfter(position) + shareAfter(stepping.samples - position) - 1.0, 0.0);
+}
+
+double TransformedImageGrid::Axis::shareAt(int x) const
+{
+    auto share = exactShareAt(x);
+    return share < 1.0 ? share - partialShareBias : share;
+}
+
+bool TransformedImageGrid::Axis::isFullAt(int x) const
+{
+    auto position = (x + 0.5) * perColumn + rowPosition;
+    auto half = leastFullReach * samplesAcrossPixel;
+    return position >= half && stepping.samples - position >= half;
+}
+
+ImageEnd TransformedImageGrid::Axis::endAt(int x) const
 {
     auto position = (x + 0.5) * perColumn + rowPosition;
     auto half = leastFullReach * samplesAcrossPixel;
 
-    if (samples - position < half)
-        return {samples - 1, samples - 1, 0};
+    if (stepping.samples - position < half)
+        return ImageEnd::last;
 
-    return position < half ? ImageTap {} : tapAt(x);
+    return position < half ? ImageEnd::first : ImageEnd::none;
 }
 
-std::array<int, 2>
-    TransformedImageSampler::Axis::samplesFor(const PixelBox& box) const
+std::array<int, 2> TransformedImageGrid::Axis::samplesFor(const PixelBox& box) const
 {
     auto low = at(box.left, box.top);
     auto high = low;
+    auto samples = stepping.samples;
 
-    for (auto position: {at(box.right, box.top),
+    for (auto position: {low,
+                         at(box.right, box.top),
                          at(box.left, box.bottom),
                          at(box.right, box.bottom)})
     {
+        if (!isWithinPositions(position))
+            return {0, samples};
+
         low = std::min(low, position);
         high = std::max(high, position);
     }
@@ -165,10 +177,10 @@ std::array<int, 2>
             ceilWithin(high + margin, 1, samples)};
 }
 
-TransformedImageSampler::SampleMatrix::SampleMatrix(int width,
-                                                    int height,
-                                                    const Rect& rect,
-                                                    const Transform& toBitmap)
+TransformedImageGrid::SampleMatrix::SampleMatrix(int width,
+                                                 int height,
+                                                 const Rect& rect,
+                                                 const Transform& toBitmap)
 {
     auto toFloat = [](double x, double y) -> Point
     { return {(float) x, (float) y}; };
@@ -182,7 +194,7 @@ TransformedImageSampler::SampleMatrix::SampleMatrix(int width,
     down = toFloat(-upImage.x / height, -upImage.y / height);
 }
 
-bool TransformedImageSampler::SampleMatrix::isInvertible() const
+bool TransformedImageGrid::SampleMatrix::isInvertible() const
 {
     auto area = product(across.x, down.y) - product(down.x, across.y);
     auto isUsable = [](const Axis& axis)
@@ -195,8 +207,8 @@ bool TransformedImageSampler::SampleMatrix::isInvertible() const
            && isUsable(axes[0]) && isUsable(axes[1]);
 }
 
-std::array<TransformedImageSampler::Axis, 2>
-    TransformedImageSampler::SampleMatrix::inverted(int width, int height) const
+std::array<TransformedImageGrid::Axis, 2>
+    TransformedImageGrid::SampleMatrix::inverted(int width, int height) const
 {
     auto inverseArea = 1.0 / (product(across.x, down.y) - product(down.x, across.y));
     auto columns = Axis {
@@ -211,58 +223,27 @@ std::array<TransformedImageSampler::Axis, 2>
                            : isLostInOne(across.x) && isLostInOne(down.y);
     auto areColumnsUnit = isLevel ? isUnit(across.x) : isTurned && isUnit(across.y);
     auto areRowsUnit = isLevel ? isUnit(down.y) : isTurned && isUnit(down.x);
-    columns.isUnscaled = areColumnsUnit && (isExact || areRowsUnit);
-    rows.isUnscaled = areRowsUnit && (isExact || areColumnsUnit);
+
+    if (areColumnsUnit && (isExact || areRowsUnit))
+        columns.leaveOutSmallestShare();
+
+    if (areRowsUnit && (isExact || areColumnsUnit))
+        rows.leaveOutSmallestShare();
+
     return {columns, rows};
 }
 
-bool TransformedImageSampler::canSample(const ImageView& image,
-                                        const Rect& rect,
-                                        const Transform& toBitmap)
+bool TransformedImageGrid::canSample(const ImageView& image,
+                                     const Rect& rect,
+                                     const Transform& toBitmap)
 {
     return hasPixels(image) && rect.width > 0.0 && rect.height > 0.0
            && SampleMatrix {image.width, image.height, rect, toBitmap}
                   .isInvertible();
 }
 
-TransformedImageSampler::TransformedImageSampler(const ImageView& imageToUse,
-                                                 const Rect& rect,
-                                                 const Transform& toBitmap,
-                                                 Interpolation quality,
-                                                 const PixelBox& area,
-                                                 double leastReachToUse)
-    : image(imageToUse)
-    , leastReach(leastReachToUse)
-    , corners(cornersOf(rect, toBitmap))
-    , box(pixelBoxOf(rect, toBitmap, area, leastReach))
-{
-    if (box == PixelBox {})
-        return;
-
-    auto lengthOf = [](double x, double y) { return std::sqrt(x * x + y * y); };
-    auto rows = ImageRows {image,
-                           rect.width * lengthOf(toBitmap.a, toBitmap.b),
-                           rect.height * lengthOf(toBitmap.c, toBitmap.d),
-                           quality};
-    auto matrix = SampleMatrix {rows.getWidth(), rows.getHeight(), rect, toBitmap};
-    auto axes = matrix.inverted(rows.getWidth(), rows.getHeight());
-    across = axes[0];
-    down = axes[1];
-    across.startAt(box);
-    down.startAt(box);
-
-    if (quality == Interpolation::none)
-    {
-        across.isNearest = true;
-        down.isNearest = true;
-    }
-
-    if (rows.isReduced())
-        reduce(rows);
-}
-
-std::array<Point, 4> TransformedImageSampler::cornersOf(const Rect& rect,
-                                                        const Transform& toBitmap)
+std::array<Point, 4> TransformedImageGrid::cornersOf(const Rect& rect,
+                                                     const Transform& toBitmap)
 {
     auto right = rect.x + rect.width;
     auto top = rect.y + rect.height;
@@ -272,10 +253,10 @@ std::array<Point, 4> TransformedImageSampler::cornersOf(const Rect& rect,
             toBitmap.apply({rect.x, top})};
 }
 
-PixelBox TransformedImageSampler::pixelBoxOf(const Rect& rect,
-                                             const Transform& toBitmap,
-                                             const PixelBox& area,
-                                             double leastReach)
+PixelBox TransformedImageGrid::pixelBoxOf(const Rect& rect,
+                                          const Transform& toBitmap,
+                                          const PixelBox& area,
+                                          double leastReach)
 {
     auto corners = cornersOf(rect, toBitmap);
     auto low = corners[0];
@@ -294,27 +275,53 @@ PixelBox TransformedImageSampler::pixelBoxOf(const Rect& rect,
                           area);
 }
 
-void TransformedImageSampler::reduce(ImageRows& reduced)
+ImageRows TransformedImageGrid::rowsOf(const ImageView& image,
+                                       const Rect& rect,
+                                       const Transform& toBitmap,
+                                       Interpolation quality)
 {
-    auto columnRange = across.samplesFor(box);
-    auto rowRange = down.samplesFor(box);
-    auto line = Vector<Rgba8> {};
-    firstColumn = columnRange[0];
-    firstRow = rowRange[0];
-    samplesPerRow = columnRange[1] - columnRange[0];
-    reducedSamples.resize(samplesPerRow * (rowRange[1] - rowRange[0]));
-    reduced.select(columnRange, rowRange);
-
-    for (auto row = rowRange[0]; row < rowRange[1]; ++row)
-    {
-        reduced.read(row, line);
-        std::copy(line.begin(),
-                  line.end(),
-                  reducedSamples.data() + (row - firstRow) * samplesPerRow);
-    }
+    auto lengthOf = [](double x, double y) { return std::sqrt(x * x + y * y); };
+    return {image,
+            rect.width * lengthOf(toBitmap.a, toBitmap.b),
+            rect.height * lengthOf(toBitmap.c, toBitmap.d),
+            quality};
 }
 
-std::array<int, 2> TransformedImageSampler::columnsTouchedIn(int row) const
+TransformedImageGrid::TransformedImageGrid(const ImageView& image,
+                                           const Rect& rect,
+                                           const Transform& toBitmap,
+                                           Interpolation quality,
+                                           const PixelBox& area,
+                                           double leastReachToUse)
+    : leastReach(leastReachToUse)
+    , corners(cornersOf(rect, toBitmap))
+    , box(pixelBoxOf(rect, toBitmap, area, leastReach))
+    , samples(rowsOf(image, rect, toBitmap, quality))
+{
+    if (box == PixelBox {})
+        return;
+
+    auto width = samples.getWidth();
+    auto height = samples.getHeight();
+    auto axes = SampleMatrix {width, height, rect, toBitmap}.inverted(width, height);
+    across = axes[0];
+    down = axes[1];
+    across.startAt(box);
+    down.startAt(box);
+
+    if (quality == Interpolation::none)
+    {
+        across.takeNearest();
+        down.takeNearest();
+    }
+
+    auto columnRange = across.samplesFor(box);
+    auto rowRange = down.samplesFor(box);
+    sampleBox = {columnRange[0], rowRange[0], columnRange[1], rowRange[1]};
+    samples.select(columnRange, rowRange);
+}
+
+std::array<int, 2> TransformedImageGrid::columnsTouchedIn(int row) const
 {
     auto low = (double) box.right;
     auto high = (double) box.left;
@@ -348,35 +355,111 @@ std::array<int, 2> TransformedImageSampler::columnsTouchedIn(int row) const
             ceilWithin(high - leastReach, box.left, box.right)};
 }
 
-void TransformedImageSampler::setRow(int rowFromTop)
+void TransformedImageGrid::setRow(int rowFromTop)
 {
     across.setRow(rowFromTop, box);
     down.setRow(rowFromTop, box);
     columns = columnsTouchedIn(rowFromTop);
     fullColumns = columns;
-    auto isFull = [&](int x) { return across.isFullAt(x) && down.isFullAt(x); };
+    auto coversWholly = [&](int x)
+    { return across.isFullAt(x) && down.isFullAt(x); };
 
-    while (fullColumns[0] < fullColumns[1] && !isFull(fullColumns[0]))
+    while (fullColumns[0] < fullColumns[1] && !coversWholly(fullColumns[0]))
         ++fullColumns[0];
 
-    while (fullColumns[0] < fullColumns[1] && !isFull(fullColumns[1] - 1))
+    while (fullColumns[0] < fullColumns[1] && !coversWholly(fullColumns[1] - 1))
         --fullColumns[1];
+}
+
+bool TransformedImageGrid::isFull(int x) const
+{
+    return x >= fullColumns[0] && x < fullColumns[1];
+}
+
+int TransformedImageGrid::coverageAt(int x) const
+{
+    if (isFull(x))
+        return 255;
+
+    auto share = across.shareAt(x) * down.shareAt(x);
+    return (int) std::clamp(share * 256.0, 0.0, 255.0);
+}
+
+ImageEnd TransformedImageGrid::columnEndAt(int x) const
+{
+    return isFull(x) ? ImageEnd::none : across.endAt(x);
+}
+
+ImageEnd TransformedImageGrid::rowEndAt(int x) const
+{
+    return isFull(x) ? ImageEnd::none : down.endAt(x);
+}
+
+ImageTap TransformedImageGrid::tapAt(const ImageStepping& stepping,
+                                     ImageEnd end,
+                                     int x) const
+{
+    if (end == ImageEnd::none)
+        return stepping.tapAt(x - box.left);
+
+    auto sample = end == ImageEnd::first ? 0 : stepping.samples - 1;
+    return {sample, sample, 0};
+}
+
+ImageTap TransformedImageGrid::columnTapAt(int x) const
+{
+    return tapAt(across.stepping, columnEndAt(x), x);
+}
+
+ImageTap TransformedImageGrid::rowTapAt(int x) const
+{
+    return tapAt(down.stepping, rowEndAt(x), x);
+}
+
+TransformedImageSampler::TransformedImageSampler(const ImageView& imageToUse,
+                                                 const Rect& rect,
+                                                 const Transform& toBitmap,
+                                                 Interpolation quality,
+                                                 const PixelBox& area,
+                                                 double leastReachToUse)
+    : TransformedImageGrid(
+          imageToUse, rect, toBitmap, quality, area, leastReachToUse)
+    , image(imageToUse)
+{
+    if (getPixelBox() != PixelBox {} && getSamples().isReduced())
+        reduce();
+}
+
+void TransformedImageSampler::reduce()
+{
+    const auto& read = getSampleBox();
+    auto line = Vector<Rgba8> {};
+    auto width = read.right - read.left;
+    reducedSamples.resize(width * (read.bottom - read.top));
+
+    for (auto row = read.top; row < read.bottom; ++row)
+    {
+        getSamples().read(row, line);
+        std::copy(line.begin(),
+                  line.end(),
+                  reducedSamples.data() + (row - read.top) * width);
+    }
 }
 
 Rgba8 TransformedImageSampler::sampleAt(int column, int row) const
 {
-    if (!reducedSamples.empty())
-        return reducedSamples[(row - firstRow) * samplesPerRow + column
-                              - firstColumn];
+    if (reducedSamples.empty())
+        return premultipliedPixel(image, column, row);
 
-    return premultipliedPixel(image, column, row);
+    const auto& read = getSampleBox();
+    return reducedSamples[(row - read.top) * (read.right - read.left) + column
+                          - read.left];
 }
 
 Rgba8 TransformedImageSampler::at(int x) const
 {
-    auto isFull = x >= fullColumns[0] && x < fullColumns[1];
-    auto column = isFull ? across.tapAt(x) : across.tapAtEdge(x);
-    auto row = isFull ? down.tapAt(x) : down.tapAtEdge(x);
+    auto column = columnTapAt(x);
+    auto row = rowTapAt(x);
 
     auto mixedRows = [&](int sample)
     {
@@ -394,14 +477,5 @@ Rgba8 TransformedImageSampler::at(int x) const
         return pixel;
 
     return mixSamples(pixel, mixedRows(column.neighbour), column.shift);
-}
-
-int TransformedImageSampler::coverageAt(int x) const
-{
-    if (x >= fullColumns[0] && x < fullColumns[1])
-        return 255;
-
-    auto share = across.shareAt(x) * down.shareAt(x);
-    return (int) std::clamp(share * 256.0, 0.0, 255.0);
 }
 } // namespace eacp::Canvas

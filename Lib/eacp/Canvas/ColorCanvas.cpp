@@ -388,18 +388,10 @@ bool ColorCanvas::drawImage(const ImageView& image,
     auto place = getPlace();
     auto clipBox = getClipPixelBox();
     auto area = clipBox ? place.toBitmap(*clipBox) : PixelBox {};
-    auto isUpright = transform.b == 0.0 && transform.c == 0.0 && transform.a > 0.0
-                     && transform.d > 0.0;
 
-    if (isUpright)
+    if (auto upright = uprightRect(destination, transform))
     {
-        auto corner = transform.apply({destination.x, destination.y});
-        auto size = Point {transform.a * destination.width,
-                           transform.d * destination.height};
-        auto fromTop = Rect {corner.x - place.box.left,
-                             (double) (height - place.box.top) - corner.y - size.y,
-                             size.x,
-                             size.y};
+        auto fromTop = place.fromTop(*upright);
 
         if (!ImageSampler::canSample(image, fromTop))
             return false;
@@ -407,26 +399,20 @@ bool ColorCanvas::drawImage(const ImageView& image,
         if (clipBox)
         {
             if (castsShadow())
-                castUprightImageShadow(image, {corner.x, corner.y, size.x, size.y});
+                castUprightImageShadow(image, *upright);
 
             auto areaToKeep = place.toBitmap(*getShadingBox());
             auto sampler = ImageSampler {
-                image, fromTop, corner.y, state.interpolation, area, areaToKeep};
+                image, fromTop, upright->y, state.interpolation, area, areaToKeep};
             paintImage(sampler, sampler.isWhole(), sampler.isReducedToPixels());
         }
 
         return true;
     }
 
-    auto toBitmap = Transform {1.0,
-                               0.0,
-                               0.0,
-                               -1.0,
-                               (double) -place.box.left,
-                               (double) (height - place.box.top)}
-                        .after(transform);
+    auto toBitmap = place.fromTop().after(transform);
 
-    if (!TransformedImageSampler::canSample(image, destination, toBitmap))
+    if (!TransformedImageGrid::canSample(image, destination, toBitmap))
         return false;
 
     if (clipBox)

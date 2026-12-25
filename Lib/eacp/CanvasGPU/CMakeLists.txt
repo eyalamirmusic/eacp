@@ -7,6 +7,8 @@ target_sources(eacp-canvas-gpu PRIVATE
         ComputeCanvas.cpp
         CoverageKernels.cpp
         GradientKernels.cpp
+        ImageKernels.cpp
+        ImageReductionKernels.cpp
         LayerKernels.cpp
         ShadowKernels.cpp)
 

@@ -362,6 +362,29 @@ and `quick/shadowsShareABatch` checks that twelve shadows add no submission,
 `quick/shadowedGradientRefusals` that a refused gradient casts nothing, and `quick/farShadowThrows` the
 widest box.
 
+The image cases of `ComputeColorCanvas` (`ComputeImageTests.cpp`) draw on both
+canvases: `ImagePlacement` whole, fractional, scaled, tiny and cropped
+destinations, `ImageNeighbours` the mixing of neighbours (enlarged, fractional, exact
+half and far reduced images, rows cropped by a clip and sources partly outside it),
+`ImageTransforms` rotated, sheared, mirrored and turned images at every quality (scaled
+up, down and not at all, thinner than a pixel, larger than the canvas, beside it and
+nearly degenerate, opaque and translucent, unclipped, cropped and through an ellipse),
+at the default limits and at 4096 units a submission, `ImageBlends` every mode, whole,
+scaled, rotated and half turned, with and without mixing, at two alphas and through a
+soft clip, `ImageClips` rect and path clips inside and outside layers, upright and
+rotated,
+`ImageReductions` images that `medium` and `high` average down first (halved, to a
+third, by no whole number, along one axis, to one or two samples and from 70,000,
+opaque and translucent, unclipped, cropped and through an ellipse), at the default
+limits and at 4096 units a submission, `LargeImage` two over more than 2^21 pixels,
+two reductions of one and one rotated, also in submissions of 2^20 units, and
+`RandomImages` random clips, layers, saves and images at every quality, half of them
+transformed, an eighth of the scenes at limits of
+4096 units a submission (40 quick scenes on the executor and 120 on the GPU, 600 and
+3000 in full). `ImageRefusals` checks each refusal and that the canvas stays as it
+was, and `quick/imagesShareABatch` that 40 images, half of them reduced, take one
+submission.
+
 The `NestedClips` cases draw random 48×40 scenes of clips,
 fills, `fillRect`s and colours under `save` nested up to 12 deep, alpha and
 colour, with 1, 2, 3 and the default number of clip slots: every budget must

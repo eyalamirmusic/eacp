@@ -421,6 +421,7 @@ GradientArithmetic GradientKernelBase::defineArithmetic()
     { return a.y() < b.y() || (a.y() == b.y() && a.x() < b.x()); };
 
     auto arithmetic = GradientArithmetic {};
+    static_cast<WideArithmetic&>(arithmetic) = defineWideArithmetic();
 
     arithmetic.negate64 = function<UInt2(UInt2)>(
         "gradientNegate64",
@@ -428,14 +429,6 @@ GradientArithmetic GradientKernelBase::defineArithmetic()
         {
             auto low = ~v.x() + 1u;
             return uint2(low, ~v.y() + select(low == 0u, 1u, 0u));
-        });
-
-    arithmetic.add64 = function<UInt2(UInt2, UInt2)>(
-        "gradientAdd64",
-        [&](UInt2 a, UInt2 b)
-        {
-            auto low = a.x() + b.x();
-            return uint2(low, a.y() + b.y() + select(low < a.x(), 1u, 0u));
         });
 
     arithmetic.subtract64 = function<UInt2(UInt2, UInt2)>(
@@ -453,33 +446,7 @@ GradientArithmetic GradientKernelBase::defineArithmetic()
     auto abs64 = [&](const UInt2& v)
     { return select(toInt(v.y()) < 0, negate64(v), v); };
 
-    arithmetic.multiply32 = function<UInt2(UInt, UInt)>(
-        "gradientMultiply32",
-        [&](UInt a, UInt b)
-        {
-            auto a0 = a & 0xffffu;
-            auto a1 = a >> 16u;
-            auto b0 = b & 0xffffu;
-            auto b1 = b >> 16u;
-            auto low = a0 * b0;
-            auto cross0 = a1 * b0;
-            auto cross1 = a0 * b1;
-            auto middle = (low >> 16u) + (cross0 & 0xffffu) + (cross1 & 0xffffu);
-            return uint2((low & 0xffffu) | (middle << 16u),
-                         a1 * b1 + (cross0 >> 16u) + (cross1 >> 16u)
-                             + (middle >> 16u));
-        });
-
     auto multiply32 = arithmetic.multiply32;
-
-    arithmetic.multiplyBy = function<UInt2(UInt2, UInt)>(
-        "gradientMultiplyBy",
-        [&](UInt2 a, UInt b)
-        {
-            auto low = var(multiply32(a.x(), b));
-            return uint2(low.get().x(), low.get().y() + a.y() * b);
-        });
-
     auto multiplyBy = arithmetic.multiplyBy;
 
     arithmetic.affine = function<UInt2(UInt4, UInt2, UInt, UInt)>(

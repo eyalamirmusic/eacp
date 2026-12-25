@@ -177,10 +177,37 @@ Vector<double> ImageAxis::sharesOf(const std::array<int, 2>& pixels) const
     return shares;
 }
 
+std::optional<Rect> uprightRect(const Rect& rect, const Transform& transform)
+{
+    auto isUpright = transform.b == 0.0 && transform.c == 0.0 && transform.a > 0.0
+                     && transform.d > 0.0;
+
+    if (!isUpright)
+        return std::nullopt;
+
+    auto corner = transform.apply({rect.x, rect.y});
+    return Rect {
+        corner.x, corner.y, transform.a * rect.width, transform.d * rect.height};
+}
+
+int imageCoverage(double columnShare, double rowShare)
+{
+    if (columnShare == 1.0 && rowShare == 1.0)
+        return 255;
+
+    return (int) std::clamp(columnShare * rowShare * 256.0, 0.0, 255.0);
+}
+
 bool ImageSampler::canSample(const ImageView& image, const Rect& rect)
 {
     return hasPixels(image) && columnsOf(image.width, image.height, rect).isValid()
            && rowsOf(image.width, image.height, rect).isValid();
+}
+
+bool ImageSampler::fitsPixels(const ImageView& image, const Rect& rect)
+{
+    return columnsOf(image.width, image.height, rect).isWhole()
+           && rowsOf(image.width, image.height, rect).isWhole();
 }
 
 ImageSampler::ImageSampler(const ImageView& imageToUse,
@@ -195,7 +222,7 @@ ImageSampler::ImageSampler(const ImageView& imageToUse,
     auto down = rowsOf(imageToUse.width, imageToUse.height, rect);
     auto columnRange = across.pixelsWithin(area.left, area.right);
     auto rowRange = down.pixelsWithin(area.top, area.bottom);
-    whole = across.isWhole() && down.isWhole();
+    whole = fitsPixels(imageToUse, rect);
     box = intersectBoxes({columnRange[0], rowRange[0], columnRange[1], rowRange[1]},
                          area);
 
@@ -227,10 +254,11 @@ ImageSampler::ImageSampler(const ImageView& imageToUse,
 
     auto columnsRead = sampledBy(columns);
     auto rowsRead = sampledBy(rows);
-    firstSample = columnsRead.first;
-    image.select({columnsRead.first, columnsRead.last + 1},
-                 {rowsRead.first, rowsRead.last + 1});
-    mixedRow.resize(columnsRead.last - firstSample + 1);
+    sampleBox = {
+        columnsRead.first, rowsRead.first, columnsRead.last + 1, rowsRead.last + 1};
+    image.select({sampleBox.left, sampleBox.right},
+                 {sampleBox.top, sampleBox.bottom});
+    mixedRow.resize(sampleBox.right - sampleBox.left);
 }
 
 const Vector<Rgba8>& ImageSampler::premultiplied(int row, int rowToKeep)
@@ -268,21 +296,16 @@ void ImageSampler::setRow(int rowFromTop)
 Rgba8 ImageSampler::at(int x) const
 {
     const auto& tap = columns[x - box.left];
-    auto sample = current[tap.sample - firstSample];
+    auto sample = current[tap.sample - sampleBox.left];
 
     if (tap.shift == 0)
         return sample;
 
-    return mixSamples(sample, current[tap.neighbour - firstSample], tap.shift);
+    return mixSamples(sample, current[tap.neighbour - sampleBox.left], tap.shift);
 }
 
 int ImageSampler::coverageAt(int x) const
 {
-    auto share = columnShares[x - box.left];
-
-    if (share == 1.0 && currentShare == 1.0)
-        return 255;
-
-    return (int) std::clamp(share * currentShare * 256.0, 0.0, 255.0);
+    return imageCoverage(columnShares[x - box.left], currentShare);
 }
 } // namespace eacp::Canvas
