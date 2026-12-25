@@ -94,7 +94,8 @@ are checked before `UNIX`, which both also set.
 
 - Read `Docs/Toolbox.md` before writing a helper.
 - Public headers use `Threads/Mutex.h` (`Mutex`, `ScopedLock`,
-  `ConditionVariable`, …), never `<mutex>` or `<condition_variable>`.
+  `ConditionVariable`, …), never `<mutex>` or `<condition_variable>`, and
+  `Time::` (`Utils/Time.h`), never `<chrono>`.
 - `Thread` (`Threads/Thread.h`) is the only thread wrapper; new worker threads
   in headers use it, and `launch(body, ThreadOptions)` is the fire-and-forget
   form (`.joinAtShutdown = false` for work that can block indefinitely).

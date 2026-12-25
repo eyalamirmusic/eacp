@@ -5,7 +5,6 @@
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <optional>
 #include <span>
@@ -1002,7 +1001,7 @@ private:
         auto records = recordOf(draw);
         auto ramps = rampsOf(draw);
         auto clipWords = atLeastOneWord(clip);
-        auto started = std::chrono::steady_clock::now();
+        auto started = Time::Instant::now();
 
         auto bindings = CpuCompute::Bindings {};
         bindings.set(kernel.records, constSpanOf(records));
@@ -1072,7 +1071,7 @@ private:
 
         for (const auto& range: ranges)
         {
-            auto started = std::chrono::steady_clock::now();
+            auto started = Time::Instant::now();
             auto commands = device.makeCommandBuffer();
 
             {

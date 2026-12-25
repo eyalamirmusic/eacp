@@ -1,12 +1,11 @@
 #pragma once
 
-#include <chrono>
+#include <eacp/Core/Utils/Time.h>
 
 namespace eacp::CanvasGPU
 {
-inline double secondsSince(std::chrono::steady_clock::time_point started)
+inline double secondsSince(const Time::Instant& started)
 {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started)
-        .count();
+    return (Time::Instant::now() - started).seconds();
 }
 } // namespace eacp::CanvasGPU

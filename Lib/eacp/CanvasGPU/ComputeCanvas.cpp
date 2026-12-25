@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <span>
@@ -349,7 +348,7 @@ public:
     double submit(const Vector<std::uint32_t>& items,
                   const Vector<PaintCall>& paints) override
     {
-        auto started = std::chrono::steady_clock::now();
+        auto started = Time::Instant::now();
 
         if (!items.empty())
         {
@@ -721,7 +720,7 @@ public:
         prepareFor(rowBlurKernel, isRowBlur);
         prepareFor(columnBlurKernel, isColumnBlur);
 
-        auto started = std::chrono::steady_clock::now();
+        auto started = Time::Instant::now();
         auto commands = device.makeCommandBuffer();
 
         {
@@ -1490,7 +1489,7 @@ bool coverRows(ComputeCanvas::Engine& engine,
                           && bound + paintPixels <= limits.submissionFuel;
         auto seconds = submitCounted(
             engine, stats, items, withPaints ? paints : Vector<PaintCall> {});
-        auto readStarted = std::chrono::steady_clock::now();
+        auto readStarted = Time::Instant::now();
         auto state = engine.readState(slots);
         stats.readbackSeconds += secondsSince(readStarted);
         auto submissionUsed = withPaints ? paintPixels : std::int64_t {0};
@@ -1541,7 +1540,7 @@ void ComputeCanvas::coverEdges(const EdgePieces& edges,
                                int fromRow,
                                int toRow)
 {
-    auto planned = std::chrono::steady_clock::now();
+    auto planned = Time::Instant::now();
     auto boxWidth = box.right - box.left;
     auto fill = Fill {};
     fill.how = how;
@@ -1741,7 +1740,7 @@ void ComputeCanvas::flush() const
     if (b.paints.empty())
         return;
 
-    auto uploadStarted = std::chrono::steady_clock::now();
+    auto uploadStarted = Time::Instant::now();
     engine->upload(b.pieces,
                    b.rows,
                    b.scratchWords,
@@ -1818,7 +1817,7 @@ void ComputeCanvas::runAlone(Fill& fill, const PaintCall& paint)
                 ++to;
             }
 
-            auto uploadStarted = std::chrono::steady_clock::now();
+            auto uploadStarted = Time::Instant::now();
             engine->upload(group.pieces,
                            group.rows,
                            group.scratchWords,
@@ -1839,7 +1838,7 @@ void ComputeCanvas::runAlone(Fill& fill, const PaintCall& paint)
     }
     else
     {
-        auto uploadStarted = std::chrono::steady_clock::now();
+        auto uploadStarted = Time::Instant::now();
         engine->upload({}, {}, 0, 0, 0, fill.uploaded, {});
         stats.uploadSeconds += secondsSince(uploadStarted);
     }
@@ -2129,7 +2128,7 @@ void ComputeCanvas::enqueueCast(const CasterPixels& caster,
     if (fuel > limits.submissionFuel)
     {
         flush();
-        auto uploadStarted = std::chrono::steady_clock::now();
+        auto uploadStarted = Time::Instant::now();
         auto words = Vector<std::uint32_t> {};
 
         for (auto weight: weights)
@@ -2267,7 +2266,7 @@ void ComputeCanvas::drawPath(const Path& path,
                              const std::optional<PixelBox>& shadowedClip,
                              const ShadowShift& shift)
 {
-    auto started = std::chrono::steady_clock::now();
+    auto started = Time::Instant::now();
     auto polygons = flatten(moved(path, shift));
 
     if (auto box = boxRouteOf(path, polygons))
@@ -2326,7 +2325,7 @@ void ComputeCanvas::drawRect(const Rect& rect,
                              const std::optional<PixelBox>& shadowedClip,
                              const ShadowShift& shift)
 {
-    auto started = std::chrono::steady_clock::now();
+    auto started = Time::Instant::now();
     auto shape = rect;
 
     if (shadowedClip)
@@ -2352,7 +2351,7 @@ void ComputeCanvas::drawGlyph(const Path& outline,
     if (place.isEmpty())
         return;
 
-    auto started = std::chrono::steady_clock::now();
+    auto started = Time::Instant::now();
     auto origin = glyphOrigin(place.toBitmap().apply(pen), style.size);
     auto edges = buildEdgePieces(
         glyphContours(outline, style, origin), place.width(), place.height());
@@ -2564,7 +2563,7 @@ struct ComputeCanvas::ThinRibbon
 // drawn in bands of rows whose words fit hairlineWords.
 void ComputeCanvas::drawThin(const DeviceStroke& stroke, Paint how)
 {
-    auto started = std::chrono::steady_clock::now();
+    auto started = Time::Instant::now();
     auto place = getPlace();
     auto boxWidth = place.width();
     auto boxHeight = place.height();
@@ -2704,7 +2703,7 @@ void ComputeCanvas::drawThinBand(const Vector<ThinRibbon>& ribbons,
 
     for (const auto& shape: ribbons)
     {
-        auto started = std::chrono::steady_clock::now();
+        auto started = Time::Instant::now();
 
         if (shape.box)
         {
@@ -2719,7 +2718,7 @@ void ComputeCanvas::drawThinBand(const Vector<ThinRibbon>& ribbons,
         coverEdges(edges, FillRule::nonZero, ribbon, box, fromRow, toRow);
     }
 
-    auto planned = std::chrono::steady_clock::now();
+    auto planned = Time::Instant::now();
     auto prefix = Vector<std::uint32_t> {};
     auto records = Vector<std::uint32_t> {};
     auto items = std::int64_t {0};
@@ -2811,7 +2810,7 @@ void ComputeCanvas::enqueueHairline(PaintCall call,
     if (call.count * cost > limits.submissionFuel)
     {
         flush();
-        auto uploadStarted = std::chrono::steady_clock::now();
+        auto uploadStarted = Time::Instant::now();
         engine->upload({}, {}, 0, 0, 0, {}, block);
         stats.uploadSeconds += secondsSince(uploadStarted);
         auto perSubmission = std::max<std::int64_t>(limits.submissionFuel / cost, 1);
@@ -2855,7 +2854,7 @@ void ComputeCanvas::enqueueResolve(PaintCall paint,
     if (paint.count > limits.submissionFuel)
     {
         flush();
-        auto uploadStarted = std::chrono::steady_clock::now();
+        auto uploadStarted = Time::Instant::now();
         engine->upload({}, {}, 0, 0, 0, {}, table);
         stats.uploadSeconds += secondsSince(uploadStarted);
         paint.how.tableBase = 0;
@@ -2888,7 +2887,7 @@ void ComputeCanvas::fillGlyph(const Path& outline,
 // otherwise the clip is multiplied by the path's coverage to nearest.
 void ComputeCanvas::clip(const Path& path, FillRule rule)
 {
-    auto started = std::chrono::steady_clock::now();
+    auto started = Time::Instant::now();
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
     coverTargetWithClip();
@@ -3268,7 +3267,7 @@ void ComputeCanvas::enqueueGradient(const GradientDraw& draw,
         auto [ramps, at] = rampsWith({});
         auto record = draw.record;
         record[GradientRecord::rampBase] = at;
-        auto uploadStarted = std::chrono::steady_clock::now();
+        auto uploadStarted = Time::Instant::now();
         engine->uploadGradients(record, ramps);
         stats.uploadSeconds += secondsSince(uploadStarted);
 
