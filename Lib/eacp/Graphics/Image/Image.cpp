@@ -79,7 +79,32 @@ ImageData readFileBytes(const FilePath& path, std::string& error)
 
     return bytes;
 }
+
+ImageSize orientedSize(ImageSize size, ImageOrientation orientation)
+{
+    return swapsDimensions(orientation) ? ImageSize {size.height, size.width} : size;
+}
 } // namespace
+
+ImageSize coveringImageSize(ImageSize natural, ImageSize minimum)
+{
+    auto asksForNothing = minimum.width <= 0 && minimum.height <= 0;
+    if (!natural.isValid() || asksForNothing || minimum.width >= natural.width
+        || minimum.height >= natural.height)
+        return natural;
+
+    auto naturalWidth = std::int64_t {natural.width};
+    auto naturalHeight = std::int64_t {natural.height};
+    auto roundedUp = [](std::int64_t numerator, std::int64_t denominator)
+    { return static_cast<int>((numerator + denominator - 1) / denominator); };
+
+    if (std::max(minimum.width, 0) * naturalHeight
+        >= std::max(minimum.height, 0) * naturalWidth)
+        return {minimum.width,
+                roundedUp(minimum.width * naturalHeight, naturalWidth)};
+
+    return {roundedUp(minimum.height * naturalWidth, naturalHeight), minimum.height};
+}
 
 Image::Image(int widthToUse, int heightToUse)
     : w(widthToUse)
@@ -115,8 +140,14 @@ Image Image::decode(const std::uint8_t* data,
                     std::string* error)
 {
     auto err = std::string {};
-    auto image = options.rawData ? detail::decodeImageBytesWithStb(data, size, err)
-                                 : detail::decodeImageBytes(data, size, err);
+    auto orientation = options.applyOrientation ? readOrientation(data, size)
+                                                : ImageOrientation::normal;
+    auto minimum = orientedSize(options.minimumSize, orientation);
+    auto image =
+        options.rawData
+            ? detail::decodeImageBytesWithStb(
+                  data, size, minimum, detail::AreaAverage::independentChannels, err)
+            : detail::decodeImageBytes(data, size, minimum, err);
     if (!image)
     {
         if (error != nullptr)
@@ -125,10 +156,7 @@ Image Image::decode(const std::uint8_t* data,
         return image;
     }
 
-    if (!options.applyOrientation)
-        return image;
-
-    return applyOrientation(image, readOrientation(data, size));
+    return applyOrientation(image, orientation);
 }
 
 Image Image::decode(const ImageData& bytes,
@@ -136,6 +164,26 @@ Image Image::decode(const ImageData& bytes,
                     std::string* error)
 {
     return decode(bytes.data(), bytes.size(), options, error);
+}
+
+ImageSize Image::readSize(const std::uint8_t* data,
+                          int size,
+                          const ImageDecodeOptions& options)
+{
+    if (data == nullptr || size <= 0)
+        return {};
+
+    auto stored = options.rawData ? detail::encodedImageSizeWithStb(data, size)
+                                  : detail::encodedImageSize(data, size);
+
+    return options.applyOrientation
+               ? orientedSize(stored, readOrientation(data, size))
+               : stored;
+}
+
+ImageSize Image::readSize(const ImageData& bytes, const ImageDecodeOptions& options)
+{
+    return readSize(bytes.data(), bytes.size(), options);
 }
 
 ImageOrientation Image::readOrientation(const std::uint8_t* data, int size)

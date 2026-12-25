@@ -448,6 +448,10 @@ Built wherever `eacp-graphics` is (Linux and Android included, no
   `Image`
 - `isValidImageSize(width, height)` — both positive and `w * h * 4` fits an int
 - `resizeBilinear`, `warpAffineInverse`, `mirroredCrop` — OpenCV-exact resampling
+- `Image::readSize(bytes)` (`Image.h`) — an encoded image's upright size from
+  its header, without a decode
+- `ImageDecodeOptions::minimumSize` (`Image.h`) — decode straight to a reduced,
+  area-averaged size; `coveringImageSize(natural, minimum)` is the size it gives
 - `Clipboard::copyImage`, `getImage`, `hasImage`
   (`Graphics/Image/ClipboardImage.h`) — an `Image` on the system clipboard
   (macOS, iOS, Windows; false and empty elsewhere)

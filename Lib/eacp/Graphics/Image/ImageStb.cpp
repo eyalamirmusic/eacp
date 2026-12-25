@@ -51,7 +51,22 @@ int toJpegQuality(float quality)
 }
 } // namespace
 
-Image decodeImageBytesWithStb(const std::uint8_t* data, int size, std::string& error)
+ImageSize encodedImageSizeWithStb(const std::uint8_t* data, int size)
+{
+    auto natural = ImageSize {};
+    auto channels = 0;
+    if (stbi_info_from_memory(data, size, &natural.width, &natural.height, &channels)
+        == 0)
+        return {};
+
+    return natural;
+}
+
+Image decodeImageBytesWithStb(const std::uint8_t* data,
+                              int size,
+                              ImageSize minimumStoredSize,
+                              AreaAverage average,
+                              std::string& error)
 {
     if (data == nullptr || size <= 0)
     {
@@ -76,6 +91,15 @@ Image decodeImageBytesWithStb(const std::uint8_t* data, int size, std::string& e
         error = "decoded image is too large";
         return {};
     }
+
+    auto natural = ImageSize {width, height};
+    auto target = coveringImageSize(natural, minimumStoredSize);
+    if (target != natural)
+        return downscaleByArea(decoded.pixels,
+                               static_cast<std::size_t>(width) * 4,
+                               natural,
+                               target,
+                               average);
 
     auto rgba = ImageData(width * height * 4);
     std::memcpy(rgba.data(), decoded.pixels, static_cast<std::size_t>(rgba.size()));

@@ -96,9 +96,8 @@ struct CoverageKernel final : PathIndexedKernel
 
     GPU::Float cellAt(const GPU::UInt& index);
 
-    static GPU::Float clampedIntegral(const GPU::Float& x);
-
-    static GPU::Float meanClampedX(const GPU::Float& from, const GPU::Float& to);
+    // The mean of clamp(x, 0, 1) as x runs from one end to the other.
+    GPU::Float meanClampedX(const GPU::Float& from, const GPU::Float& to);
 
     // (x0, y0, x1, y1) per segment, grouped by tile, in coverage pixels.
     GPU::Uniform<GPU::InputBuffer> tileSegments;

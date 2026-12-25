@@ -4,6 +4,7 @@ target_sources(eacp-graphics PRIVATE
         Graphics/Keyboard.cpp
         Helpers/DisplayLink.cpp
         Helpers/FramePacer.cpp
+        Image/AreaDownscaler.cpp
         Image/Image.cpp
         Image/ImageOps.cpp
         Image/ImageOrientation.cpp

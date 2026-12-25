@@ -79,48 +79,48 @@ Vector<float> referenceSegments(const Path& path, float scale, const Rect& cover
     return segments;
 }
 
-float clampedIntegral(float x)
+double clampedIntegral(double x)
 {
-    auto inside = std::clamp(x, 0.f, 1.f);
-    return inside * inside * 0.5f + std::max(x - 1.f, 0.f);
+    auto inside = std::clamp(x, 0.0, 1.0);
+    return inside * inside * 0.5 + std::max(x - 1.0, 0.0);
 }
 
-float meanClampedX(float from, float to)
+double meanClampedX(double from, double to)
 {
     auto run = to - from;
 
-    if (std::abs(run) < 1e-6f)
-        return std::clamp(from, 0.f, 1.f);
+    if (std::abs(run) < 1e-6)
+        return std::clamp(from, 0.0, 1.0);
 
     return (clampedIntegral(to) - clampedIntegral(from)) / run;
 }
 
 float referenceCoverage(const Vector<float>& segments, int x, int y, FillRule rule)
 {
-    auto winding = 0.f;
+    auto winding = 0.0;
 
     for (auto i = 0; i < segments.size(); i += 4)
     {
-        auto ax = segments[i] - (float) x;
-        auto ay = segments[i + 1] - (float) y;
-        auto bx = segments[i + 2] - (float) x;
-        auto by = segments[i + 3] - (float) y;
+        auto ax = (double) segments[i] - x;
+        auto ay = (double) segments[i + 1] - y;
+        auto bx = (double) segments[i + 2] - x;
+        auto by = (double) segments[i + 3] - y;
 
-        auto low = std::clamp(std::min(ay, by), 0.f, 1.f);
-        auto high = std::clamp(std::max(ay, by), 0.f, 1.f);
+        auto low = std::clamp(std::min(ay, by), 0.0, 1.0);
+        auto high = std::clamp(std::max(ay, by), 0.0, 1.0);
         auto height = high - low;
 
-        if (height <= 0.f)
+        if (height <= 0.0)
             continue;
 
-        auto slope = 1.f / (by - ay);
+        auto slope = 1.0 / (by - ay);
         auto xLow = ax + (low - ay) * slope * (bx - ax);
         auto xHigh = ax + (high - ay) * slope * (bx - ax);
 
-        winding += (by > ay ? height : -height) * (1.f - meanClampedX(xLow, xHigh));
+        winding += (by > ay ? height : -height) * (1.0 - meanClampedX(xLow, xHigh));
     }
 
-    auto total = std::abs(winding);
+    auto total = (float) std::abs(winding);
 
     if (rule == FillRule::NonZero)
         return std::min(total, 1.f);
@@ -355,6 +355,24 @@ auto tKnobValues =
 // Bounding-box binning would file this segment under every tile of a square.
 auto tDiagonal = test("PathRasterizer/thinDiagonalMatchesUnbinned") = []
 { expectMatchesReference(thinDiagonal(240.f, 180.f), 1.f, FillRule::NonZero); };
+
+// The gap to the left of an edge that moves a tiny fraction of a pixel per row.
+auto tNearlyVertical = test("PathRasterizer/nearlyVerticalEdgeMatchesUnbinned") = []
+{
+    for (auto lean: {0.0001f, 0.0003f, 0.001f, 0.01f, -0.0003f, -0.001f})
+    {
+        auto path = Path {};
+        path.addRect({0.f, 0.f, 1.f, 64.f});
+        path.moveTo({14.f, 0.f});
+        path.lineTo({40.f, 0.f});
+        path.lineTo({40.f, 64.f});
+        path.lineTo({14.f + lean, 64.f});
+        path.close();
+
+        expectMatchesReference(path, 1.f, FillRule::NonZero);
+        expectMatchesReference(path, 1.f, FillRule::EvenOdd);
+    }
+};
 
 // A path drawn at a sub-pixel position on the screen is rasterized into the
 // screen's pixels rather than its own: the phase moves the grid, so the covered
