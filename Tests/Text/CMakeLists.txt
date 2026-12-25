@@ -52,7 +52,8 @@ if (WIN32)
             CanvasEngine-WindowsTests.cpp
             CanvasItalic-WindowsTests.cpp
             FontResolution-WindowsTests.cpp
-            PlatformItalic-WindowsTests.cpp)
+            PlatformItalic-WindowsTests.cpp
+            RenderingDevice-WindowsTests.cpp)
 endif ()
 
 # Text and off-screen snapshots with no DirectComposition device, the state a

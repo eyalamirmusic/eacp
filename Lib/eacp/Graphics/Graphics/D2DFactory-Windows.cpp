@@ -47,6 +47,11 @@ bool compositionForcedUnavailable()
     return getEnvFlag("EACP_DCOMP_UNAVAILABLE");
 }
 
+bool forcesWarp()
+{
+    return getEnvFlag("EACP_D3D12_WARP");
+}
+
 struct InjectedFault
 {
     HRESULT hr = S_OK;
@@ -278,30 +283,25 @@ private:
                                D3D_FEATURE_LEVEL_10_0};
         D3D_FEATURE_LEVEL featureLevel;
 
-        auto hr = D3D11CreateDevice(nullptr,
-                                    D3D_DRIVER_TYPE_HARDWARE,
-                                    nullptr,
-                                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                                    featureLevels.data(),
-                                    static_cast<UINT>(featureLevels.size()),
-                                    D3D11_SDK_VERSION,
-                                    d3dDevice.GetAddressOf(),
-                                    &featureLevel,
-                                    nullptr);
-
-        if (FAILED(hr))
+        auto createDevice = [&](D3D_DRIVER_TYPE driverType)
         {
-            hr = D3D11CreateDevice(nullptr,
-                                   D3D_DRIVER_TYPE_WARP,
-                                   nullptr,
-                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                                   featureLevels.data(),
-                                   static_cast<UINT>(featureLevels.size()),
-                                   D3D11_SDK_VERSION,
-                                   d3dDevice.GetAddressOf(),
-                                   &featureLevel,
-                                   nullptr);
-        }
+            return D3D11CreateDevice(nullptr,
+                                     driverType,
+                                     nullptr,
+                                     D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                     featureLevels.data(),
+                                     static_cast<UINT>(featureLevels.size()),
+                                     D3D11_SDK_VERSION,
+                                     d3dDevice.GetAddressOf(),
+                                     &featureLevel,
+                                     nullptr);
+        };
+
+        auto hr = createDevice(forcesWarp() ? D3D_DRIVER_TYPE_WARP
+                                            : D3D_DRIVER_TYPE_HARDWARE);
+
+        if (FAILED(hr) && !forcesWarp())
+            hr = createDevice(D3D_DRIVER_TYPE_WARP);
 
         if (FAILED(hr))
             return hr;

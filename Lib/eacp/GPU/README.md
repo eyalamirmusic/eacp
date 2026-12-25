@@ -6046,7 +6046,7 @@ Environment switches, for debugging:
 
 | Variable | Effect |
 | --- | --- |
-| `EACP_D3D12_WARP=1` | Skips the hardware adapter and takes WARP, the software reference implementation: what misbehaves on a GPU and behaves on WARP is a driver bug. Slow. |
+| `EACP_D3D12_WARP=1` | Skips the hardware adapter and takes WARP, the software reference implementation: what misbehaves on a GPU and behaves on WARP is a driver bug. Slow. Direct2D drawing in `eacp-graphics` honours it too. |
 | `EACP_D3D12_QUIRKS=1` | Sets every `DriverQuirks` flag without probing the driver, so the routes around them run on a driver that does not need them. |
 | `EACP_D3D12_SAMPLER_TABLES` | Unset, the adapter decides; `1` forces per-bind sampler tables, `0` the static-sampler fallback. |
 | `EACP_D3D12_WARP_RAY_QUERIES=1` | Trusts WARP's ray queries, which are otherwise turned off for committing hits nearer than the ray's TMin. |
