@@ -24,7 +24,11 @@ public:
                    float scale,
                    Point phase);
 
+    // Nothing to draw, a coordinate that is not finite, or isTooLarge.
     bool isEmpty() const { return width <= 0 || height <= 0; }
+
+    // What is drawn has a side above Text::largestCanvasMaskSide.
+    bool isTooLarge() const { return tooLarge; }
 
     int getWidth() const { return width; }
     int getHeight() const { return height; }
@@ -48,5 +52,6 @@ private:
     Rect covered;
     int width = 0;
     int height = 0;
+    bool tooLarge = false;
 };
 } // namespace eacp::UI

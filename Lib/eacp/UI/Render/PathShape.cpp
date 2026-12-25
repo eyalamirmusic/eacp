@@ -254,7 +254,10 @@ PathShape::PreparedMask PathShape::prepareMask(PathRenderer rendererToUse,
         else
             mask.setFill(path, fillRule, scale, phase);
 
-        return {mask.getWidth(), mask.getHeight(), mask.getCoveredBounds()};
+        return {mask.getWidth(),
+                mask.getHeight(),
+                mask.getCoveredBounds(),
+                mask.isTooLarge()};
     }
 
     rasterizer.setScale(scale);
@@ -322,10 +325,15 @@ void PathShape::rasterize(CoverageAtlas& atlas,
         return;
     }
 
-    auto [width, height, coveredBounds] = prepareMask(rendererToUse, scale);
+    auto [width, height, coveredBounds, tooLarge] =
+        prepareMask(rendererToUse, scale);
 
     if (width <= 0 || height <= 0)
+    {
+        dropped = tooLarge;
+        bounds = {};
         return;
+    }
 
     if (!placed || width > slot.width || height > slot.height)
     {

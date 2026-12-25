@@ -32,6 +32,10 @@ res_embed_add(TextTests
 # The end-to-end rendering tests draw through the sprite renderer.
 target_link_libraries(TextTests PRIVATE eacp-sprites)
 
+if (NOT ANDROID)
+    target_sources(TextTests PRIVATE CanvasMaskTests.cpp)
+endif ()
+
 # Text drawn by the renderer against the same line drawn by CoreGraphics.
 if (APPLE)
     target_sources(TextTests PRIVATE
@@ -68,6 +72,7 @@ endif ()
 # own rules; CoreText and DirectWrite decide both for themselves.
 if (LINUX)
     target_sources(TextTests PRIVATE
+            BitmapStrike-LinuxTests.cpp
             EmojiPresentation-LinuxTests.cpp
             Bidi-LinuxTests.cpp)
 endif ()

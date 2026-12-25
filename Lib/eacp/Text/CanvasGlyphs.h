@@ -88,8 +88,17 @@ void fillCanvasMask(GlyphBitmap& bitmap,
                     const Canvas::Point& pen,
                     double ink);
 
+// In pixels, of the ink's width and height and of the em.
+inline constexpr auto largestCanvasMaskSide = 16384;
+
+constexpr bool isCanvasMaskSide(double pixels)
+{
+    return pixels > 0.0 && pixels <= largestCanvasMaskSide;
+}
+
 // Sizes and places the bitmap to hold all of the ink within an empty border,
-// then fills it. False, with nothing drawn, when the outline has no area.
+// then fills it. False, with nothing drawn, when the outline has no area; true,
+// the bitmap left empty, for a size of 0 or below, NaN or past the largest side.
 bool drawCanvasMask(GlyphBitmap& bitmap,
                     const Canvas::Path& outline,
                     const Canvas::GlyphStyle& style,

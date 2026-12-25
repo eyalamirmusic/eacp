@@ -51,7 +51,9 @@ UnfinishedMask beginRasterize(const Path& path, FillRule rule, int width, int he
 
 Mask rasterize(const Vector<Polygon>& polygons, FillRule rule, int width, int height)
 {
-    if (auto box = findAxisAlignedBox(polygons))
+    auto box = findAxisAlignedBox(polygons);
+
+    if (box && haveFinitePoints(polygons))
         return rasterizeBox(*box, width, height);
 
     return accumulateCoverage(buildEdgePieces(polygons, width, height), rule);

@@ -172,6 +172,9 @@ costs more CPU time than under Compute.
   every frame takes about 1.6 times Compute's CPU time and 1.1 times its frame
   time one pixel wide on one core, and about 3.3 times and 1.8 times four
   pixels wide on eight.
+- A path with a NaN or infinite coordinate draws nothing. One whose mask would
+  have a side above `Text::largestCanvasMaskSide` (16,384) pixels is dropped, as
+  one the atlas cannot hold is.
 
 ### Glyph engines
 

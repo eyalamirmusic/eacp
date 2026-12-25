@@ -147,6 +147,7 @@ struct InkBounds
     }
 
     bool isEmpty() const { return right <= left || top <= bottom; }
+    double longestSide() const { return std::max(right - left, top - bottom); }
 
     double left = std::numeric_limits<double>::max();
     double bottom = std::numeric_limits<double>::max();
@@ -557,6 +558,9 @@ bool drawCanvasMask(GlyphBitmap& bitmap,
 {
     constexpr auto border = 1;
 
+    if (!isCanvasMaskSide(style.size))
+        return true;
+
     const auto ink = inkOf(request.tone);
     const auto shift = (double) std::clamp(request.subpixelX, 0.f, 1.f);
     const auto origin = Canvas::glyphOrigin({shift, 0.0}, style.size);
@@ -569,6 +573,9 @@ bool drawCanvasMask(GlyphBitmap& bitmap,
 
     if (bounds.isEmpty())
         return false;
+
+    if (!isCanvasMaskSide(bounds.longestSide()))
+        return true;
 
     const auto left = (int) std::floor(bounds.left) - border;
     const auto bottom = (int) std::floor(bounds.bottom) - border;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <string>
 
@@ -468,4 +469,62 @@ auto tSpacesStayEmpty = test("CanvasEngine/aSpaceIsValidAndEmpty") = []
     check(space.isEmpty());
     check(space.advance > 0.f);
 };
+
+auto tUndrawableSizes = test("CanvasEngine/aSizeNoMaskCanHoldDrawsNothing") = []
+{
+    if (!canDrawEmbeddedFont())
+        return;
+
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    constexpr auto notANumber = std::numeric_limits<float>::quiet_NaN();
+
+    for (const auto size: {0.f,
+                           -12.f,
+                           notANumber,
+                           infinity,
+                           16385.f,
+                           1e6f,
+                           1e9f,
+                           1e18f,
+                           std::numeric_limits<float>::max()})
+    {
+        const auto canvas = rasterizerFor(GlyphEngine::Canvas, size);
+
+        for (const auto& variant: {regular, boldItalic})
+        {
+            const auto bitmap = drawn(canvas, "@", variant);
+            const auto what =
+                Strings::format("{} pixels, weight {}", size, variant.weight);
+
+            check(bitmap.valid && bitmap.isEmpty(), what);
+            check(bitmap.pixels.empty(), what);
+            check(std::isfinite(bitmap.advance) && bitmap.advance >= 0.f, what);
+        }
+    }
+
+    const auto scaled = GlyphRasterizer {{.family = embeddedFamily(),
+                                          .pointSize = 12.f,
+                                          .scale = 1e30f,
+                                          .engine = GlyphEngine::Canvas}};
+
+    check(drawn(scaled, "@").isEmpty(), "a scale of 1e30");
+};
+
+auto tHugeAdvances = test("CanvasEngine/aHugeAdvanceStaysThatOfALargeSize") = []
+{
+    // FreeType and HarfBuzz hold a size in fixed point.
+    if (!canDrawEmbeddedFont() || !Platform::isLinuxFamily())
+        return;
+
+    const auto advanceAt = [](float size)
+    { return drawn(rasterizerFor(GlyphEngine::Canvas, size), "@").advance; };
+
+    const auto largest = advanceAt(1048576.f);
+
+    check(largest > 1048576.f * 0.9f && largest < 1048576.f * 1.1f);
+
+    for (const auto size: {1e9f, 1e18f, std::numeric_limits<float>::max()})
+        check(advanceAt(size) == largest, Strings::format("{} pixels", size));
+};
+
 } // namespace CanvasEngineTests

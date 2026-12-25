@@ -373,8 +373,9 @@ bool isHorizontalSide(std::int64_t dx, std::int64_t dy)
 
 bool hasWholeSides(const Rect& rect)
 {
-    return isWhole(rect.x) && isWhole(rect.y) && isWhole(rect.x + rect.width)
-           && isWhole(rect.y + rect.height);
+    auto r = normalized(rect);
+    return isWhole(r.x) && isWhole(r.y) && isWhole(r.x + r.width)
+           && isWhole(r.y + r.height);
 }
 
 std::optional<SubpixelBox> findAxisAlignedBox(const Vector<Polygon>& polygons)

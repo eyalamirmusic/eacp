@@ -48,7 +48,9 @@ bool isBelowSlopeResolution(std::int64_t minor, std::int64_t major)
 // A bitmap coordinate snapped as the canvas's own, `first` pixels further on.
 std::int64_t snapFrom(double v, int first)
 {
-    if (v + first >= 0.0)
+    auto isBeforeCanvas = v + first < 0.0;
+
+    if (!isBeforeCanvas)
         return snapToSubpixel(v);
 
     constexpr auto limit = 1073741824.0;
@@ -415,6 +417,9 @@ EdgePieces buildEdgePieces(const Vector<Polygon>& polygons,
                            int height,
                            const EdgeOrigin& origin)
 {
+    if (!haveFinitePoints(polygons))
+        return buildEdgePieces(finitePolygons(polygons), width, height, origin);
+
     auto result = EdgePieces {};
     auto stepper = EdgeStepper {};
     stepper.step(
@@ -464,6 +469,12 @@ void EdgeStepper::build(const Vector<Polygon>& polygons,
                         int height,
                         EdgePieces& result)
 {
+    if (!haveFinitePoints(polygons))
+    {
+        build(finitePolygons(polygons), width, height, result);
+        return;
+    }
+
     clear();
     step(polygons, {.end = {.polygon = polygons.size()}}, width, height);
     impl->piecesByRow(result);

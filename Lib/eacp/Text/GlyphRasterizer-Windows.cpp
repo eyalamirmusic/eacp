@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -684,6 +685,25 @@ struct GlyphRasterizer::Native
         return {fallbacks[index].face.Get(), fallbacks[index].emSize};
     }
 
+    bool usesCanvas() const { return request.engine == GlyphEngine::Canvas; }
+
+    // DirectWrite lays out no text at a size of 0 or below, or NaN.
+    bool hasLayoutSize() const
+    {
+        return request.pixelSize() > 0.f && std::isfinite(request.pixelSize());
+    }
+
+    static void collapse(ShapedRun& run)
+    {
+        for (auto& glyph: run.glyphs)
+        {
+            glyph.x = 0.f;
+            glyph.y = 0.f;
+        }
+
+        run.advance = 0.f;
+    }
+
     ShapedRun shape(std::string_view text, const FontVariant& variant) const
     {
         auto result = ShapedRun {};
@@ -694,6 +714,7 @@ struct GlyphRasterizer::Native
         if (factory == nullptr || requested == nullptr || text.empty())
             return result;
 
+        const auto collapses = usesCanvas() && !hasLayoutSize();
         auto format = ComPtr<IDWriteTextFormat>();
 
         if (FAILED(factory->CreateTextFormat(layoutFace.family.c_str(),
@@ -701,7 +722,7 @@ struct GlyphRasterizer::Native
                                              weightFor(variant),
                                              slantFor(variant),
                                              DWRITE_FONT_STRETCH_NORMAL,
-                                             request.pixelSize(),
+                                             collapses ? 1.f : request.pixelSize(),
                                              L"en-us",
                                              format.GetAddressOf())))
             return result;
@@ -758,6 +779,9 @@ struct GlyphRasterizer::Native
         if (SUCCEEDED(layout->GetMetrics(&metrics)))
             result.advance = metrics.widthIncludingTrailingWhitespace;
 
+        if (collapses)
+            collapse(result);
+
         return result;
     }
 
@@ -775,6 +799,15 @@ struct GlyphRasterizer::Native
 
         result.valid = true;
         result.advance = advanceOf(at.face, glyph, at.emSize);
+
+        if (usesCanvas())
+        {
+            if (!hasLayoutSize() || !std::isfinite(result.advance))
+                result.advance = 0.f;
+
+            if (!isCanvasMaskSide(request.pixelSize()))
+                return result;
+        }
 
         auto advance = FLOAT {0.f};
         auto offset = DWRITE_GLYPH_OFFSET {};
@@ -799,7 +832,7 @@ struct GlyphRasterizer::Native
                          const RasterRequest& raster,
                          GlyphBitmap& bitmap) const
     {
-        return request.engine == GlyphEngine::Canvas
+        return usesCanvas()
                && canvasGlyphs.draw(bitmap, {at.face, at.emSize}, glyph, raster);
     }
 

@@ -171,7 +171,8 @@ bool windowsPinOpticalSize(WindowsFontInstance& instance, float pointSize)
     if (axis == axes.end() || range == ranges.end())
         return false;
 
-    axis->value = std::clamp(pointSize, range->minValue, range->maxValue);
+    // The smallest for a NaN, which std::clamp would pass on.
+    axis->value = std::min(std::max(range->minValue, pointSize), range->maxValue);
 
     return true;
 }

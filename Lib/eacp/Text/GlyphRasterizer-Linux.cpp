@@ -163,12 +163,21 @@ struct LinuxSizedFace
     }
 };
 
+// In 26.6 fixed point, 0 for a NaN.
+int linuxFixedSizeOf(float pixelSize)
+{
+    constexpr auto largestFixedPixelSize = 1048576.f;
+    const auto size = std::min(std::max(0.f, pixelSize), largestFixedPixelSize);
+
+    return (int) std::lround(size * 64.0);
+}
+
 // Returns the ratio of the size wanted to the strike used, 1 for an outline.
 float linuxSizeFace(FT_Face face, float pixelSize)
 {
     if (FT_IS_SCALABLE(face))
     {
-        const auto size = (FT_F26Dot6) std::lround(pixelSize * 64.0);
+        const auto size = (FT_F26Dot6) linuxFixedSizeOf(pixelSize);
 
         // 72 dpi, so a size in points is a size in pixels; the caller scaled.
         FT_Set_Char_Size(face, size, size, 72, 72);
@@ -227,9 +236,8 @@ LinuxAxisSupply linuxApplyAxes(FT_Face face,
 
         const auto clamped = [&axis](double amount)
         {
-            return std::clamp((FT_Fixed) std::llround(amount * 65536.0),
-                              axis.minimum,
-                              axis.maximum);
+            return (FT_Fixed) std::llround(std::clamp(
+                amount * 65536.0, (double) axis.minimum, (double) axis.maximum));
         };
 
         auto value = axis.def;
@@ -303,7 +311,7 @@ LinuxShaperFont linuxMakeShaperFont(LinuxSizedFace& sized)
         return {};
 
     auto font = LinuxShaperFont {hb_font_create(sized.shaperFace.get())};
-    const auto scale = (int) std::lround(sized.pixelSize * 64.0);
+    const auto scale = linuxFixedSizeOf(sized.pixelSize);
 
     if (font)
         hb_font_set_scale(font.get(), scale, scale);
@@ -1097,6 +1105,14 @@ struct GlyphRasterizer::Native
         const FT_Bitmap& source, int left, int top, float scale, GlyphBitmap& bitmap)
     {
         bitmap.format = GlyphFormat::Color;
+
+        const auto longestSide = (float) std::max(source.width, source.rows) * scale;
+        const auto isDrawable =
+            scale > 0.f && longestSide <= (float) largestCanvasMaskSide;
+
+        if (!isDrawable)
+            return;
+
         bitmap.bearingX = (float) left * scale;
         bitmap.bearingY = (float) top * scale;
 

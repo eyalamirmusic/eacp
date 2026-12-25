@@ -68,6 +68,32 @@ inline const BadInputCase badInputCases[] = {
      "save\nrect 2 2 20 20\nclip\nm nan 0\nl 9 9\nl 0 9\nz\nclip\nfillrect 0 0 32 32\nrestore\n",
      ""},
 
+    // A shape with a shadow asks whether its clip's sides are whole.
+    {"clip/hugeShadowedFill",
+     "rgba",
+     "save\nrect 8 8 1e300 1e300\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "rect 4 4 16.5 16.5\nfill\nrestore\n",
+     "save\nrect 8 8 100 100\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "rect 4 4 16.5 16.5\nfill\nrestore\n"},
+    {"clip/hugeShadowedFillRect",
+     "rgba",
+     "save\nrect 8 8 1e17 1e17\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "fillrect 4 4 16.5 16.5\nrestore\n",
+     "save\nrect 8 8 100 100\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "fillrect 4 4 16.5 16.5\nrestore\n"},
+    {"clip/hugeLeftShadowedFill",
+     "rgba",
+     "save\nrect -1e300 -1e300 1e300 1e300\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "rect -4 -4 16.5 16.5\nfill\nrestore\n",
+     "save\nrect -100 -100 100 100\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "rect -4 -4 16.5 16.5\nfill\nrestore\n"},
+    {"clip/farthestShadowedFill",
+     "rgba",
+     "save\nm -1.7e308 8\nl 1.7e308 8\nl 1.7e308 1.7e308\nl -1.7e308 1.7e308\nz\n"
+     "clip\nshadow 2 -2 0 1 0 0 1\nrect -4 4 16.5 16.5\nfill\nrestore\n",
+     "save\nrect -100 8 200 100\nclip\nshadow 2 -2 0 1 0 0 1\n"
+     "rect -4 4 16.5 16.5\nfill\nrestore\n"},
+
     // Strokes.
     {"stroke/nanPoint", "alpha", "m 4 4\nl 28 nan\nl 6 26\nstroke\n", ""},
     {"stroke/infPoint", "alpha", "width 3\nm 4 4\nl inf 6\nstroke\n", ""},
@@ -186,6 +212,127 @@ inline const BadInputCase badInputCases[] = {
      "alpha 5\nfillcolor 1 0 0 0.5\nrect 4 4 20 20\nfill\n",
      "alpha 1\nfillcolor 1 0 0 0.5\nrect 4 4 20 20\nfill\n"},
 
+    // Shadows.
+    {"shadow/largeAlpha",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 5\nfillcolor 0 0 1 0.5\nrect 6 6 16 16\nfill\n"
+     "restore\n",
+     "save\nshadow 4 -4 2 1 0 0 1\nfillcolor 0 0 1 0.5\nrect 6 6 16 16\nfill\n"
+     "restore\n"},
+    {"shadow/infAlphaUnderAlpha",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 inf\nalpha 0.5\nfillrect 6 6 16 16\nrestore\n",
+     "save\nshadow 4 -4 2 1 0 0 1\nalpha 0.5\nfillrect 6 6 16 16\nrestore\n"},
+    {"shadow/largeAlphaStroke",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 5\nstrokecolor 0 0 1 0.5\nwidth 3\nm 4 20\nl 28 20\n"
+     "stroke\nrestore\n",
+     "save\nshadow 4 -4 2 1 0 0 1\nstrokecolor 0 0 1 0.5\nwidth 3\nm 4 20\nl 28 20\n"
+     "stroke\nrestore\n"},
+    {"shadow/largeAlphaGradient",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 5\nalpha 0.5\nrect 6 6 16 16\nclip\n"
+     "linear 8 8 18 18 0 2 0 1 0 0 1 1 0 0 1 1\nrestore\n",
+     "save\nshadow 4 -4 2 1 0 0 1\nalpha 0.5\nrect 6 6 16 16\nclip\n"
+     "linear 8 8 18 18 0 2 0 1 0 0 1 1 0 0 1 1\nrestore\n"},
+    {"shadow/largeAlphaLayer",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 5\nalpha 0.5\nlayer\nfillrect 6 6 16 16\nendlayer\n"
+     "restore\n",
+     "save\nshadow 4 -4 2 1 0 0 1\nalpha 0.5\nlayer\nfillrect 6 6 16 16\nendlayer\n"
+     "restore\n"},
+    {"shadow/colour",
+     "rgba",
+     "save\nshadow 4 -4 2 -1 nan inf 1\nrect 6 6 16 16\nfill\nrestore\n",
+     "save\nshadow 4 -4 2 0 0 1 1\nrect 6 6 16 16\nfill\nrestore\n"},
+    {"shadow/nanAlpha",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 nan\nrect 6 6 16 16\nfill\nrestore\n",
+     "rect 6 6 16 16\nfill\n"},
+    {"shadow/negativeAlpha",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 -1\nrect 6 6 16 16\nfill\nrestore\n",
+     "rect 6 6 16 16\nfill\n"},
+    {"shadow/nanOffset",
+     "rgba",
+     "save\nshadow nan -4 2 1 0 0 1\nrect 6 6 16 16\nfill\nrestore\n",
+     "save\nshadow 0 -4 2 1 0 0 1\nrect 6 6 16 16\nfill\nrestore\n"},
+    {"shadow/infOffset",
+     "rgba",
+     "save\nshadow inf -inf 2 1 0 0 1\nrect 6 6 16 16\nfill\nrestore\n",
+     "rect 6 6 16 16\nfill\n"},
+    {"shadow/infOffsetLayer",
+     "rgba",
+     "save\nshadow 4 inf 2 1 0 0 1\nlayer\nfillrect 6 6 16 16\nendlayer\nrestore\n",
+     "fillrect 6 6 16 16\n"},
+    {"shadow/nanBlur",
+     "rgba",
+     "save\nshadow 4 -4 nan 1 0 0 1\nrect 6 6 16 16\nfill\nrestore\n",
+     "save\nshadow 4 -4 0 1 0 0 1\nrect 6 6 16 16\nfill\nrestore\n"},
+    {"shadow/infBlur",
+     "rgba",
+     "save\nshadow 4 -4 inf 1 0 0 1\nrect 6 6 16 16\nfill\nrestore\n",
+     "rect 6 6 16 16\nfill\n"},
+    {"shadow/infBlurLayer",
+     "rgba",
+     "save\nshadow 4 -4 inf 1 0 0 1\nlayer\nfillrect 6 6 16 16\nendlayer\nrestore\n",
+     "fillrect 6 6 16 16\n"},
+
+    // Transparency layers.
+    {"layer/nanX",
+     "rgba",
+     "layerrect nan 4 10 10\nfillrect 0 0 32 32\nendlayer\n",
+     ""},
+    {"layer/nanWidth",
+     "rgba",
+     "layerrect 4.5 4 nan 10\nfillrect 0 0 32 32\nendlayer\n",
+     ""},
+    {"layer/infWidth",
+     "rgba",
+     "layerrect 4 4 inf 10\nfillrect 0 0 32 32\nendlayer\n",
+     ""},
+    {"layer/infOrigin",
+     "rgba",
+     "layerrect -inf 4 inf 10\nfillrect 0 0 32 32\nendlayer\n",
+     ""},
+    {"layer/hugeWidth",
+     "rgba",
+     "layerrect 4 4 1e300 10\nfillrect 0 0 32 32\nendlayer\n",
+     "fillrect 4 4 28 10\n"},
+    {"layer/nanRectWithShadow",
+     "rgba",
+     "save\nshadow 4 -4 2 1 0 0 1\nlayerrect 4 4 nan 10\nfillrect 0 0 32 32\n"
+     "endlayer\nrestore\n",
+     ""},
+    {"layer/nanRectInLayer",
+     "rgba",
+     "layerrect 4 4 20 20\nlayerrect 4 4 10 inf\nfillrect 0 0 32 32\nendlayer\n"
+     "fillrect 8 8 4 4\nendlayer\n",
+     "fillrect 8 8 4 4\n"},
+    {"layer/nanRectCopy",
+     "rgba",
+     "fillrect 0 0 32 32\nsave\nblend 17\nlayerrect 4 4 inf 10\nendlayer\n"
+     "restore\n",
+     "fillrect 0 0 32 32\n"},
+    {"layer/nanAlpha",
+     "rgba",
+     "save\nalpha nan\nlayer\nfillrect 4 4 20 20\nendlayer\nrestore\n",
+     ""},
+    {"layer/largeAlpha",
+     "rgba",
+     "save\nalpha 5\nlayer\nfillcolor 1 0 0 0.5\nfillrect 4 4 20 20\nendlayer\n"
+     "restore\n",
+     "save\nalpha 1\nlayer\nfillcolor 1 0 0 0.5\nfillrect 4 4 20 20\nendlayer\n"
+     "restore\n"},
+    {"layer/endAlone",
+     "rgba",
+     "fillcolor 1 0 0 0.5\nendlayer\n",
+     "fillcolor 1 0 0 0.5\n"},
+    {"layer/endRestores",
+     "rgba",
+     "save\nfillcolor 1 0 0 1\nrect 0 0 4 4\nclip\nendlayer\n",
+     ""},
+
     // fillRect.
     {"fillrect/nan", "alpha", "fillrect nan 4 10 10\n", ""},
     {"fillrect/nanSize", "alpha", "fillrect 4 4 10 nan\n", ""},
@@ -248,6 +395,23 @@ inline const BadInputCase badInputCases[] = {
      "rgba",
      "linear 4 4 28 28 3 2 0 -1 2 inf 1 1 0 0 1 -inf\n",
      "linear 4 4 28 28 3 2 0 0 1 1 1 1 0 0 1 0\n"},
+    {"imageShadow/largeAlpha",
+     "rgba",
+     "save\npixels 1 1 0000ffff\nshadow 4 -4 2 1 0 0 5\nalpha 0.5\n"
+     "image 6 6 16 16\nrestore\n",
+     "save\npixels 1 1 0000ffff\nshadow 4 -4 2 1 0 0 1\nalpha 0.5\n"
+     "image 6 6 16 16\nrestore\n"},
+    {"imageShadow/colour",
+     "rgba",
+     "save\npixels 1 1 0000ffff\nshadow 4 -4 2 -1 nan inf 1\n"
+     "image 6 6 16 16\nrestore\n",
+     "save\npixels 1 1 0000ffff\nshadow 4 -4 2 0 0 1 1\n"
+     "image 6 6 16 16\nrestore\n"},
+    {"imageShadow/nanAlpha",
+     "rgba",
+     "save\npixels 1 1 0000ffff\nshadow 4 -4 2 1 0 0 nan\n"
+     "image 6 6 16 16\nrestore\n",
+     "pixels 1 1 0000ffff\nimage 6 6 16 16\n"},
 };
 
 inline Scene sceneOf(const std::string& name,
@@ -284,6 +448,18 @@ inline eacp::Canvas::Path squareGlyph()
     auto outline = eacp::Canvas::Path {};
     outline.addRect({200.0, 200.0, 1200.0, 1200.0});
     return outline;
+}
+
+// A half-transparent glyph over a red shadow of `shadowAlpha`.
+template <typename CanvasType>
+eacp::Canvas::ColorBitmap shadowedGlyph(CanvasType&& canvas, double shadowAlpha)
+{
+    auto style = eacp::Canvas::GlyphStyle {};
+    style.size = 24.0;
+    canvas.setShadow({4.0, -4.0}, 2.0, 1.0, 0.0, 0.0, shadowAlpha);
+    canvas.setFillColor(0.0, 0.0, 1.0, 0.5);
+    canvas.fillGlyph(squareGlyph(), style, {6.0, 8.0});
+    return canvas.getBitmap();
 }
 
 struct BadGlyph

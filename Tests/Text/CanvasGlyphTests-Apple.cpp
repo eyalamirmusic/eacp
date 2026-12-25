@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 // Glyph masks by eacp-canvas against the ones CoreText draws.
@@ -325,6 +326,31 @@ auto tSpacesStayEmpty = test("CanvasGlyphs/aSpaceIsValidAndEmpty") = []
     check(space.isEmpty());
     check(
         samePlacement(space, engines.platform.rasterize(U' ', FontStyle::Regular)));
+};
+
+auto tUnindexableSizes = test("CanvasGlyphs/aSizeNoBitmapCanIndexDrawsNothing") = []
+{
+    using Limits = std::numeric_limits<float>;
+
+    for (const auto engine: {GlyphEngine::Platform, GlyphEngine::Canvas})
+        for (const auto* family: {"Menlo", "Apple Color Emoji"})
+            for (const auto size: {1e6f,
+                                   1e9f,
+                                   1e18f,
+                                   Limits::max(),
+                                   Limits::infinity(),
+                                   Limits::quiet_NaN()})
+            {
+                const auto rasterizer = GlyphRasterizer {{.family = family,
+                                                          .pointSize = size,
+                                                          .scale = 1.f,
+                                                          .engine = engine}};
+                const auto bitmap = rasterizer.rasterize(U'8', FontStyle::Regular);
+                const auto what = Strings::format("{} at {} pixels", family, size);
+
+                check(bitmap.valid && bitmap.isEmpty(), what);
+                check(bitmap.pixels.empty(), what);
+            }
 };
 
 auto tMissingOutlinesAreLeftToCoreText =

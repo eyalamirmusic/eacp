@@ -53,7 +53,8 @@ struct EdgeOrigin
 };
 
 // Clips each edge to the bitmap (parts left or right of it are moved onto its
-// side), snaps it, and steps it through the rows.
+// side), snaps it, and steps it through the rows. A polygon with a NaN or
+// infinite coordinate makes no pieces.
 EdgePieces buildEdgePieces(const Vector<Polygon>& polygons,
                            int width,
                            int height,
@@ -81,7 +82,8 @@ public:
 
     void clear();
 
-    // Adds the edges' pieces for a width x height bitmap to getPieces().
+    // Adds the edges' pieces for a width x height bitmap to getPieces(). The
+    // polygons' coordinates are finite.
     void step(const Vector<Polygon>& polygons,
               const EdgeRange& edges,
               int width,

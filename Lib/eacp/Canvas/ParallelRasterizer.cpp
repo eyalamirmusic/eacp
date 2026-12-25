@@ -145,6 +145,9 @@ const EdgePieces& ParallelRasterizer::piecesOf(const MaskInProgress& mask) const
 
 int ParallelRasterizer::participantsFor(double work) const
 {
+    if (std::isnan(work))
+        return 1;
+
     auto most = std::max(options.maxParticipants, 1);
 
     if (work >= most * options.nanosecondsPerParticipant)
@@ -226,6 +229,32 @@ void ParallelRasterizer::buildLargeEdges()
 }
 
 void ParallelRasterizer::buildEdges(const Vector<EdgeRequest>& requests)
+{
+    auto isFiniteRequest = [](const EdgeRequest& request)
+    { return haveFinitePoints(request.polygons); };
+
+    if (std::all_of(requests.begin(), requests.end(), isFiniteRequest))
+    {
+        buildFiniteEdges(requests);
+        return;
+    }
+
+    auto polygons = Vector<Vector<Polygon>> {};
+    polygons.reserve(requests.size());
+    auto finiteRequests = Vector<EdgeRequest> {};
+    finiteRequests.reserve(requests.size());
+
+    for (const auto& request: requests)
+    {
+        polygons.add(finitePolygons(request.polygons));
+        finiteRequests.add(
+            {polygons.back(), request.width, request.height, request.result});
+    }
+
+    buildFiniteEdges(finiteRequests);
+}
+
+void ParallelRasterizer::buildFiniteEdges(const Vector<EdgeRequest>& requests)
 {
     auto work = 0.0;
 

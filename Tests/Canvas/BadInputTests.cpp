@@ -5,10 +5,12 @@
 #include <eacp/Canvas/Glyph.h>
 #include <eacp/Canvas/Gradient.h>
 #include <eacp/Canvas/Hairline.h>
+#include <eacp/Canvas/ParallelRasterizer.h>
 #include <eacp/Canvas/RectRaster.h>
 #include <eacp/Canvas/Stroke.h>
 #include <eacp/Core/Threads/Thread.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <memory>
@@ -42,25 +44,39 @@ int differingBytes(const Vector<std::uint8_t>& a, const Vector<std::uint8_t>& b)
     return count;
 }
 
+void checkDrawsItsEquivalent(const BadInputCase& c)
+{
+    auto bad = badSceneOf(c);
+    auto same = sameSceneOf(c);
+    auto badBytes = replayBytes(bad, {});
+    auto sameBytes = replayBytes(same, {});
+    nano::check(badBytes.has_value() && sameBytes.has_value(),
+                bad.name + " is drawn");
+
+    if (badBytes && sameBytes)
+        nano::check(
+            badBytes->first == sameBytes->first,
+            Strings::format("{} draws what {} draws: {} bytes differ",
+                            bad.name,
+                            same.name,
+                            differingBytes(badBytes->first, sameBytes->first)));
+}
+
 auto tScenes = nano::test("Canvas/BadInput/scenesDrawTheirEquivalents") = []
 {
     for (const auto& c: badInputCases)
-    {
-        auto bad = badSceneOf(c);
-        auto same = sameSceneOf(c);
-        auto badBytes = replayBytes(bad, {});
-        auto sameBytes = replayBytes(same, {});
-        nano::check(badBytes.has_value() && sameBytes.has_value(),
-                    bad.name + " is drawn");
+        checkDrawsItsEquivalent(c);
+};
 
-        if (badBytes && sameBytes)
-            nano::check(
-                badBytes->first == sameBytes->first,
-                Strings::format("{} draws what {} draws: {} bytes differ",
-                                bad.name,
-                                same.name,
-                                differingBytes(badBytes->first, sameBytes->first)));
-    }
+auto tGlyphShadow = nano::test("Canvas/BadInput/glyphShadowAlpha") = []
+{
+    auto opaque = bytesOf(shadowedGlyph(ColorCanvas {32, 32}, 1.0));
+    auto none = bytesOf(shadowedGlyph(ColorCanvas {32, 32}, 0.0));
+    nano::check(opaque != none, "a glyph casts a shadow");
+    nano::check(bytesOf(shadowedGlyph(ColorCanvas {32, 32}, 5.0)) == opaque,
+                "a shadow alpha of 5 draws as 1");
+    nano::check(bytesOf(shadowedGlyph(ColorCanvas {32, 32}, NAN)) == none,
+                "a NaN shadow alpha casts nothing");
 };
 
 // Runs `work` on its own thread and fails if it takes more than `seconds`,
@@ -263,6 +279,68 @@ auto tGlyphs = nano::test("Canvas/BadInput/glyphs") = []
     nano::check(!isBlank(canvas.getMask()), "a good glyph is drawn");
 };
 
+// Above the line from the pen that rises 3 pixels in 1, with a far curved side.
+Path steepGlyph()
+{
+    auto outline = Path {};
+    outline.moveTo({0.0, 0.0});
+    outline.lineTo({2048.0, 6144.0});
+    outline.quadTo({1024.0, 8192.0}, {0.0, 6144.0});
+    outline.close();
+    return outline;
+}
+
+Mask glyphMask(const Path& outline, double size)
+{
+    auto style = GlyphStyle {};
+    style.size = size;
+    auto canvas = AlphaCanvas {32, 32};
+    canvas.fillGlyph(outline, style, {8.0, 8.0});
+    return canvas.getMask();
+}
+
+auto tHugeGlyphs = nano::test("Canvas/BadInput/hugeGlyphs") = []
+{
+    auto expected = glyphMask(steepGlyph(), 1024.0);
+    nano::check(!isBlank(expected), "the glyph the huge ones match is drawn");
+
+    for (auto size: {1e6, 1e9, 1e12, 1e18, 1e300})
+    {
+        auto keepsItsSlope = [size, expected]
+        { return glyphMask(steepGlyph(), size).pixels == expected.pixels; };
+        checkFinishesWithin(
+            Strings::format("a glyph of size {}", size), 20.0, keepsItsSlope);
+
+        auto leavesTheBitmap = [size]
+        { return isBlank(glyphMask(squareGlyph(), size)); };
+        checkFinishesWithin(
+            Strings::format("a glyph starting far off, size {}", size),
+            20.0,
+            leavesTheBitmap);
+    }
+};
+
+auto tFarPaths = nano::test("Canvas/BadInput/farPathsKeepTheirSlope") = []
+{
+    auto maskReaching = [](double reach)
+    {
+        auto path = Path {};
+        path.moveTo({8.0, 8.0});
+        path.lineTo({8.0 + reach, 8.0 + 3.0 * reach});
+        path.lineTo({8.0, 8.0 + 3.0 * reach});
+        path.close();
+        auto canvas = AlphaCanvas {32, 32};
+        canvas.fill(path);
+        return canvas.getMask();
+    };
+
+    auto expected = maskReaching(1024.0);
+
+    for (auto reach: {1e9, 1e12, 1e18, 1e300})
+        nano::check(maskReaching(reach).pixels == expected.pixels,
+                    Strings::format("a path reaching {} keeps its slope", reach));
+};
+
 auto tPhases = nano::test("Canvas/BadInput/subpixelPhases") = []
 {
     nano::check(subpixelPhases(NAN) == 5, "NaN size: 5 phases");
@@ -358,6 +436,148 @@ auto tParts = nano::test("Canvas/BadInput/parts") = []
         hairlineStroke({Polyline {{0.0, 4.0}, {NAN, 20.0}}}, 1.0, 0.0, 32, 32);
     nano::check(nanLine.segments.empty() && nanLine.rectangles.empty(),
                 "a NaN hairline has no segments");
+
+    nano::check(hasWholeSides({-1e300, -1e17, 2e300, 2e17}), "huge sides are whole");
+    nano::check(hasWholeSides({8.0, 8.0, INFINITY, 1e300}),
+                "an infinite side is whole");
+    nano::check(!hasWholeSides({8.5, 8.0, 1e300, 1e300}),
+                "a huge rect with a side inside a pixel is not whole");
+};
+
+auto tNanWork = nano::test("Canvas/BadInput/nanWorkInParallel") = []
+{
+    auto nanShape = DeviceStroke {};
+    nanShape.outline.addRect({4.0, NAN, 20.0, 20.0});
+    auto goodShape = DeviceStroke {};
+    goodShape.outline.addRect({4.5, 4.5, 20.0, 20.0});
+    auto good = rasterize(goodShape.outline, FillRule::evenOdd, 32, 32);
+
+    // Its height is below 1/4096 pixel, so its one bad side makes no pieces.
+    auto nanPolygons =
+        Vector<Polygon> {Polygon {{1.0, 4.0}, {NAN, 4.00001}, {9.0, 4.0}}};
+
+    for (auto nanoseconds: {0.0, 1.0, 20'000.0})
+    {
+        auto rasterizer = ParallelRasterizer {{8, nanoseconds}};
+        auto masks = rasterizer.rasterize({{nanShape, FillRule::evenOdd, 32, 32},
+                                           {goodShape, FillRule::evenOdd, 32, 32}});
+        nano::check(masks.size() == 2 && isBlank(masks[0]),
+                    "a NaN path among others draws nothing");
+        nano::check(masks.size() == 2 && masks[1].pixels == good.pixels,
+                    "the path after a NaN one is drawn");
+
+        auto pieces = EdgePieces {};
+        rasterizer.buildEdges({{nanPolygons, 32, 32, pieces}});
+        nano::check(pieces.pieces.empty(), "a flat NaN polygon has no pieces");
+    }
+};
+
+struct RawPolygonCase
+{
+    std::string name;
+    Polygon polygon;
+};
+
+Vector<RawPolygonCase> nonFinitePolygons()
+{
+    return {{"NaN point", {{4.0, 3.0}, {NAN, NAN}, {27.0, 28.0}, {6.0, 29.0}}},
+            {"NaN x", {{4.0, 3.0}, {NAN, 17.0}, {27.0, 28.0}}},
+            {"NaN y", {{4.0, 3.0}, {20.0, NAN}, {27.0, 28.0}}},
+            {"NaN box", {{NAN, 4.0}, {20.0, 4.0}, {20.0, 20.0}, {NAN, 20.0}}},
+            {"infinite x", {{4.0, 3.0}, {INFINITY, 17.0}, {27.0, 28.0}}},
+            {"infinite y", {{4.0, 3.0}, {20.0, -INFINITY}, {27.0, 28.0}}},
+            {"infinite box",
+             {{4.0, 4.0}, {INFINITY, 4.0}, {INFINITY, 20.0}, {4.0, 20.0}}}};
+}
+
+Vector<RawPolygonCase> hugePolygonsOffBitmap()
+{
+    return {{"1e300 to the right", {{1e300, 5.0}, {1e301, 9.0}, {1e300, 20.0}}},
+            {"1e308 above", {{5.0, 1e307}, {1e308, 1e308}, {-1e308, 1e308}}}};
+}
+
+Vector<Polygon> polygonsAround(const Polygon& middle)
+{
+    return {{{2.5, 2.25}, {29.0, 6.0}, {11.0, 24.5}},
+            middle,
+            {{8.0, 9.0}, {30.5, 12.0}, {25.0, 30.0}, {9.0, 27.0}}};
+}
+
+Mask maskOfPieces(const Vector<Polygon>& polygons)
+{
+    return accumulateCoverage(buildEdgePieces(polygons, 32, 32), FillRule::nonZero);
+}
+
+bool batchDrawsAs(const Polygon& polygon, const Mask& expected, double nanoseconds)
+{
+    auto alone = Vector<Polygon> {polygon};
+    auto among = polygonsAround(polygon);
+    auto without = polygonsAround({});
+    auto aloneExpected = maskOfPieces(alone);
+    auto withoutExpected = maskOfPieces(without);
+    auto results = Vector<EdgePieces> {};
+    results.resize(4);
+
+    auto rasterizer = ParallelRasterizer {{8, nanoseconds}};
+    rasterizer.buildEdges({{without, 32, 32, results[0]},
+                           {alone, 32, 32, results[1]},
+                           {among, 32, 32, results[2]},
+                           {without, 32, 32, results[3]}});
+
+    auto maskOf = [&](int index)
+    { return accumulateCoverage(results[index], FillRule::nonZero).pixels; };
+
+    return maskOf(0) == withoutExpected.pixels && maskOf(1) == aloneExpected.pixels
+           && maskOf(2) == expected.pixels && maskOf(3) == withoutExpected.pixels;
+}
+
+bool everyRouteDraws(const Polygon& polygon,
+                     const Mask& aloneExpected,
+                     const Mask& amongExpected)
+{
+    auto alone = Vector<Polygon> {polygon};
+    auto among = polygonsAround(polygon);
+    auto same =
+        rasterize(alone, FillRule::nonZero, 32, 32).pixels == aloneExpected.pixels
+        && maskOfPieces(alone).pixels == aloneExpected.pixels
+        && rasterize(among, FillRule::nonZero, 32, 32).pixels == amongExpected.pixels
+        && maskOfPieces(among).pixels == amongExpected.pixels;
+
+    for (auto nanoseconds: {0.0, 1.0, 20'000.0})
+        same = same && batchDrawsAs(polygon, amongExpected, nanoseconds);
+
+    return same;
+}
+
+auto tRawPolygons = nano::test("Canvas/BadInput/rawPolygons") = []
+{
+    auto blank = Mask {32, 32};
+    auto without = maskOfPieces(polygonsAround({}));
+    nano::check(!isBlank(without), "the polygons around the bad one draw");
+
+    auto checkDrawsNothing = [&](const Vector<RawPolygonCase>& cases)
+    {
+        for (const auto& c: cases)
+        {
+            auto drawsNothing = [polygon = c.polygon, blank, without]
+            { return everyRouteDraws(polygon, blank, without); };
+            checkFinishesWithin(c.name, 10.0, drawsNothing);
+        }
+    };
+    checkDrawsNothing(nonFinitePolygons());
+    checkDrawsNothing(hugePolygonsOffBitmap());
+
+    auto full = Mask {32, 32};
+    std::fill(full.pixels.begin(), full.pixels.end(), std::uint8_t {255});
+
+    for (auto far: {1e12, 1e300, 1e308})
+    {
+        auto around = Polygon {{-far, -far}, {far, -far}, {0.0, far}};
+        auto coversAll = [around, full]
+        { return everyRouteDraws(around, full, full); };
+        checkFinishesWithin(
+            Strings::format("a triangle reaching {}", far), 10.0, coversAll);
+    }
 };
 
 // HairlineKernel's centre: 32 bits, the step and the first centre in 12-bit

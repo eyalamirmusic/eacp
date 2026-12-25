@@ -865,8 +865,10 @@ alone with a time limit, since it may hang on bad input.
 | Input | CoreGraphics | Here | |
 |---|---|---|---|
 | A fill's path with a NaN or infinite coordinate | draws parts of the path, which parts depending on the curve type | draws nothing | ours |
+| A raw polygon (`rasterize`, `buildEdgePieces`, `ParallelRasterizer::buildEdges`) with a NaN or infinite coordinate | takes no polygons | draws nothing; the other polygons beside it are drawn | ours |
 | A clip's path with a NaN or infinite coordinate | the clip covers nothing | the clip covers nothing until the matching restore | CG; a rect with an infinite side clips in CG as a rect reaching past the bitmap, here it covers nothing |
-| A path reaching about 1e9 pixels or more | a fill or stroke draws nothing (at no clean threshold) | coordinates clamp to +-2^30 pixels, so the far vertices move to the clamp | ours |
+| A path reaching about 1e9 pixels or more | a fill or stroke draws nothing (at no clean threshold) | the path as given, its edges cut at the bitmap's sides and not clamped; an edge's place there is out by up to about 2^-51 of its reach | ours |
+| A clip rect with a finite side beyond 2^31 pixels | not measured | reaches past the bitmap; under a shadow the side counts as lying between pixels | ours |
 | Rounded rect corner negative | a plain rect | a plain rect; NaN too | CG; NaN and infinite corners are ours |
 | Stroke transform with a NaN or infinite part, or overflowing the path to one | draws nothing | draws nothing | CG |
 | Stroke transform of determinant 0 | draws nothing | draws nothing | CG |
@@ -884,6 +886,15 @@ alone with a time limit, since it may hang on bad input.
 | Flattening tolerance (`flatten`) 0, below or NaN | (flatness: NaN and large flatten coarsely, 0 and below finely) | halves each curve to the depth limit, 65,536 lines | ours; the canvases take no tolerance |
 | Fill or stroke colour part, or global alpha, NaN | 0 | 0 | CG |
 | Colour part or alpha below 0 or above 1, infinite | clamped to 0 to 1 | clamped to 0 to 1, each before they multiply | CG |
+| Shadow colour part NaN; shadow alpha NaN | not measured | 0; no shadow | ours |
+| Shadow colour part or alpha below 0 or above 1, infinite | not measured | clamped to 0 to 1, each before they multiply | ours |
+| Shadow offset NaN | not measured | 0 | ours |
+| Shadow offset infinite, or beyond 2^24 pixels | not measured | 2^24 pixels | ours |
+| Shadow blur NaN or below 0 | not measured | a sharp shadow | ours |
+| Shadow blur infinite, or above 16,384 pixels | not measured | 16,384 pixels, too faint to show | ours |
+| Layer rect (`beginLayer(rect)`) with a NaN or infinite part | not measured | the layer is empty: what is drawn until its `endLayer` is lost | ours, as for a clip |
+| Layer rect with a finite side beyond 2^31 pixels | not measured | reaches past the bitmap | ours |
+| `endLayer` with no layer open | not measured | a `restore`; with no state saved, nothing | ours |
 | fillRect with a NaN | draws nothing | draws nothing | CG |
 | fillRect with an infinite side, or one beyond 2^31 pixels | reaches past the bitmap | reaches past the bitmap; an infinite origin with the opposite infinite size is NaN, so nothing | CG |
 | fillRect of negative size | the rect spanned | the rect spanned | CG |
@@ -896,7 +907,9 @@ alone with a time limit, since it may hang on bad input.
 | Stop alpha NaN | almost nothing | 0 | ours |
 | Stop colour part or alpha out of 0 to 1 | clamped | clamped | CG |
 | Glyph size NaN, infinite, 0 or below | NaN, infinite: nothing; 0 and below: the font's default size | nothing | CG for NaN and infinite |
-| Glyph size huge but finite | nothing from 1e5 | the outline as scaled, clamped to +-2^30 pixels, or nothing where a point overflows | ours |
+| Glyph size huge but finite | nothing from 1e5 | the outline as scaled, each curve in at most 65,536 lines, cut at the bitmap's sides and not clamped; nothing where a point overflows | ours |
+| Glyph in canvas text (`eacp-text`, which sizes a bitmap to each glyph) of a size, or with ink of a width or height, above `largestCanvasMaskSide` (16,384) pixels | nothing from 1e5 | nothing, in an empty bitmap | ours |
+| Mask of a UI `PathShape` (`eacp-ui`, which sizes a mask to each path) with a NaN or infinite coordinate, or a side above `largestCanvasMaskSide` pixels | not applicable | nothing, in an empty mask; the shape counts as dropped for the side alone | ours |
 | Glyph pen NaN | draws at another place | nothing | ours |
 | Glyph pen infinite or far | nothing | nothing | CG |
 | Bitmap side below 0, or more than 2^31 - 1 pixels | no bitmap | `std::length_error` (`ComputeCanvas`: `std::logic_error` past its own limits) | ours |

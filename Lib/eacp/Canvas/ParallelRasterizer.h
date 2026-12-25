@@ -79,6 +79,7 @@ private:
 
     void beginMasks(const Vector<MaskRequest>& requests);
     void buildLargeEdges();
+    void buildFiniteEdges(const Vector<EdgeRequest>& requests);
     void finishMasks();
 
     void splitIntoParts(const Vector<EdgeRequest>& requests,

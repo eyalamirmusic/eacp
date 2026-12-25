@@ -103,4 +103,26 @@ Vector<Polygon> flatten(const Path& path, double tolerance)
     finish();
     return polygons;
 }
+
+bool hasFinitePoints(const Polygon& polygon)
+{
+    auto isFinitePoint = [](const Point& point) { return isFinite(point); };
+    return std::all_of(polygon.begin(), polygon.end(), isFinitePoint);
+}
+
+bool haveFinitePoints(const Vector<Polygon>& polygons)
+{
+    return std::all_of(polygons.begin(), polygons.end(), hasFinitePoints);
+}
+
+Vector<Polygon> finitePolygons(const Vector<Polygon>& polygons)
+{
+    auto finite = Vector<Polygon> {};
+
+    for (const auto& polygon: polygons)
+        if (hasFinitePoints(polygon))
+            finite.add(polygon);
+
+    return finite;
+}
 } // namespace eacp::Canvas

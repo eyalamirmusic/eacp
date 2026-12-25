@@ -80,7 +80,8 @@ public:
     // In the owner's points; empty unless meshed.
     const Vector<GPUWidgets::MeshVertex>& getMesh() const;
 
-    // True from a failed allocation until the next rasterization.
+    // True from a mask too large to make, or a failed allocation, until the next
+    // rasterization.
     bool wasDropped() const;
 
     // In steps of 1 / phaseSteps of a device pixel.
@@ -103,6 +104,7 @@ private:
         int width = 0;
         int height = 0;
         Rect bounds;
+        bool tooLarge = false;
     };
 
     void rasterize(CoverageAtlas& atlas,
@@ -112,7 +114,7 @@ private:
                    PathRenderer hostRenderer,
                    MaskBatches& batches);
 
-    // Zero-sized when there is nothing to cover.
+    // Zero-sized when there is nothing to cover, or tooLarge.
     PreparedMask prepareMask(PathRenderer rendererToUse, float scale);
 
     bool isAtOtherPhase(Point wanted) const;

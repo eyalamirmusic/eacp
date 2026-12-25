@@ -95,7 +95,12 @@ void ColorCanvas::setBlendMode(BlendMode mode)
 void ColorCanvas::setShadow(
     Point offset, double blur, double red, double green, double blue, double alpha)
 {
-    state.shadow = Shadow {offset, blur, red, green, blue, alpha};
+    state.shadow = Shadow {offset,
+                           blur,
+                           unitInterval(red),
+                           unitInterval(green),
+                           unitInterval(blue),
+                           unitInterval(alpha)};
 }
 
 void ColorCanvas::clearShadow()
@@ -676,6 +681,12 @@ void ColorCanvas::beginLayer()
 
 void ColorCanvas::beginLayer(const Rect& rect)
 {
+    if (!isFinite(rect))
+    {
+        openLayer({});
+        return;
+    }
+
     auto area = getLayerArea();
     auto isGrown = castsShadow() && area != getClipPixelBox();
 

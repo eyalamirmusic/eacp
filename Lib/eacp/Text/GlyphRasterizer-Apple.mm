@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <optional>
 
@@ -308,6 +309,20 @@ int weightDistance(int wanted, int have)
         return above ? 1000 + (have - wanted) : 2 + (wanted - have);
 
     return above ? 2 + (have - wanted) : 1000 + (wanted - have);
+}
+
+bool canIndexBitmapOf(const CGRect& ink, GlyphFormat format)
+{
+    constexpr auto largestIndex = (double) std::numeric_limits<int>::max();
+    constexpr auto rounding = 2 * (1 + smoothingMargin);
+
+    const auto width = ink.size.width + rounding;
+    const auto height = ink.size.height + rounding;
+    const auto reach =
+        std::abs(ink.origin.x) + std::abs(ink.origin.y) + width + height;
+
+    return reach <= largestIndex
+           && width * height * bytesPerPixel(format) <= largestIndex;
 }
 
 } // namespace
@@ -676,11 +691,27 @@ struct GlyphRasterizer::Native
 
         result.format = colored ? GlyphFormat::Color : GlyphFormat::Mask;
 
+        const auto usesCanvas = this->request.engine == GlyphEngine::Canvas;
+
+        if (usesCanvas && !std::isfinite(result.advance))
+            result.advance = 0.f;
+
+        if (usesCanvas && !isCanvasMaskSide(this->request.pixelSize()))
+            return result;
+
         auto bounds = CTFontGetBoundingRectsForGlyphs(
             font, kCTFontOrientationHorizontal, &glyph, nullptr, 1);
 
         if (CGRectIsNull(bounds) || CGRectIsEmpty(bounds))
             return result; // valid but nothing to draw — a space
+
+        const auto longestSide = std::max(bounds.size.width, bounds.size.height);
+
+        if (usesCanvas && !isCanvasMaskSide(longestSide))
+            return result;
+
+        if (!canIndexBitmapOf(bounds, result.format))
+            return result;
 
         const auto shift = (CGFloat) std::clamp(request.subpixelX, 0.f, 1.f);
         const auto left =
@@ -700,7 +731,7 @@ struct GlyphRasterizer::Native
         const auto ink = inkOf(request.tone);
         auto position = CGPointMake((CGFloat) -left + shift, (CGFloat) -bottom);
 
-        if (!colored && this->request.engine == GlyphEngine::Canvas
+        if (!colored && usesCanvas
             && canvasGlyphs.draw(
                 result, font, glyph, {position.x, position.y}, ink))
             return result;

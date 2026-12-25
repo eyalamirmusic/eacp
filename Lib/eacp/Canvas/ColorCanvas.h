@@ -35,7 +35,7 @@ public:
 
     // CGContextSetShadowWithColor: everything drawn casts a shadow until clearShadow
     // or restore, a layer as one image. The offset, y up, and the blur are in
-    // pixels, whatever the transform.
+    // pixels, whatever the transform. The colour is clamped as setFillColor's is.
     void setShadow(Point offset,
                    double blur,
                    double red,

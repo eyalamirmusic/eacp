@@ -67,6 +67,14 @@ void checkBadInput(const std::string& test, Backend backend)
                         bad.name + " draws what the CPU draws for its equivalent");
     }
 
+    for (auto shadowAlpha: {5.0, (double) NAN})
+        nano::check(
+            bytesOf(shadowedGlyph(ComputeColorCanvas {32, 32, backend}, shadowAlpha))
+                == bytesOf(shadowedGlyph(ColorCanvas {32, 32},
+                                         Canvas::unitInterval(shadowAlpha))),
+            Strings::format("a glyph's shadow alpha of {} draws as on the CPU",
+                            shadowAlpha));
+
     for (const auto& glyph: badGlyphs)
     {
         auto style = Canvas::GlyphStyle {};

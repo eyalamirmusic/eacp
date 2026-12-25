@@ -16,4 +16,10 @@ constexpr auto defaultFlatteningTolerance = 1.0 / 15.0;
 
 Vector<Polygon> flatten(const Path& path,
                         double tolerance = defaultFlatteningTolerance);
+
+bool hasFinitePoints(const Polygon& polygon);
+bool haveFinitePoints(const Vector<Polygon>& polygons);
+
+// The polygons without those that have a NaN or infinite coordinate.
+Vector<Polygon> finitePolygons(const Vector<Polygon>& polygons);
 } // namespace eacp::Canvas

@@ -1,5 +1,7 @@
 #include "CanvasMask.h"
 
+#include <eacp/Text/CanvasGlyphs.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,9 +14,11 @@ namespace
 struct Extent
 {
     bool isEmpty() const { return left > right; }
+    double longestSide() const { return std::max(right - left, top - bottom); }
 
     void include(Canvas::Point point)
     {
+        isFinite = isFinite && Canvas::isFinite(point);
         left = std::min(left, point.x);
         right = std::max(right, point.x);
         bottom = std::min(bottom, point.y);
@@ -35,6 +39,7 @@ struct Extent
     double right = -unset;
     double bottom = unset;
     double top = -unset;
+    bool isFinite = true;
 };
 
 int pointsOf(Canvas::Verb verb)
@@ -164,6 +169,7 @@ void CanvasMask::clear()
     covered = {};
     width = 0;
     height = 0;
+    tooLarge = false;
 }
 
 void CanvasMask::setFill(const GPUWidgets::Path& path,
@@ -203,8 +209,14 @@ void CanvasMask::placeOnMask(float scale, Point phase)
 {
     auto extent = extentOf(coverage);
 
-    if (extent.isEmpty())
+    if (extent.isEmpty() || !extent.isFinite)
         return;
+
+    if (extent.longestSide() > Text::largestCanvasMaskSide)
+    {
+        tooLarge = true;
+        return;
+    }
 
     auto left = std::floor(extent.left) - 1.0;
     auto right = std::ceil(extent.right) + 1.0;
