@@ -93,11 +93,39 @@
 
     let exitCode = null;
 
+    // WebGPU.js settles both requests before the runtime is initialized.
+    const missingDevice = () =>
+    {
+        if (!config.webgpu || Module.preinitializedWebGPUDevice)
+            return '';
+
+        return Module.eacpWebGPUAdapterName
+            ? `${name} needs a WebGPU device, which this browser failed to create.`
+            : `${name} needs a WebGPU adapter, which this browser does not provide.`;
+    };
+
+    let hasFailedToStart = false;
+
+    const initialized = () =>
+    {
+        const reason = missingDevice();
+
+        if (!reason)
+            return setStatus(`${name} running`);
+
+        hasFailedToStart = true;
+        setStatus(reason, 'failed');
+        show(reason, 'note');
+    };
+
     const exited = code =>
     {
         if (exitCode === null || (exitCode === 0 && code !== 0))
         {
-            setStatus(`${name} exited with code ${code}`, code === 0 ? 'exited' : 'failed');
+            if (!hasFailedToStart)
+                setStatus(`${name} exited with code ${code}`,
+                          code === 0 ? 'exited' : 'failed');
+
             show(`exited with code ${code}`, 'note');
         }
 
@@ -189,7 +217,7 @@
         canvas,
         print: text => print('out', text),
         printErr: text => print('err', text),
-        onRuntimeInitialized: () => setStatus(`${name} running`),
+        onRuntimeInitialized: initialized,
         onExit: exited,
         onAbort: reason =>
         {
