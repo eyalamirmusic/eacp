@@ -182,7 +182,10 @@ quarters.
     averages down and those of its pixels, together at most
     `ComputeCanvas::largestPixels` (2^26) words. The pixels of an upright image count
     two words for each column and row of the target; those of a transformed one a word
-    for each pixel of the box around it within the target, and nine for each row;
+    for each pixel of the box around it within the target, and nine for each row. Of an
+    upright image that is not averaged down only the samples uploaded for the whole
+    target count, so one of any size can be drawn small at `none` and `low`; one of
+    16384 by 4096 samples is refused at `medium` and `high`, or transformed;
   - the output of its reductions, the image with its columns reduced and then with its
     rows reduced, at most as many words again;
   - an axis averaged down at most `ComputeCanvas::largestWidth` (524287) samples;
@@ -216,7 +219,12 @@ Then for both:
   the first one's weight), then the weights in 16384ths, a word each;
 - the image's own samples, copied with their straight alpha, from the first to the
   last column and row read, so a clip that hides part of an image shrinks its upload.
-  Drawing an image smaller does not: the samples between those read are uploaded too.
+
+An upright image that is not averaged down uploads only the rows that its taps read,
+and only the columns when these are at most half of those between the first and the
+last; the taps count the rows and columns uploaded. An 8000 by 6000 image drawn over 400
+by 300 pixels uploads 400 by 300 samples. Transformed and averaged down images upload
+the samples between those read too.
 
 The kernel that reads an uploaded sample premultiplies it as `Canvas::ImageRows` does,
 before any mixing or averaging: `FirstReductionKernel` for an image averaged down, the

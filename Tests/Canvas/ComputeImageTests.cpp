@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numbers>
 
@@ -745,6 +746,99 @@ void checkBeyondOneDispatch(const std::string& test, Backend backend)
     inParts.report(test + " in parts");
 }
 
+// Noise whose rows repeat, quicker to make than as much noise.
+TestImage repeatedNoise(int width, int height)
+{
+    constexpr auto distinctRows = 61;
+    auto noise = noiseImage(width, distinctRows, 63u, false);
+    auto image = TestImage {width, height};
+    auto rowBytes = width * 4;
+    image.bytes.resize(rowBytes * height);
+
+    for (auto row = 0; row < height; ++row)
+        std::memcpy(image.bytes.data() + row * rowBytes,
+                    noise.bytes.data() + row % distinctRows * rowBytes,
+                    (std::size_t) rowBytes);
+
+    return image;
+}
+
+void checkSparseSamples(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto comparison = Comparison {backend};
+    auto unclipped = [](auto&) {};
+    auto clippedToRect = [](auto& canvas)
+    { canvas.clip(rectPath({11.0, 14.0, 13.0, 9.0})); };
+    auto clippedToEllipse = [](auto& canvas)
+    { canvas.clip(ellipseIn({7.5, 10.0, 27.0, 31.0})); };
+
+    auto surroundings = noiseImage(1000, 700, 61u, false);
+    auto inner = surroundings.view();
+    inner.pixels += 23 * inner.bytesPerRow + 41 * 4;
+    inner.width = 903;
+    inner.height = 607;
+
+    constexpr Rect destinations[] = {{4.0, 5.0, 31.0, 27.0},
+                                     {3.3, 5.6, 30.4, 41.7},
+                                     {-9.6, -7.3, 71.2, 66.6},
+                                     {-100.3, -90.7, 258.0, 173.4},
+                                     {-101.0, -90.0, 451.5, 303.5},
+                                     {-100.4, -90.2, 610.3, 410.7},
+                                     {2.0, -300.0, 30.0, 607.0},
+                                     {-400.0, 3.0, 903.0, 30.0},
+                                     {8.3, 9.2, 0.4, 0.5}};
+
+    for (auto quality:
+         {Interpolation::standard, Interpolation::none, Interpolation::low})
+        for (const auto& destination: destinations)
+        {
+            auto compare = [&](const ImageView& image, const auto& clipTo)
+            {
+                auto draw = [&](auto& canvas)
+                {
+                    paintBackdrop(canvas);
+                    canvas.setInterpolation(quality);
+                    clipTo(canvas);
+                    return canvas.drawImage(image, destination);
+                };
+                comparison.check(sceneName(destination, quality), 48, 60, draw);
+            };
+            compare(surroundings.view(), unclipped);
+            compare(inner, unclipped);
+            compare(inner, clippedToRect);
+            compare(inner, clippedToEllipse);
+        }
+
+    comparison.report(test);
+}
+
+void checkBeyondLargestPixels(const std::string& test, Backend backend)
+{
+    if (!canRun(test, backend))
+        return;
+
+    auto comparison = Comparison {backend};
+    auto image = repeatedNoise(1 << 14, 1 << 12);
+
+    for (auto quality: {Interpolation::none, Interpolation::low})
+        for (const auto& destination:
+             {Rect {4.0, 5.0, 40.0, 30.0}, Rect {-3000.3, -900.6, 6144.0, 1536.0}})
+        {
+            auto draw = [&](auto& canvas)
+            {
+                paintBackdrop(canvas);
+                canvas.setInterpolation(quality);
+                return canvas.drawImage(image.view(), destination);
+            };
+            comparison.check(sceneName(destination, quality), 48, 60, draw);
+        }
+
+    comparison.report(test);
+}
+
 void checkRefusals(const std::string& test, Backend backend)
 {
     if (!canRun(test, backend))
@@ -814,7 +908,14 @@ void checkRefusals(const std::string& test, Backend backend)
     nano::check(refused(image.view(), {4.0, 5.0, 10.0, -8.0}), "negative height");
     nano::check(refused(image.view(), {infinity, 5.0, 10.0, 8.0}), "not finite");
 
-    nano::check(refused(viewOf(1 << 14, 1 << 12), whole), "beyond largestPixels");
+    for (auto quality: {Interpolation::medium, Interpolation::high})
+    {
+        canvas.setInterpolation(quality);
+        nano::check(refused(viewOf(1 << 14, 1 << 12), whole),
+                    "averaged down from beyond largestPixels");
+    }
+
+    canvas.setInterpolation(Interpolation::none);
 
     nano::check(canvas.statistics().images == 0, "no image is counted");
     nano::check(canvas.getBitmap().pixels == before, "the canvas is unchanged");
@@ -1102,6 +1203,33 @@ auto tExecutorLarge = nano::test("Canvas/Compute/quick/executorLargeImage") = []
 auto tDeviceLarge = nano::test("Canvas/Compute/quick/deviceLargeImage") = []
 {
     checkBeyondOneDispatch("Canvas/Compute/quick/deviceLargeImage", Backend::device);
+};
+
+auto tExecutorSparse =
+    nano::test("Canvas/Compute/quick/executorImageSparseSamples") = []
+{
+    checkSparseSamples("Canvas/Compute/quick/executorImageSparseSamples",
+                       Backend::executor);
+};
+
+auto tDeviceSparse = nano::test("Canvas/Compute/quick/deviceImageSparseSamples") = []
+{
+    checkSparseSamples("Canvas/Compute/quick/deviceImageSparseSamples",
+                       Backend::device);
+};
+
+auto tExecutorBeyondLargest =
+    nano::test("Canvas/Compute/quick/executorImageBeyondLargestPixels") = []
+{
+    checkBeyondLargestPixels("Canvas/Compute/quick/executorImageBeyondLargestPixels",
+                             Backend::executor);
+};
+
+auto tDeviceBeyondLargest =
+    nano::test("Canvas/Compute/quick/deviceImageBeyondLargestPixels") = []
+{
+    checkBeyondLargestPixels("Canvas/Compute/quick/deviceImageBeyondLargestPixels",
+                             Backend::device);
 };
 
 auto tExecutorRefusals =

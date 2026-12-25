@@ -14,7 +14,8 @@ namespace eacp::CanvasGPU
 // first, inner and last columns in its first, inner and last rows; the tap of each
 // column of its pixel box, then of each row; the tables of its reductions; and the
 // source's samples, pixels of straight alpha row by row, red in the low byte. A tap is
-// the sample's index, then the neighbour's index above the shift.
+// the sample's index, then the neighbour's index above the shift, both among the
+// columns or rows uploaded or reduced.
 struct ImageWords
 {
     static constexpr int sharesPerAxis = 3;
@@ -74,10 +75,12 @@ struct ImagePlan
     void moveBy(std::uint32_t uploadedWords, std::uint32_t wordsReduced);
 };
 
-// Whether an upright image drawn over `size` pixels of a bitmap of `width` by
-// `height` stays within the limits, whatever part of it is drawn.
+// Whether an upright image that Canvas::ImageSampler can sample, drawn in a bitmap of
+// `width` by `height`, stays within the limits, whatever a clip leaves of it. `rect`
+// and `bottom` are ImageSampler's.
 bool fitsImageLimits(const Canvas::ImageView& image,
-                     const Canvas::Point& size,
+                     const Canvas::Rect& rect,
+                     double bottom,
                      Canvas::Interpolation quality,
                      int width,
                      int height);

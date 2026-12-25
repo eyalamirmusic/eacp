@@ -3844,7 +3844,8 @@ bool ComputeColorCanvas::drawUprightImage(const ImageView& image, const Rect& re
         return false;
 
     if (!fitsImageLimits(image,
-                         {fromTop.width, fromTop.height},
+                         fromTop,
+                         rect.y,
                          state.interpolation,
                          place.width(),
                          place.height()))

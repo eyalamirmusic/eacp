@@ -18,15 +18,87 @@ AxisShares firstInnerAndLast(const Vector<double>& shares)
     return {shares[0], shares[std::min(1, last)], shares[last]};
 }
 
+// In order, each once.
+Vector<int> samplesReadBy(const Vector<Canvas::ImageTap>& taps)
+{
+    auto read = Vector<int> {};
+    read.reserve(taps.size() * 2);
+
+    for (const auto& tap: taps)
+    {
+        read.add(tap.sample);
+
+        if (tap.neighbour != tap.sample)
+            read.add(tap.neighbour);
+    }
+
+    std::sort(read.begin(), read.end());
+    read.resize((int) (std::unique(read.begin(), read.end()) - read.begin()));
+    return read;
+}
+
+// An axis uploads only the samples read when these are at most one in so many. Whole
+// rows are copied at once, but the columns of a sparse axis one by one.
+constexpr auto sparseColumns = 2;
+constexpr auto sparseRows = 1;
+
+// The samples of an axis that an upload holds.
+class UploadedAxis
+{
+public:
+    // Every sample from range[0] to before range[1].
+    explicit UploadedAxis(const std::array<int, 2>& range)
+        : first(range[0])
+        , count(range[1] - range[0])
+    {
+    }
+
+    // At least those that the taps read, which lie in the range.
+    UploadedAxis(const Vector<Canvas::ImageTap>& taps,
+                 const std::array<int, 2>& range,
+                 int sparseness)
+        : UploadedAxis(range)
+    {
+        auto isEnlarged = count <= taps.size();
+
+        if (isEnlarged)
+            return;
+
+        sparse = samplesReadBy(taps);
+
+        if ((std::int64_t) sparse.size() * sparseness > count)
+            sparse.clear();
+        else
+            count = sparse.size();
+    }
+
+    int size() const { return count; }
+    bool isSparse() const { return !sparse.empty(); }
+    int sampleAt(int index) const
+    {
+        return isSparse() ? sparse[index] : first + index;
+    }
+
+    std::uint32_t indexOf(int sample) const
+    {
+        return (std::uint32_t) (isSparse() ? sparse.lowerBoundIndex(sample)
+                                           : sample - first);
+    }
+
+private:
+    int first = 0;
+    int count = 0;
+    Vector<int> sparse;
+};
+
 void addTaps(Vector<std::uint32_t>& words,
              const Vector<Canvas::ImageTap>& taps,
-             int firstSample)
+             const UploadedAxis& axis)
 {
     for (const auto& tap: taps)
     {
-        auto neighbour = (std::uint32_t) (tap.neighbour - firstSample);
-        words.add((std::uint32_t) (tap.sample - firstSample));
-        words.add((neighbour << ImageWords::bitsOfShift)
+        words.add(axis.indexOf(tap.sample));
+        words.add((axis.indexOf(tap.neighbour) << ImageWords::bitsOfShift)
                   | (std::uint32_t) tap.shift);
     }
 }
@@ -160,6 +232,36 @@ void addPasses(ImagePlan& plan, const Canvas::ImageRows& samples, int height)
         plan.passes.back().raisesAlpha = samples.raisesAlpha();
 }
 
+void addSourcePixels(Vector<std::uint32_t>& words,
+                     const Canvas::ImageRows& samples,
+                     const UploadedAxis& columns,
+                     const UploadedAxis& rows)
+{
+    constexpr auto pixelBytes = (int) sizeof(std::uint32_t);
+    auto firstColumn = samples.getSourceColumns()[0];
+    auto width = columns.size();
+    auto at = words.size();
+    words.resize(at + width * rows.size());
+    auto* target = words.data() + at;
+
+    for (auto row = 0; row < rows.size(); ++row, target += width)
+    {
+        const auto* source = samples.getSourcePixels(rows.sampleAt(row));
+
+        if (!columns.isSparse())
+        {
+            std::memcpy(target, source, (std::size_t) width * pixelBytes);
+            continue;
+        }
+
+        for (auto column = 0; column < width; ++column)
+        {
+            auto offset = (std::ptrdiff_t) (columns.sampleAt(column) - firstColumn);
+            std::memcpy(target + column, source + offset * pixelBytes, pixelBytes);
+        }
+    }
+}
+
 // The words of addSamples.
 std::int64_t sampleWordsOf(const Canvas::ImageRows& samples)
 {
@@ -190,14 +292,24 @@ void addSamples(ImagePlan& plan,
         plan.samplesBase = plan.passes.back().outputBase;
     }
 
-    const auto& columns = samples.getSourceColumns();
-    const auto& rows = samples.getSourceRows();
-    auto width = columns[1] - columns[0];
-    words.resize(words.size() + width * (rows[1] - rows[0]));
-    auto* target = words.data() + sourceAt;
+    addSourcePixels(words,
+                    samples,
+                    UploadedAxis {samples.getSourceColumns()},
+                    UploadedAxis {samples.getSourceRows()});
+}
 
-    for (auto row = rows[0]; row < rows[1]; ++row, target += width)
-        std::memcpy(target, samples.getSourcePixels(row), (std::size_t) width * 4);
+// At least the pixels uploaded for an image that is not reduced, however it is clipped.
+std::int64_t mostPixelsUploaded(const Canvas::ImageSampler& sampler)
+{
+    const auto& box = sampler.getSampleBox();
+    auto mostOf =
+        [](const Vector<Canvas::ImageTap>& taps, int samples, int sparseness)
+    {
+        auto read = (std::int64_t) samplesReadBy(taps).size();
+        return std::min((std::int64_t) samples, read * sparseness);
+    };
+    return mostOf(sampler.getColumnTaps(), box.right - box.left, sparseColumns)
+           * mostOf(sampler.getRowTaps(), box.bottom - box.top, sparseRows);
 }
 
 // With this many words uploaded for the pixels.
@@ -232,14 +344,26 @@ bool fitsWithSamples(const Canvas::ImageView& image,
 } // namespace
 
 bool fitsImageLimits(const Canvas::ImageView& image,
-                     const Canvas::Point& size,
+                     const Canvas::Rect& rect,
+                     double bottom,
                      Canvas::Interpolation quality,
                      int width,
                      int height)
 {
+    auto samples = Canvas::ImageRows {image, rect.width, rect.height, quality};
     auto pixelWords = ImageWords::coverages
                       + ((std::int64_t) width + height) * ImageWords::wordsPerTap;
-    return fitsWithSamples(image, {image, size.x, size.y, quality}, pixelWords);
+
+    if (fitsWithSamples(image, samples, pixelWords))
+        return true;
+
+    if (samples.isReduced())
+        return false;
+
+    auto bitmap = Canvas::PixelBox {0, 0, width, height};
+    auto sampler =
+        Canvas::ImageSampler {image, rect, bottom, quality, bitmap, bitmap};
+    return pixelWords + mostPixelsUploaded(sampler) <= ComputeCanvas::largestPixels;
 }
 
 bool fitsImageLimits(const Canvas::ImageView& image,
@@ -285,20 +409,41 @@ ImagePlan planImage(const Canvas::ImageSampler& sampler)
     const auto& samples = sampler.getSamples();
     const auto& columnTaps = sampler.getColumnTaps();
     const auto& rowTaps = sampler.getRowTaps();
+    auto isReduced = samples.isReduced();
+    auto axisOf = [isReduced](const Vector<Canvas::ImageTap>& taps,
+                              const std::array<int, 2>& range,
+                              int sparseness)
+    {
+        return isReduced ? UploadedAxis {range}
+                         : UploadedAxis {taps, range, sparseness};
+    };
+    auto columns = axisOf(columnTaps, {box.left, box.right}, sparseColumns);
+    auto rows = axisOf(rowTaps, {box.top, box.bottom}, sparseRows);
     auto plan = ImagePlan {};
     auto& words = plan.words;
     auto pixelWords = ImageWords::coverages
                       + ((std::int64_t) columnTaps.size() + rowTaps.size())
                             * ImageWords::wordsPerTap;
-    words.reserve((int) (pixelWords + sampleWordsOf(samples)));
+    auto sampleWords = isReduced ? sampleWordsOf(samples)
+                                 : (std::int64_t) columns.size() * rows.size();
+    words.reserve((int) (pixelWords + sampleWords));
 
     for (auto rowShare: firstInnerAndLast(sampler.getRowShares()))
         for (auto columnShare: firstInnerAndLast(sampler.getColumnShares()))
             words.add((std::uint32_t) Canvas::imageCoverage(columnShare, rowShare));
 
-    addTaps(words, columnTaps, box.left);
-    addTaps(words, rowTaps, box.top);
-    addSamples(plan, samples, box);
+    addTaps(words, columnTaps, columns);
+    addTaps(words, rowTaps, rows);
+
+    if (isReduced)
+    {
+        addSamples(plan, samples, box);
+        return plan;
+    }
+
+    plan.samplesBase = (std::uint32_t) words.size();
+    plan.samplesAcross = columns.size();
+    addSourcePixels(words, samples, columns, rows);
     return plan;
 }
 
