@@ -143,9 +143,10 @@ are checked before `UNIX`, which both also set.
   helpers, a Gallery demo turned into an app) → `Docs/Consuming.md`
 - Core module APIs: app lifecycle, shutdown order, alerts, `View` key routing,
   `GameInput`/gamepads, `EmbeddedView`/`NativeChildSurface`, event loop,
-  `callAsync`/`callAfter`/`Timer`, `Thread`/`launch`/`ThreadPool`, Linux loop
-  sources and `FdWatcher`, HTTP/WebSocket/`OnlineResource`, processes and
-  `BuildRunner`, files, file watchers, zip; plus summaries of `GPUComponent`,
+  `callAsync`/`callAfter`/`Timer`, `Thread`/`launch`/`ThreadPool`,
+  `RealtimeHandOff`, Linux loop sources and `FdWatcher`,
+  HTTP/WebSocket/`OnlineResource`, processes and `BuildRunner`, files, file
+  watchers, zip; plus summaries of `GPUComponent`,
   CPU compute, DXC and ML, and per-platform framework dependencies →
   `Docs/Architecture.md`
 - Reusing existing helpers instead of writing new ones → `Docs/Toolbox.md`

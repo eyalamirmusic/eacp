@@ -346,6 +346,18 @@ become U+FFFD, one per maximal subpart) and none failing:
   shutdown then abandons. `Thread::detach` lets a member thread go
 - `setCurrentThreadRealtime(options)` (`ThreadUtils.h`) — realtime for the
   calling thread, true if it took
+- `spinPause()` (`ThreadUtils.h`) — the CPU's pause hint for a spin loop's body;
+  `yieldCurrentThread()` is the system call
+- `BlockRing(recordBytes, capacity)` (`BlockRing.h`) — wait-free one-producer,
+  one-consumer ring of byte records filled and read in place: `nextWritable` /
+  `commitWrite`, `nextReadable` / `commitRead`; `isEmpty()` from any thread
+- `RealtimeHandOff(options, makeProcessor)` (`RealtimeHandOff.h`) — an audio
+  callback trades fixed-size blocks with a worker thread: `exchange(input,
+  parameters, output)` never allocates, locks or blocks, and answers a late
+  result with `HandOffMiss` (`RepeatLast`, `Silence`, `Fallback`, which gets the
+  input and parameters of the block that is due);
+  `GPU::RealtimeCompute<Kernel, Parameters>` is one whose worker runs a compute
+  kernel on the GPU; `cpuOnMiss` answers a miss with the same kernel on the CPU
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,
   `submit(work | PoolTask)`, `cancelPending`, `waitUntilIdle`, `stop`;
   `ThreadPoolOptions::thread` is each thread's `ThreadOptions`, realtime included;

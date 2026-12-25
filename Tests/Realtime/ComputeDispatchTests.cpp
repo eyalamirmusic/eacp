@@ -1,6 +1,5 @@
 #include "Common.h"
-
-#include <eacp/GPU/GPU.h>
+#include "GainKernel.h"
 
 #include <optional>
 #include <string_view>
@@ -12,29 +11,9 @@ using namespace eacp::GPU;
 
 namespace RealtimeTests
 {
-constexpr auto blockSize = 64;
 constexpr auto warmUpBlocks = 4;
 constexpr auto measuredBlocks = 64;
 constexpr auto gain = 3.f;
-
-struct GainKernel final : ComputeProgram
-{
-    GainKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        write(output, i, input[i] * scale);
-    }
-
-    Uniform<InputBuffer> input;
-    Uniform<OutputBuffer> output;
-    Uniform<Float> scale;
-
-    EACP_SHADER(input, output, scale)
-};
-
-using Block = Array<float, blockSize>;
 
 struct GainProcessor
 {
@@ -77,16 +56,6 @@ struct GainProcessor
     Buffer destination;
     GainKernel kernel;
 };
-
-inline Block rampFrom(int first)
-{
-    auto block = Block {};
-
-    for (auto i = 0; i < blockSize; ++i)
-        block[i] = (float) (first + i);
-
-    return block;
-}
 
 auto tOrdinaryDispatchAllocates = test("Realtime/ordinaryDispatchAllocates") = []
 {

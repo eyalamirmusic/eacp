@@ -9,9 +9,17 @@ if (APPLE)
     list(APPEND realtime_test_targets "-framework CoreText")
 endif ()
 
+if (EACP_HAS_THREADS)
+    list(APPEND realtime_test_sources RealtimeHandOffTests.cpp)
+endif ()
+
 if (EACP_HAS_GPU)
     list(APPEND realtime_test_sources ComputeDispatchTests.cpp)
     list(APPEND realtime_test_targets eacp-gpu)
+
+    if (EACP_HAS_THREADS)
+        list(APPEND realtime_test_sources RealtimeComputeTests.cpp)
+    endif ()
 endif ()
 
 nano_add_executable(RealtimeTests

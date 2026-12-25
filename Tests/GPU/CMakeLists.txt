@@ -208,6 +208,10 @@ set(gpu_test_sources
         WgslIntrinsicTests.cpp
         TestMain.cpp)
 
+if (EACP_HAS_THREADS)
+    list(APPEND gpu_test_sources RealtimeComputeTests.cpp)
+endif ()
+
 # The zero-copy CVPixelBuffer wrap test and the Metal build-failure policy are
 # Metal-only Objective-C++; the ray queries' MSL is compiled by Metal beside
 # them.

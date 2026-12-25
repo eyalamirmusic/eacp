@@ -16,6 +16,9 @@ int hardwareConcurrency();
 
 void yieldCurrentThread();
 
+// The CPU's hint for the body of a spin loop; never a system call.
+void spinPause() noexcept;
+
 enum class ThreadPriority
 {
     Low,

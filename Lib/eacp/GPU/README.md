@@ -65,6 +65,7 @@ Only Vulkan honours it so far; Metal, D3D12 and WebGPU store it and ignore it.
 | `RenderPipeline` | A compiled pipeline state |
 | `CommandBuffer` / `ComputePass` | The compute path — off-screen, blocking or not; `Frame::beginCompute` puts one on a frame |
 | `PreparedCompute` | One dispatch set up once and submitted again and again, with no allocation of eacp's own per submission. Metal only so far |
+| `RealtimeCompute` | A kernel run on the GPU by a worker thread for an audio callback, which neither allocates nor locks ("A kernel behind an audio callback") |
 | `Codegen/` | The shader EDSL and the MSL / HLSL / GLSL emitters, plus `ComputeKernel`, the device-free half of a `ComputeProgram` |
 | `CpuCompute/` | `eacp-cpu-compute`: the interpreter that runs a recorded compute kernel on the CPU, allocation-free, on the calling thread |
 | `Spirv/` | `eacp-spirv`: glslang wrapped as a GLSL-to-SPIR-V compiler, built where the Vulkan backend ships it |
@@ -3275,10 +3276,10 @@ it leaves to the autorelease pool are freed.
 
 So a `PreparedCompute` is **not** something to call from an audio callback. It
 is for a dedicated thread that owns its `Device` and exchanges blocks with the
-audio thread through memory both can see, and that hand-off is not part of the
-library yet. What runs inside the callback today, free of allocations and locks
-from end to end, is the CPU executor: **Running a kernel on the CPU** below,
-and **The realtime contract** in it.
+audio thread through memory both can see. `RealtimeCompute`, in the next
+section, is that thread and that exchange. To run the kernel itself inside the
+callback, use the CPU executor: **Running a kernel on the CPU** below, and
+**The realtime contract** in it.
 
 Nor is it measurably faster than the ordinary path; the allocations it leaves
 out are what it is for. On that same machine, busy with other builds
@@ -3292,6 +3293,135 @@ about 1.3 ms at 64 frames, barely inside that block's 1.33 ms, and 3.4 ms at
 512; none of about 250,000 outlasted its block period.
 `GPUComputeLatencyBench` (`Tests/GPU`) measures both paths on the machine at
 hand.
+
+### A kernel behind an audio callback
+
+`RealtimeCompute<Kernel, Parameters>` runs a kernel on the GPU for a caller that
+may not allocate, lock or wait. A worker thread owns a `Device` of its own, the
+kernel and its buffers; the audio thread calls `process()`, which copies the
+block to the worker and copies out a result:
+
+```cpp
+struct GainParameters
+{
+    float gain = 1.f;
+};
+
+using GainCompute = RealtimeCompute<GainKernel, GainParameters>;
+
+auto bytes = frames * (int) sizeof(float);
+
+auto options = RealtimeComputeOptions {.count = frames};
+options.handOff.inputBytes = bytes;
+options.handOff.outputBytes = bytes;
+options.handOff.thread.realtime =
+    Threads::RealtimeOptions::forAudio(frames, sampleRate);
+options.cpuOnMiss = true;
+
+auto setup = GainCompute::Setup {
+    .makeBuffers =
+        [bytes](RealtimeComputeBuffers& buffers, GainKernel& kernel)
+    {
+        kernel.input = buffers.make(bytes);
+        kernel.output = buffers.make(bytes);
+    },
+    .setParameters = [](GainKernel& kernel, const GainParameters& parameters)
+    { kernel.gain = parameters.gain; },
+    .input = &GainKernel::input,
+    .output = &GainKernel::output};
+
+auto compute = GainCompute {options, setup};
+
+// In the audio callback, with the block as Span<std::uint8_t>
+compute.process(block, GainParameters {gain}, block);
+```
+
+The worker uses a `PreparedCompute` where there is one, which is Metal, and an
+ordinary compute pass elsewhere or when the kernel is refused one;
+`isPrepared()` says which. `Parameters` is any trivially copyable,
+default-constructible struct, and travels with its block. The block size is
+fixed: `inputBytes` and `outputBytes` must each be exactly what the kernel's
+member covers.
+
+**Latency.** With `handOff.latencyBlocks` at 1, the default, the result due in
+each call is the previous block's, and with `handOff.deadline` at zero, also the
+default, the call never waits for it. With `latencyBlocks` at 0 it is that same
+call's block, and `process()` spins for it up to `deadline`, which has to be set
+for the GPU to have any time to answer. The first `latencyBlocks` calls have no
+block due and give zeros.
+
+**Misses.** When the due block has no result, `process()` returns
+`HandOffResult::Missed` and `handOff.onMiss` fills the output: `RepeatLast` (the
+default) with the last fresh output, `Silence` with zeros, `Fallback` with what
+`handOff.fallback` writes for the due block, inside `process()`. `cpuOnMiss`
+replaces that policy with the same kernel run on the due block by a
+`CpuCompute::Executor`, also inside `process()`, so the callback has to have
+time for it. It answers while the GPU starts, too, and when the setup is
+refused. A kernel that binds buffers besides the input and the output needs host
+memory for them from `Setup::bindHostBuffers`. If the CPU cannot run the kernel,
+the reason is logged, `isCpuFallbackActive()` is false and `onMiss` stays in
+force.
+
+**Threads.** Construct and destroy it off the audio thread: both allocate or
+free, and the destructor waits for the block the worker is on. `process()` is
+for one realtime thread at a time. The queries are for any thread:
+
+- `isReady()`: the worker is taking blocks. Until then the policy answers
+- `isRefused()`: the setup was rejected, with the reason logged, and it will
+  never be ready
+- `missedBlocks()`: due blocks whose result was late, failed or dropped. Blocks
+  passed in before the worker was ready are not counted, though `process()`
+  returns `Missed` for them
+- `droppedBlocks()`: blocks that never reached the worker because
+  `handOff.capacity` were already queued
+- `isWorkerRealtime()`: whether the system granted `handOff.thread.realtime`. A
+  worker refused it still runs
+
+`makeBuffers` runs once, on the worker. `setParameters` runs on the worker
+before each dispatch and, with `cpuOnMiss`, on the caller's thread as well,
+possibly at the same time and on a separate kernel object, so it must not
+throw, allocate or lock.
+
+**What was checked.** `RealtimeTests` runs `process()` under an allocation
+checker, on macOS and Linux, the platforms that have one. The calling thread
+makes no heap operation at all, not only none of eacp's: with fresh blocks from
+a real GPU worker, on Metal (prepared) and on Vulkan (ordinary), and with
+blocks the CPU answers. The hand-off's own cases cover each miss policy. That
+the caller takes no lock comes from reading the code, not from a tool.
+
+**Measured.** `GPUComputeLatencyBench` on a Mac Studio M4 Max (Metal, prepared
+path, both threads at realtime priority, 2,000 blocks a row at 48 kHz, one run
+on a machine busy with other work and one with 16 spinning threads added):
+
+- `process()` at one block of latency costs the caller a median of 0.5 to
+  0.9 µs, a 99th percentile of 0.9 to 3 µs and at worst 5.6 µs, at 64 to 512
+  frames, waking the worker included; no block missed
+- in same-block mode the caller waits out the round trip, a median of 0.1 to
+  0.7 ms; with a deadline of half the period, 2 blocks in 2,000 missed at 64
+  and at 128 frames under the added load, and none otherwise
+- a worker left spinning for whole periods (`workerSpin` of two periods)
+  missed anywhere from none to all of its blocks, erratically by block size,
+  so the worker sleeps by default (`workerSpin` zero)
+
+On Linux the test machine grants no realtime priority, so its figures say
+nothing about a machine set up for audio: idle, 0.3 to 4.3% of blocks missed
+at one block of latency, and under load most did below 512 frames.
+
+**Limits.**
+
+- One input buffer at most, one output buffer, and one-dimensional kernels
+- With `cpuOnMiss`, the CPU and the GPU keep separate copies of any state
+  buffer, so a kernel that carries state from block to block diverges after a
+  block the CPU answered
+- On the ordinary path a GPU error after submission is not detected: the block
+  counts as fresh
+- On the prepared path the worker spins until the GPU is done, with no time
+  limit
+- Without threads, as in the web's one-thread builds, the worker never starts
+  and the miss policy, or `cpuOnMiss`, answers every block
+
+The hand-off underneath, `Threads::RealtimeHandOff`, has no GPU in it and takes
+any worker function: `Docs/Architecture.md`, "Threads/".
 
 ### What a pass recorded
 
@@ -5285,7 +5415,8 @@ global `operator new` to prove it. What breaks the contract is making a
 workspace per call rather than per thread, sharing one executor's `dispatch`
 between threads (only `dispatchGroups` is `const`), and a denormal-heavy signal
 on x86: the executor leaves the thread's flush-to-zero state as the host set
-it.
+it. `RealtimeCompute`'s `cpuOnMiss` runs an executor under this contract for the
+blocks the GPU does not answer: **A kernel behind an audio callback** above.
 
 `plan().footprintBytes()` is exactly what one workspace costs. Scratch is
 shared between nodes whose lifetimes do not overlap, and a kernel with no

@@ -88,7 +88,8 @@ endif ()
 
 add_library(eacp-gpu STATIC)
 
-target_link_libraries(eacp-gpu PUBLIC eacp-graphics eacp-gpu-codegen)
+target_link_libraries(eacp-gpu PUBLIC
+        eacp-graphics eacp-gpu-codegen eacp-cpu-compute)
 
 target_sources(eacp-gpu PRIVATE
         Buffer/Buffer.cpp
@@ -111,6 +112,7 @@ target_sources(eacp-gpu PRIVATE
         Frame/OcclusionQueries.cpp
         Frame/PassBinding.cpp
         Frame/PreparedCompute.cpp
+        Frame/RealtimeCompute.cpp
         Frame/RenderPass.cpp
         Pipeline/RenderPipeline.cpp
         RayTracing/AccelerationStructure.cpp

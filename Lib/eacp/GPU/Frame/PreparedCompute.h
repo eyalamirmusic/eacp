@@ -74,6 +74,8 @@ public:
     static constexpr int maxBuffers = ComputePass::maxBufferSlots;
 
 private:
+    friend class RealtimeComputeDispatch;
+
     struct Extents
     {
         int width = 1;

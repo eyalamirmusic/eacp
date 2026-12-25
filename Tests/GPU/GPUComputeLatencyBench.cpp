@@ -4,9 +4,11 @@
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -27,6 +29,8 @@ struct Settings
 {
     int warmUps = 200;
     int runs = 2000;
+    int deadlinePercent = 50;
+    int busyThreads = 0;
     bool realtime = true;
 };
 
@@ -34,6 +38,54 @@ enum class Pacing
 {
     BackToBack,
     Paced
+};
+
+double periodMsFor(int frames)
+{
+    return frames / sampleRate * 1000.0;
+}
+
+std::chrono::nanoseconds nanoseconds(double milliseconds)
+{
+    return std::chrono::nanoseconds {(std::int64_t) (milliseconds * 1e6)};
+}
+
+Threads::ThreadOptions
+    threadOptions(std::string_view name, int frames, const Settings& settings)
+{
+    auto options = Threads::ThreadOptions {std::string {name}};
+
+    if (settings.realtime)
+        options.realtime = Threads::RealtimeOptions::forAudio(frames, sampleRate);
+
+    return options;
+}
+
+// Ordinary-priority threads that spin for as long as this lives.
+class BusyThreads
+{
+public:
+    explicit BusyThreads(int count)
+    {
+        for (auto i = 0; i < count; ++i)
+            threads.add(Threads::Thread([this] { spin(); }, {"Busy Thread"}));
+    }
+
+    ~BusyThreads() { stopping.store(true, std::memory_order_relaxed); }
+
+    BusyThreads(const BusyThreads&) = delete;
+    BusyThreads& operator=(const BusyThreads&) = delete;
+
+private:
+    void spin() const
+    {
+        while (!stopping.load(std::memory_order_relaxed))
+        {
+        }
+    }
+
+    std::atomic<bool> stopping {false};
+    Vector<Threads::Thread> threads;
 };
 
 struct ScaleKernel final : ComputeProgram
@@ -115,6 +167,68 @@ struct Processor
     std::optional<PreparedCompute> prepared;
 };
 
+struct ScaleParameters
+{
+    float gain = 0.f;
+};
+
+using ScaleCompute = RealtimeCompute<ScaleKernel, ScaleParameters>;
+
+enum class HandOffMode
+{
+    NextBlock,
+    SameBlock
+};
+
+enum class WorkerWait
+{
+    Sleeping,
+    Spinning
+};
+
+RealtimeComputeOptions handOffOptions(HandOffMode mode,
+                                      WorkerWait workerWait,
+                                      int frames,
+                                      const Settings& settings)
+{
+    constexpr auto periodsCoveringLateCallers = 2.0;
+    const auto periodMs = periodMsFor(frames);
+
+    auto options = RealtimeComputeOptions {.count = frames};
+    auto& handOff = options.handOff;
+    handOff.inputBytes = (int) sizeof(float) * frames;
+    handOff.outputBytes = handOff.inputBytes;
+    handOff.thread = threadOptions("GPU Latency Worker", frames, settings);
+
+    if (mode == HandOffMode::SameBlock)
+    {
+        handOff.latencyBlocks = 0;
+        handOff.deadline = nanoseconds(periodMs * settings.deadlinePercent / 100.0);
+    }
+
+    if (workerWait == WorkerWait::Spinning)
+        handOff.workerSpin = nanoseconds(periodMs * periodsCoveringLateCallers);
+
+    return options;
+}
+
+ScaleCompute::Setup scaleSetup(int frames)
+{
+    const auto bytes = (std::int64_t) sizeof(float) * frames;
+
+    return {
+        .makeBuffers =
+            [bytes](RealtimeComputeBuffers& buffers, ScaleKernel& kernel)
+        {
+            kernel.input = buffers.make(bytes);
+            kernel.output = buffers.make(bytes);
+        },
+        .setParameters = [](ScaleKernel& kernel, const ScaleParameters& parameters)
+        { kernel.gain = parameters.gain; },
+        .input = &ScaleKernel::input,
+        .output = &ScaleKernel::output};
+}
+
 // Deadlines on a fixed grid, as an audio device's are: one missed is skipped.
 class BlockClock
 {
@@ -145,7 +259,13 @@ struct Result
     Time::Samples latencies;
     int late = 0;
     int mismatches = 0;
+    std::optional<std::uint64_t> missed = std::nullopt;
 };
+
+float gainFor(int round)
+{
+    return (float) (round % 7 + 2);
+}
 
 void fillInput(Block& input, int round)
 {
@@ -168,7 +288,7 @@ Result measure(Processor& processor,
                const Settings& settings,
                Process&& process)
 {
-    const auto periodMs = processor.frames / sampleRate * 1000.0;
+    const auto periodMs = periodMsFor(processor.frames);
     auto input = Block(processor.frames);
     auto output = Block(processor.frames);
     auto result = Result {};
@@ -177,7 +297,7 @@ Result measure(Processor& processor,
     for (auto round = 0; round < settings.warmUps + settings.runs; ++round)
     {
         auto pool = ScopedAutoReleasePool {};
-        const auto gain = (float) (round % 7 + 2);
+        const auto gain = gainFor(round);
         fillInput(input, round);
         processor.kernel.gain = gain;
 
@@ -203,10 +323,61 @@ Result measure(Processor& processor,
     return result;
 }
 
+Result measureHandOff(ScaleCompute& compute,
+                      int latencyBlocks,
+                      int frames,
+                      const Settings& settings)
+{
+    const auto periodMs = periodMsFor(frames);
+    const auto bytes = (int) sizeof(float) * frames;
+    auto input = Block(frames);
+    auto dueInput = Block(frames);
+    auto output = Block(frames);
+    auto result = Result {};
+    auto missedInWarmUp = compute.missedBlocks();
+    auto clock = BlockClock {periodMs};
+
+    const auto inputBytes =
+        Span {reinterpret_cast<const std::uint8_t*>(input.data()), bytes};
+    const auto outputBytes =
+        Span {reinterpret_cast<std::uint8_t*>(output.data()), bytes};
+
+    for (auto round = 0; round < settings.warmUps + settings.runs; ++round)
+    {
+        if (round == settings.warmUps)
+            missedInWarmUp = compute.missedBlocks();
+
+        const auto dueRound = round - latencyBlocks;
+        const auto parameters = ScaleParameters {gainFor(round)};
+        fillInput(input, round);
+        fillInput(dueInput, dueRound);
+        clock.sleepUntilNextBlock();
+
+        const auto stopwatch = Time::Stopwatch {};
+        const auto answer = compute.process(inputBytes, parameters, outputBytes);
+        const auto latencyMs = stopwatch.elapsedMilliseconds();
+
+        if (answer == Threads::HandOffResult::Fresh
+            && !isScaled(dueInput, output, gainFor(dueRound)))
+            ++result.mismatches;
+
+        if (round < settings.warmUps)
+            continue;
+
+        result.latencies.add(latencyMs);
+
+        if (latencyMs > periodMs)
+            ++result.late;
+    }
+
+    result.missed = compute.missedBlocks() - missedInWarmUp;
+    return result;
+}
+
 void printHeader()
 {
     Console::print(Strings::format("{:<14} {:<12} {:>6} {:>8} {:>8} {:>8} {:>8} "
-                                   "{:>8} {:>8} {:>7} {:>4}",
+                                   "{:>8} {:>8} {:>7} {:>4} {:>7}",
                                    "path",
                                    "pacing",
                                    "frames",
@@ -217,7 +388,8 @@ void printHeader()
                                    "p99.9",
                                    "max",
                                    "late",
-                                   "bad"));
+                                   "bad",
+                                   "miss"));
 }
 
 void printRow(std::string_view path, Pacing pacing, int frames, const Result& result)
@@ -227,12 +399,17 @@ void printRow(std::string_view path, Pacing pacing, int frames, const Result& re
     const auto microseconds = [&](double fraction)
     { return latencies.percentile(fraction) * 1000.0; };
 
-    const auto late =
-        isPaced ? Strings::format("{:.2f}%", 100.0 * result.late / latencies.size())
-                : std::string {"-"};
+    const auto percentOfRuns = [&](auto count)
+    {
+        return Strings::format("{:.2f}%", 100.0 * (double) count / latencies.size());
+    };
+
+    const auto late = isPaced ? percentOfRuns(result.late) : std::string {"-"};
+    const auto missed =
+        result.missed ? percentOfRuns(*result.missed) : std::string {"-"};
 
     Console::print(Strings::format("{:<14} {:<12} {:>6} {:>8.0f} {:>8.1f} {:>8.1f} "
-                                   "{:>8.1f} {:>8.1f} {:>8.1f} {:>7} {:>4}",
+                                   "{:>8.1f} {:>8.1f} {:>8.1f} {:>7} {:>4} {:>7}",
                                    path,
                                    isPaced ? "paced" : "back-to-back",
                                    frames,
@@ -243,7 +420,8 @@ void printRow(std::string_view path, Pacing pacing, int frames, const Result& re
                                    microseconds(0.999),
                                    microseconds(1.0),
                                    late,
-                                   result.mismatches));
+                                   result.mismatches,
+                                   missed));
 }
 
 int benchPaths(Processor& processor, Pacing pacing, const Settings& settings)
@@ -284,11 +462,64 @@ int benchPaths(Processor& processor, Pacing pacing, const Settings& settings)
     return mismatches;
 }
 
+struct HandOffOutcome
+{
+    int workers = 0;
+    int readyWorkers = 0;
+    int preparedWorkers = 0;
+    int realtimeWorkers = 0;
+    std::uint64_t dropped = 0;
+    int mismatches = 0;
+};
+
+void benchHandOff(std::string_view path,
+                  HandOffMode mode,
+                  WorkerWait workerWait,
+                  int frames,
+                  const Settings& settings,
+                  HandOffOutcome& outcome)
+{
+    const auto options = handOffOptions(mode, workerWait, frames, settings);
+    auto compute = ScaleCompute {options, scaleSetup(frames)};
+    ++outcome.workers;
+
+    Time::waitUntil([&] { return compute.isReady() || compute.isRefused(); },
+                    Time::MS {30000});
+
+    if (!compute.isReady())
+        return;
+
+    ++outcome.readyWorkers;
+    outcome.preparedWorkers += compute.isPrepared() ? 1 : 0;
+    outcome.realtimeWorkers += compute.isWorkerRealtime() ? 1 : 0;
+
+    const auto result =
+        measureHandOff(compute, options.handOff.latencyBlocks, frames, settings);
+    printRow(path, Pacing::Paced, frames, result);
+    outcome.dropped += compute.droppedBlocks();
+    outcome.mismatches += result.mismatches;
+}
+
+HandOffOutcome benchHandOffs(int frames, const Settings& settings)
+{
+    auto outcome = HandOffOutcome {};
+
+    const auto run = [&](std::string_view path, HandOffMode mode, WorkerWait wait)
+    { benchHandOff(path, mode, wait, frames, settings, outcome); };
+
+    run("next, sleeping", HandOffMode::NextBlock, WorkerWait::Sleeping);
+    run("next, spinning", HandOffMode::NextBlock, WorkerWait::Spinning);
+    run("same, sleeping", HandOffMode::SameBlock, WorkerWait::Sleeping);
+    run("same, spinning", HandOffMode::SameBlock, WorkerWait::Spinning);
+    return outcome;
+}
+
 struct Outcome
 {
     bool hasDevice = false;
     bool canPrepare = false;
     int mismatches = 0;
+    HandOffOutcome handOffs;
 };
 
 Outcome benchBlockSize(int frames, const Settings& settings)
@@ -304,6 +535,8 @@ Outcome benchBlockSize(int frames, const Settings& settings)
     for (auto pacing: {Pacing::BackToBack, Pacing::Paced})
         outcome.mismatches += benchPaths(processor, pacing, settings);
 
+    outcome.handOffs = benchHandOffs(frames, settings);
+    outcome.mismatches += outcome.handOffs.mismatches;
     return outcome;
 }
 
@@ -314,20 +547,30 @@ struct ThreadOutcome : Outcome
 
 ThreadOutcome benchOnOwnThread(int frames, const Settings& settings)
 {
-    auto options = Threads::ThreadOptions {"GPU Latency Bench"};
-
-    if (settings.realtime)
-        options.realtime = Threads::RealtimeOptions::forAudio(frames, sampleRate);
-
     auto outcome = ThreadOutcome {};
     auto thread = Threads::Thread(
         [&] { static_cast<Outcome&>(outcome) = benchBlockSize(frames, settings); },
-        options);
+        threadOptions("GPU Latency Bench", frames, settings));
 
     const auto wasRealtime = thread.isRealtime();
     thread.join();
     outcome.wasRealtime = wasRealtime;
     return outcome;
+}
+
+void printHandOffThreads(const ThreadOutcome& outcome)
+{
+    const auto& handOffs = outcome.handOffs;
+
+    Console::print(Strings::format(
+        "hand-off: caller {} | of {} workers: {} ready, {} prepared, {} realtime | "
+        "{} blocks dropped",
+        outcome.wasRealtime ? "realtime" : "not realtime",
+        handOffs.workers,
+        handOffs.readyWorkers,
+        handOffs.preparedWorkers,
+        handOffs.realtimeWorkers,
+        handOffs.dropped));
 }
 } // namespace
 
@@ -339,11 +582,20 @@ int main(int argc, char** argv)
     auto cli =
         Args::Parser {"GPUComputeLatencyBench",
                       "Times one small compute dispatch from input to output, "
-                      "in microseconds. Exits 1 if any output is wrong."};
+                      "in microseconds. Exits 1 if any output is wrong or a "
+                      "hand-off worker never starts."};
     cli.flag("--no-realtime", normalPriority, "leave the thread at normal priority");
     cli.option("--warmups", settings.warmUps, "untimed round trips per row")
         .atLeast(0);
     cli.option("--runs", settings.runs, "timed round trips per row").atLeast(1);
+    cli.option("--deadline-percent",
+               settings.deadlinePercent,
+               "how much of the block period a \"same\" row waits")
+        .atLeast(0);
+    cli.option("--busy-threads",
+               settings.busyThreads,
+               "ordinary-priority threads spinning throughout")
+        .atLeast(0);
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
         return *code;
@@ -356,9 +608,17 @@ int main(int argc, char** argv)
         settings.warmUps,
         settings.runs,
         settings.realtime ? "realtime" : "normal"));
+    Console::print(Strings::format(
+        "\"next\" and \"same\": time inside RealtimeCompute::process() for the "
+        "previous or the same block's result,\nby how the worker waits | \"same\" "
+        "waits up to {}% of the period | {} busy threads",
+        settings.deadlinePercent,
+        settings.busyThreads));
     printHeader();
 
+    const auto busyThreads = BusyThreads {settings.busyThreads};
     auto mismatches = 0;
+    auto hasEveryWorker = true;
 
     for (auto frames: blockSizes)
     {
@@ -377,8 +637,13 @@ int main(int argc, char** argv)
             Console::print("PreparedCompute is unavailable on this device: no "
                            "\"prepared wait\" or \"prepared spin\".");
 
+        printHandOffThreads(outcome);
+
         mismatches += outcome.mismatches;
+        hasEveryWorker =
+            hasEveryWorker
+            && outcome.handOffs.readyWorkers == outcome.handOffs.workers;
     }
 
-    return mismatches > 0 ? 1 : 0;
+    return mismatches > 0 || !hasEveryWorker ? 1 : 0;
 }

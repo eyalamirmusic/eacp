@@ -38,8 +38,10 @@ target_sources(eacp-core PRIVATE
         Process/Process.cpp
         Sensors/Motion.cpp
         Threads/Async.cpp
+        Threads/BlockRing.cpp
         Threads/EventLoop.cpp
         Threads/Mutex.cpp
+        Threads/RealtimeHandOff.cpp
         Threads/TaskSemaphore.cpp
         Threads/Thread.cpp
         Threads/ThreadId.cpp
