@@ -88,6 +88,8 @@ endif ()
 #   EACP_HAS_THREADS threads a body can run on: Thread, the pool's threads.
 #   EACP_HAS_SOCKETS sockets of our own: the servers, TCP, IPC, the RPC
 #                    transports over them.
+#   EACP_HAS_ALLOCATION_CHECKS
+#                    a malloc a test can replace: the realtime tests.
 set(EACP_HAS_THREADS ON)
 
 if (EMSCRIPTEN)
@@ -98,6 +100,12 @@ set(EACP_HAS_SOCKETS ON)
 
 if (EMSCRIPTEN)
     set(EACP_HAS_SOCKETS OFF)
+endif ()
+
+set(EACP_HAS_ALLOCATION_CHECKS OFF)
+
+if ((APPLE AND NOT IOS) OR (LINUX AND NOT ANDROID))
+    set(EACP_HAS_ALLOCATION_CHECKS ON)
 endif ()
 
 set(EACP_HAS_DRAW OFF)
@@ -185,13 +193,14 @@ if (EACP_HAS_GPU AND APPLE)
     set(EACP_HAS_COREML ON)
 endif ()
 
-# The same nine, published to the cache so a project that pulls eacp in with
+# The same ten, published to the cache so a project that pulls eacp in with
 # add_subdirectory or CPM -- where these normal variables stay in eacp's own
 # scope -- can read them after the call. INTERNAL forces the value on every
 # configure, so the cache always holds what was decided just above, never a
 # stale answer from an earlier run.
 foreach (capability IN ITEMS
-        THREADS SOCKETS DRAW GPU TEXT CONTEXT CAPTURE WEBVIEW COREML)
+        THREADS SOCKETS ALLOCATION_CHECKS
+        DRAW GPU TEXT CONTEXT CAPTURE WEBVIEW COREML)
     set(EACP_HAS_${capability} ${EACP_HAS_${capability}} CACHE INTERNAL
             "Whether eacp built with the ${capability} capability")
 endforeach ()

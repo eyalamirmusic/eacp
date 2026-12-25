@@ -488,6 +488,12 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
 - `GPUBuffers.h` (`EACP_HAS_GPU`) — `storageBufferOf`, `outputBuffer`,
   `readBack`, `dispatchAndWait`
 
+And in `Tests/Realtime/Common.h`, for cases in `RealtimeTests` alone, the one
+executable whose allocator is replaced ([Build.md](Build.md)):
+
+- `AllocationProbe` — bans allocating and freeing on the current thread while
+  it lives, counting each breach into a `Violations`: `count`, `ownCount`
+
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 
 - `Vector<T>` — `add`, `create`, `insert`, `contains`, `addIfNotThere`,

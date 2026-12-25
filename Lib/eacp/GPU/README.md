@@ -64,6 +64,7 @@ Only Vulkan honours it so far; Metal, D3D12 and WebGPU store it and ignore it.
 | `Texture` | 2D textures: uploaded, wrapped zero-copy from a camera or video buffer ("A texture over a pixel buffer"), or rendered into |
 | `RenderPipeline` | A compiled pipeline state |
 | `CommandBuffer` / `ComputePass` | The compute path — off-screen, blocking or not; `Frame::beginCompute` puts one on a frame |
+| `PreparedCompute` | One dispatch set up once and submitted again and again, with no allocation of eacp's own per submission. Metal only so far |
 | `Codegen/` | The shader EDSL and the MSL / HLSL / GLSL emitters, plus `ComputeKernel`, the device-free half of a `ComputeProgram` |
 | `CpuCompute/` | `eacp-cpu-compute`: the interpreter that runs a recorded compute kernel on the CPU, allocation-free, on the calling thread |
 | `Spirv/` | `eacp-spirv`: glslang wrapped as a GLSL-to-SPIR-V compiler, built where the Vulkan backend ships it |
@@ -3197,6 +3198,100 @@ spells the label it is not giving: `beginCompute({}, DispatchOrder::Concurrent)`
 
 This is not the `barrier()` a kernel body calls. That one is inside a single
 dispatch, across the threads of one group — see **Threadgroup memory** below.
+
+### One dispatch, submitted again and again
+
+A block-based process runs the same kernel over the same buffers at the same
+size, thousands of times, with only the bytes and a few uniforms changing. A
+`CommandBuffer` and a `ComputePass` per block set all of that up again each
+time. `PreparedCompute` sets it up once, and each `submit()` after that is one
+dispatch in which eacp allocates nothing:
+
+```cpp
+kernel.input = source;
+kernel.output = destination;
+kernel.prepare(device);
+
+auto prepared = PreparedCompute {device, kernel, frames};
+auto input = prepared.inputBytes(kernel.input);
+auto output = prepared.outputBytes(kernel.output);
+
+while (auto* block = nextBlock())
+{
+    std::memcpy(input.data(), block->samples, input.getSize());
+    kernel.gain = block->gain;
+
+    if (!prepared.submit())
+        break;
+
+    while (!prepared.isComplete())
+        std::this_thread::yield();
+
+    if (!prepared.failed())
+        std::memcpy(block->samples, output.data(), output.getSize());
+}
+```
+
+The constructor captures the pipeline, the buffer bindings and the size, given
+as one, two or three extents to match the kernel's thread index. Assigning
+another buffer to a member afterwards changes nothing here. The captured
+buffers are kept alive, so the `Buffer`s may go first; the device and the
+kernel must outlive the object. The uniforms are the part that is read again,
+at every `submit()`.
+
+`inputBytes()` and `outputBytes()` are the GPU's own bytes behind a member, as
+much of the buffer as its `BufferRange` covers, with no copy in between. They
+stay valid as long as the `PreparedCompute` does, and may be touched only while
+`isComplete()` is true. Each is empty for a member of the other kind, so a
+buffer a kernel rewrites in place has an `outputBytes()`, which is read-only,
+and no `inputBytes()`.
+
+One submission is in flight at a time. `submit()` returns false, having done
+nothing, while the previous one is still running; overlapping blocks take a
+`PreparedCompute` and a set of buffers each. `isComplete()` never blocks,
+`failed()` says whether the last submission ended in a GPU error, and `wait()`
+blocks, as the destructor does when something is still in flight.
+
+Only Metal has it so far: `PreparedCompute::isSupported(device)` is false on
+every other backend. A kernel that binds a texture, or anything else that is
+not a buffer or a uniform, is refused, as is one that is not prepared or has a
+buffer member with nothing assigned. A refusal logs its reason and leaves
+`isValid()` and every `submit()` false; the ordinary pass is the fallback.
+
+It belongs to the `Device`'s thread like everything else made from one, so a
+worker makes a `Device` of its own and builds the kernel, the buffers and the
+`PreparedCompute` from that. `submit()` drains its own autorelease pool, so the
+worker's loop needs none for it.
+
+**What is realtime about it is eacp's half.** Construction allocates. After it,
+`submit()` allocates nothing of eacp's own, takes no eacp lock and logs
+nothing; `Realtime/preparedSubmissionAllocatesNothingOfItsOwn` and its worker
+thread sibling check the allocations. Metal still allocates on every
+submission. On a Mac Studio M4 Max under macOS 27, a block costs the submitting
+thread 8 heap operations, allocations and frees together, all of them Metal's:
+the command buffer, its encoder and two driver structures. The ordinary path
+costs 13 in the same test, 4 of them eacp's, and 4 more once the Metal objects
+it leaves to the autorelease pool are freed.
+
+So a `PreparedCompute` is **not** something to call from an audio callback. It
+is for a dedicated thread that owns its `Device` and exchanges blocks with the
+audio thread through memory both can see, and that hand-off is not part of the
+library yet. What runs inside the callback today, free of allocations and locks
+from end to end, is the CPU executor: **Running a kernel on the CPU** below,
+and **The realtime contract** in it.
+
+Nor is it measurably faster than the ordinary path; the allocations it leaves
+out are what it is for. On that same machine, busy with other builds
+throughout, a trivial kernel took a realtime-priority thread about 80 to 95 µs
+at the median to write, submit, wait for and read, back to back. Paced at the
+block period of 48 kHz audio it took about 105 to 150 µs for 64 and 128
+frames, and about 0.1 to 0.6 ms, varying from run to run, for 256 and 512,
+which would fit a GPU powering down between bursts but was not traced to it.
+The 99.9th percentile was typically 0.2 to 0.8 ms. The worst round trip was
+about 1.3 ms at 64 frames, barely inside that block's 1.33 ms, and 3.4 ms at
+512; none of about 250,000 outlasted its block period.
+`GPUComputeLatencyBench` (`Tests/GPU`) measures both paths on the machine at
+hand.
 
 ### What a pass recorded
 

@@ -1,4 +1,5 @@
 #include "ComputeProgram.h"
+#include "ComputeBufferVisitor.h"
 #include "../Device/Device.h"
 #include "../Frame/ComputePass.h"
 #include "../RayTracing/ComputeAccelerationStructure.h"
@@ -80,63 +81,14 @@ ComputeProgram::~ComputeProgram() = default;
 
 namespace
 {
-class ComputeBindVisitor final : public ShaderVisitor
+class ComputeBindVisitor final : public ComputeBufferVisitor
 {
 public:
     ComputeBindVisitor(ComputePass& passToUse,
                        bool rayQueryFallbackToUse,
                        const TopLevelAccelerationStructure* emptySceneToUse);
 
-    void onUniform(const char*,
-                   ValueType,
-                   detail::ValueHandle&,
-                   const void*) override;
-
-    void onInputBuffer(const char*,
-                       InputBuffer& handle,
-                       const BufferRange& range) override;
-
-    void onOutputBuffer(const char*,
-                        OutputBuffer& handle,
-                        const BufferRange& range) override;
-
-    void onUIntInputBuffer(const char*,
-                           UIntInputBuffer& handle,
-                           const BufferRange& range) override;
-
-    void onUIntOutputBuffer(const char*,
-                            UIntOutputBuffer& handle,
-                            const BufferRange& range) override;
-
-    void onIntInputBuffer(const char*,
-                          IntInputBuffer& handle,
-                          const BufferRange& range) override;
-
-    void onIntOutputBuffer(const char*,
-                           IntOutputBuffer& handle,
-                           const BufferRange& range) override;
-
-    void onHalfInputBuffer(const char*,
-                           HalfInputBuffer& handle,
-                           const BufferRange& range) override;
-
-    void onHalfOutputBuffer(const char*,
-                            HalfOutputBuffer& handle,
-                            const BufferRange& range) override;
-
-    void onAtomicBuffer(const char*,
-                        AtomicBuffer& handle,
-                        const BufferRange& range) override;
-
-    void onIntAtomicBuffer(const char*,
-                           IntAtomicBuffer& handle,
-                           const BufferRange& range) override;
-
-    void onStructBuffer(const char*,
-                        BufferAccess access,
-                        detail::StructBufferHandle& handle,
-                        int (*)(ShaderGraph&),
-                        const BufferRange& range) override;
+    void onBuffer(const BufferRange& range, int slot, BufferAccess access) override;
 
     void onTexture(const char*,
                    Texture2D& handle,
@@ -207,106 +159,17 @@ ComputeBindVisitor::ComputeBindVisitor(
 {
 }
 
-void ComputeBindVisitor::onUniform(const char*,
-                                   ValueType,
-                                   detail::ValueHandle&,
-                                   const void*)
-{
-}
-
-void ComputeBindVisitor::onInputBuffer(const char*,
-                                       InputBuffer& handle,
-                                       const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setInputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onOutputBuffer(const char*,
-                                        OutputBuffer& handle,
-                                        const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setOutputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onUIntInputBuffer(const char*,
-                                           UIntInputBuffer& handle,
-                                           const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setInputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onUIntOutputBuffer(const char*,
-                                            UIntOutputBuffer& handle,
-                                            const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setOutputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onIntInputBuffer(const char*,
-                                          IntInputBuffer& handle,
-                                          const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setInputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onIntOutputBuffer(const char*,
-                                           IntOutputBuffer& handle,
-                                           const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setOutputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onHalfInputBuffer(const char*,
-                                           HalfInputBuffer& handle,
-                                           const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setInputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onHalfOutputBuffer(const char*,
-                                            HalfOutputBuffer& handle,
-                                            const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setOutputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onAtomicBuffer(const char*,
-                                        AtomicBuffer& handle,
-                                        const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setOutputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onIntAtomicBuffer(const char*,
-                                           IntAtomicBuffer& handle,
-                                           const BufferRange& range)
-{
-    if (range.isValid())
-        pass.setOutputBuffer(range, handle.slot);
-}
-
-void ComputeBindVisitor::onStructBuffer(const char*,
-                                        BufferAccess access,
-                                        detail::StructBufferHandle& handle,
-                                        int (*)(ShaderGraph&),
-                                        const BufferRange& range)
+void ComputeBindVisitor::onBuffer(const BufferRange& range,
+                                  int slot,
+                                  BufferAccess access)
 {
     if (!range.isValid())
         return;
 
     if (access == BufferAccess::Read)
-        pass.setInputBuffer(range, handle.slot);
+        pass.setInputBuffer(range, slot);
     else
-        pass.setOutputBuffer(range, handle.slot);
+        pass.setOutputBuffer(range, slot);
 }
 
 void ComputeBindVisitor::onTexture(const char*,

@@ -151,6 +151,7 @@ set(gpu_test_sources
         PerDeviceTests.cpp
         PipelineStateTests.cpp
         PrecompiledShaderTests.cpp
+        PreparedComputeTests.cpp
         ProgramGraphTests.cpp
         RayQueryDeviceTests.cpp
         RayQueryPathTests.cpp
@@ -416,6 +417,13 @@ endif ()
 
 if (APPLE AND NOT IOS)
     target_link_libraries(GPUTests PRIVATE "-framework Cocoa")
+endif ()
+
+# One small dispatch timed from input to output, ordinary and prepared, on a
+# thread of its own.
+if (EACP_HAS_THREADS)
+    add_executable(GPUComputeLatencyBench GPUComputeLatencyBench.cpp)
+    target_link_libraries(GPUComputeLatencyBench PRIVATE eacp-gpu)
 endif ()
 
 # The present cases open a window each, and on the X11 lane they share the

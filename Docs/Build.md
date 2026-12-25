@@ -24,7 +24,24 @@ its tests live there; `CMake/FindESIMD.cmake`, the
 `stb` (`CMake/FindStb.cmake`, the header-only `eacp-stb` target: the PNG/JPEG
 codec on Linux and the web, and the raw-data decode everywhere, compiled once
 in `Image/ImageStb.cpp` with its symbols kept internal) and,
-behind `EACP_BUILD_SPIRV` and so on Linux only by default, `glslang`. A Linux build
+behind `EACP_BUILD_SPIRV` and so on Linux only by default, `glslang`. With
+`EACP_ENABLE_TESTS` on, `NanoTest` (`CMake/FindNanoTest.cmake`) is fetched too,
+and where `EACP_HAS_ALLOCATION_CHECKS` is on,
+[`ScopedMemoryAllocations`](https://github.com/eyalamirmusic/ScopedMemoryAllocations)
+(`CMake/FindScopedMemoryAllocations.cmake`, the `AllocationsChecker` target,
+`-DCPM_ScopedMemoryAllocations_SOURCE=$HOME/Code/ScopedMemoryAllocations` for a
+local checkout): it replaces `malloc`, `free` and `operator new` in the
+executable that links it, to catch an allocation on a thread that may not make
+one, so only `RealtimeTests` does. The suite's `AllocationProbe` reports two
+numbers: `count`, every allocation and free the checker caught on the thread,
+and `ownCount`, the part with nothing but the executable, the C++ runtime and
+the system allocator on the stack inside the probe's scope. How much `count`
+holds of what macOS's system frameworks allocate depends on the library's
+version: all of it from the version that observes libmalloc, only C++ `new` and
+`delete` before that. On Linux the executable's `malloc` serves the shared
+libraries too, so `count` holds theirs with either.
+`EACP_REALTIME_TRACE=1` prints the stack of each distinct allocation the checker
+caught and whether it was the executable's own. A Linux build
 adds `Vulkan-Headers`, `volk` and `VulkanMemoryAllocator`
 (`CMake/FindVulkanBackend.cmake`, one `eacp-vulkan` target, fetched on no
 other platform), libcurl for the
@@ -800,7 +817,7 @@ to fool the Linux check.
 
 ## Capability variables
 
-The top-level `CMakeLists.txt` decides this once, in nine capability variables
+The top-level `CMakeLists.txt` decides this once, in ten capability variables
 that `Lib`, `Apps` and `Tests` all read rather than restating the platform test.
 Seven decide what draws (and, last of them, Core ML); of them
 `EACP_HAS_DRAW`, `EACP_HAS_GPU` and `EACP_HAS_TEXT` are on for the web, a
@@ -817,9 +834,10 @@ WPE WebKit 2.0 is installed, and `EACP_HAS_COREML` hangs off
 NSURLSession and Network.framework on Apple, WinHTTP on Windows, libcurl on
 Linux, Java's `HttpURLConnection` and sockets through JNI on Android and the
 runtime's `fetch()` and `WebSocket` on the web, and the WebView page bridge
-over its RPC, `eacp-ui-network` and their tests build with it. The other two,
-`EACP_HAS_THREADS` and `EACP_HAS_SOCKETS`, decide what the host can run rather
-than what it draws; both are on everywhere but the web:
+over its RPC, `eacp-ui-network` and their tests build with it. The other three
+decide what the host can run rather than what it draws: `EACP_HAS_THREADS` and
+`EACP_HAS_SOCKETS` are on everywhere but the web, and
+`EACP_HAS_ALLOCATION_CHECKS` on macOS and desktop Linux:
 
 | Variable | On when | Gates |
 | --- | --- | --- |
@@ -832,6 +850,7 @@ than what it draws; both are on everywhere but the web:
 | `EACP_HAS_COREML` | `EACP_HAS_GPU`, and Apple | `eacp-ml`, the Core ML runner, `MLTests` and `Apps/ML` |
 | `EACP_HAS_THREADS` | not Emscripten | threads a body can run on: `MutexTests`, `ThreadTests` and `ThreadPoolTests` (`ThreadlessTests-Web.cpp` without), and in `Network` the worker-thread async calls, parallel chunk downloads and `OnlineResource`'s threaded fetch (the web's own asynchronous ones without) |
 | `EACP_HAS_SOCKETS` | not Emscripten | sockets of eacp's own: `HTTPServer`, `TCP`, `UDP`, `IPC`, `WebSocket::Server`, `eacp-network-json`, the HTTP and IPC RPC transports, and the `NetworkTests` cases that start a server |
+| `EACP_HAS_ALLOCATION_CHECKS` | macOS and desktop Linux | an executable that can replace `malloc` and `free` for itself: the `ScopedMemoryAllocations` fetch and `RealtimeTests`, whose device cases also need `EACP_HAS_GPU` |
 
 `EACP_HAS_CONTEXT` is also a compile definition on `eacp-graphics`, so the
 `Graphics.h` umbrella leaves the 2D-tier headers out where it is off and a
@@ -845,7 +864,7 @@ by `EACP_HAS_THREADS`: a `THREADS` one has threads, though the code
 `EACP_HAS_THREADS` gates is still left out of its build ([Web.md](Web.md),
 "Threads").
 
-All nine are also published as `INTERNAL` cache entries, so a project that
+All ten are also published as `INTERNAL` cache entries, so a project that
 takes eacp with `add_subdirectory` or CPM — where eacp's own normal variables
 stay in its child scope — reads them like any other variable once the call has
 returned, and gates its own targets on them rather than probing for a target:

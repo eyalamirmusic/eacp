@@ -77,6 +77,11 @@ if (NOT IOS)
     add_subdirectory(CpuCompute)
 endif ()
 
+if (EACP_HAS_ALLOCATION_CHECKS)
+    find_package(ScopedMemoryAllocations REQUIRED)
+    add_subdirectory(Realtime)
+endif ()
+
 # Always added: the graph and MIL writer tests are bytes in and bytes out, and
 # the directory returns before the Core ML suite unless EACP_HAS_COREML.
 if (NOT IOS)

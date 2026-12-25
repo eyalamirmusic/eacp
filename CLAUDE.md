@@ -29,11 +29,11 @@ the README.
 ## Platform coverage
 
 `Lib`, `Apps` and `Tests` gate on the capability variables `EACP_HAS_DRAW`,
-`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS` and
-`_SOCKETS` (set once in the top-level `CMakeLists.txt`), never on a platform
-test of their own; `_THREADS` and `_SOCKETS` are off only on the web. Which
-platform has which, and what builds everywhere: `Docs/Build.md`, "Capability
-variables".
+`_GPU`, `_TEXT`, `_CONTEXT`, `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS`,
+`_SOCKETS` and `_ALLOCATION_CHECKS` (set once in the top-level
+`CMakeLists.txt`), never on a platform test of their own; `_THREADS` and
+`_SOCKETS` are off only on the web. Which platform has which, and what builds
+everywhere: `Docs/Build.md`, "Capability variables".
 
 ## Build Commands
 
