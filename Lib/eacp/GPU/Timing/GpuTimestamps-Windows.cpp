@@ -26,6 +26,18 @@ struct GpuTimestamps::Native
         bool submitted = false;
     };
 
+    ~Native()
+    {
+        if (owningContext == nullptr)
+            return;
+
+        for (auto& slot: slots)
+        {
+            owningContext->deferRelease(std::move(slot.heap));
+            owningContext->deferRelease(std::move(slot.readback));
+        }
+    }
+
     void ensureCreated(GPU::Device& owner)
     {
         if (tried)
@@ -38,6 +50,7 @@ struct GpuTimestamps::Native
         if (!context.isValid())
             return;
 
+        owningContext = &context;
         auto* device = context.getDevice();
 
         D3D12_QUERY_HEAP_DESC heapDescriptor = {};
@@ -90,6 +103,8 @@ struct GpuTimestamps::Native
     }
 
     Array<Slot, slotCount> slots;
+
+    D3D12Context* owningContext = nullptr;
 
     UINT64 ticksPerSecond = 0;
 

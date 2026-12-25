@@ -27,6 +27,7 @@ struct GpuTimestamps::Native
         if (!context.isValid() || !getVulkanShared().supportsTimestamps())
             return;
 
+        owningContext = &context;
         device = context.getDevice();
         nanosecondsPerTick = getVulkanShared().getTimestampPeriod();
 
@@ -44,15 +45,23 @@ struct GpuTimestamps::Native
 
     ~Native()
     {
-        if (device == VK_NULL_HANDLE)
+        if (owningContext == nullptr)
             return;
 
         for (auto& slot: slots)
-            if (slot.pool != VK_NULL_HANDLE)
-                vkDestroyQueryPool(device, slot.pool, nullptr);
+        {
+            if (slot.pool == VK_NULL_HANDLE)
+                continue;
+
+            auto destroyPool = [device = device, pool = slot.pool]
+            { vkDestroyQueryPool(device, pool, nullptr); };
+            owningContext->deferRelease(destroyPool);
+        }
     }
 
     Array<Slot, slotCount> slots;
+
+    VulkanContext* owningContext = nullptr;
 
     VkDevice device = VK_NULL_HANDLE;
 
