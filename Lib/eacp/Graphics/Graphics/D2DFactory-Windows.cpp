@@ -544,8 +544,10 @@ void resumeDeviceRecovery()
 
 void releaseSharedDevices()
 {
-    for (auto& release: sharedDevicesReleaseListeners())
-        release();
+    auto& listeners = sharedDevicesReleaseListeners();
+
+    for (auto index = listeners.size() - 1; index >= 0; --index)
+        listeners[index]();
 
     DCompCompositor::release();
 }

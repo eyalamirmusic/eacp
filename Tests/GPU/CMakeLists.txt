@@ -312,6 +312,11 @@ if (WIN32)
     list(APPEND gpu_test_sources ClearValueTests-Windows.cpp)
 endif ()
 
+# A compute pipeline destroyed while the GPU still owes the work that bound it.
+if (WIN32)
+    list(APPEND gpu_test_sources ComputePipelineLifetimeTests-Windows.cpp)
+endif ()
+
 # eacp-sprites is linked because CoordinateSpaceTests draws real rects through
 # SpriteRenderer: the y-axis contract it pins is between Rect and the things
 # that draw it, so it cannot be checked without one of them. SpriteBatchTests
