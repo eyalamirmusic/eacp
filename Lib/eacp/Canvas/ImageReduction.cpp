@@ -278,16 +278,15 @@ void ImageRows::read(int row, Vector<Rgba8>& target)
             pixel = withAlphaOfLargest(pixel);
 }
 
-void ImageRows::readSource(int row, Vector<Rgba8>& target) const
+const std::uint8_t* ImageRows::getSourcePixels(int row) const
 {
-    target.resize(sourceColumns[1] - sourceColumns[0]);
-    premultiplySource(row, target.data());
+    return image.pixels + (std::ptrdiff_t) row * image.bytesPerRow
+           + sourceColumns[0] * 4;
 }
 
 void ImageRows::premultiplySource(int row, Rgba8* target) const
 {
-    const auto* source = image.pixels + (std::ptrdiff_t) row * image.bytesPerRow
-                         + sourceColumns[0] * 4;
+    const auto* source = getSourcePixels(row);
 
     for (auto i = 0; i < sourceColumns[1] - sourceColumns[0]; ++i, source += 4)
         target[i] = premultiplied(source);

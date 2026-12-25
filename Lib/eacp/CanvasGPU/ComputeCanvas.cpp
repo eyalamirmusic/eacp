@@ -240,6 +240,7 @@ void setImage(ImageKernelBase& kernel, const PaintCall& call, std::int64_t first
     kernel.imageHeight = (unsigned) call.windowRows;
     kernel.samplesBase = call.samplesBase;
     kernel.samplesAcross = (unsigned) call.samplesAcross;
+    kernel.samplesAreStraight = call.uploaded ? 1u : 0u;
 }
 
 bool hasAdvancedBlend(const PaintCall& call)

@@ -83,7 +83,7 @@ protected:
     void defineReduction(const Read& read);
 };
 
-// From the uploaded words.
+// From the uploaded words, pixels of straight alpha.
 struct FirstReductionKernel final : ReductionKernelBase
 {
     FirstReductionKernel();

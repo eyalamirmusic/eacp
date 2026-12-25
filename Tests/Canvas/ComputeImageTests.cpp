@@ -475,6 +475,33 @@ void checkPlacement(const std::string& test, Backend backend)
         return canvas.drawImage(padded, {3.0, 2.0, 25.0, 31.0});
     };
     comparison.check("columns past the view", 32, 40, drawPart);
+
+    auto surroundings = noiseImage(90, 60, 33u, false);
+    auto inner = surroundings.view();
+    inner.pixels += 11 * inner.bytesPerRow + 17 * 4;
+    inner.width = 52;
+    inner.height = 44;
+
+    for (auto quality: everyQuality)
+        for (auto degrees: {0.0, 33.0})
+            for (const auto& destination:
+                 {Rect {-9.0, -2.0, 52.0, 44.0}, Rect {3.0, 6.0, 26.0, 22.0}})
+            {
+                auto drawClipped = [&](auto& canvas)
+                {
+                    paintBackdrop(canvas);
+                    canvas.setInterpolation(quality);
+                    canvas.clip(rectPath({11.0, 13.0, 9.0, 8.0}));
+                    return canvas.drawImage(
+                        inner, destination, rotatedAround({16.0, 17.0}, degrees));
+                };
+                auto name =
+                    Strings::format("clipped within a larger image, {} at {}",
+                                    sceneName(destination, quality),
+                                    degrees);
+                comparison.check(name, 32, 40, drawClipped);
+            }
+
     comparison.report(test);
 }
 

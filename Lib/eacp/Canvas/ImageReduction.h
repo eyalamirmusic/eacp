@@ -117,8 +117,8 @@ public:
         return quality == Interpolation::high && isReduced();
     }
 
-    // The premultiplied source columns of a source row.
-    void readSource(int row, Vector<Rgba8>& target) const;
+    // The straight RGBA bytes of a source row, from the first source column on.
+    const std::uint8_t* getSourcePixels(int row) const;
 
 private:
     void premultiplySource(int row, Rgba8* target) const;

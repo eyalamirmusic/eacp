@@ -13,8 +13,8 @@ namespace eacp::CanvasGPU
 // The words an upright image's draw uploads, in this order: the coverage of its
 // first, inner and last columns in its first, inner and last rows; the tap of each
 // column of its pixel box, then of each row; the tables of its reductions; and the
-// source's samples, packed premultiplied pixels row by row. A tap is the sample's
-// index, then the neighbour's index above the shift.
+// source's samples, pixels of straight alpha row by row, red in the low byte. A tap is
+// the sample's index, then the neighbour's index above the shift.
 struct ImageWords
 {
     static constexpr int sharesPerAxis = 3;
@@ -94,8 +94,9 @@ ImagePlan planImage(Canvas::TransformedImageGrid& grid);
 
 // An image, one thread per pixel of a rectangle of the canvas (rows from the top)
 // within the image's pixel box, its plan's words from word `imageBase` on and its
-// samples from word `samplesBase` of `samples` on. The clip and the target are found
-// as LandingKernelBase finds them.
+// samples from word `samplesBase` of `samples` on, premultiplied unless
+// `samplesAreStraight`. The clip and the target are found as LandingKernelBase finds
+// them.
 struct ImageKernelBase : BlendKernelBase
 {
     GPU::Uniform<GPU::UIntInputBuffer> image;
@@ -115,6 +116,7 @@ struct ImageKernelBase : BlendKernelBase
     GPU::Uniform<GPU::UInt> imageHeight;
     GPU::Uniform<GPU::UInt> samplesBase;
     GPU::Uniform<GPU::UInt> samplesAcross;
+    GPU::Uniform<GPU::UInt> samplesAreStraight;
     GPU::Uniform<GPU::UInt> clipped;
     GPU::Uniform<GPU::UInt> clipBase;
     GPU::Uniform<GPU::UInt> clipWidth;
@@ -140,6 +142,7 @@ struct ImageKernelBase : BlendKernelBase
                 imageHeight,
                 samplesBase,
                 samplesAcross,
+                samplesAreStraight,
                 clipped,
                 clipBase,
                 clipWidth,

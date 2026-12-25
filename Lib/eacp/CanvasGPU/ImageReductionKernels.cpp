@@ -1,5 +1,7 @@
 #include "ImageReductionKernels.h"
 
+#include "BlendKernels.h"
+
 #include <algorithm>
 #include <array>
 
@@ -131,7 +133,11 @@ FirstReductionKernel::FirstReductionKernel()
 
 void FirstReductionKernel::define()
 {
-    auto readUploaded = [&](const UInt& word) -> UInt { return uploaded[word]; };
+    auto readUploaded = [&](const UInt& word) -> UInt
+    {
+        auto straight = var(uploaded[word]);
+        return premultiplied(straight.get());
+    };
     defineReduction(readUploaded);
 }
 

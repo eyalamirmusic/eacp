@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 
 namespace eacp::CanvasGPU
 {
@@ -189,16 +190,14 @@ void addSamples(ImagePlan& plan,
         plan.samplesBase = plan.passes.back().outputBase;
     }
 
-    auto pixels = Vector<Canvas::Rgba8> {};
+    const auto& columns = samples.getSourceColumns();
     const auto& rows = samples.getSourceRows();
+    auto width = columns[1] - columns[0];
+    words.resize(words.size() + width * (rows[1] - rows[0]));
+    auto* target = words.data() + sourceAt;
 
-    for (auto row = rows[0]; row < rows[1]; ++row)
-    {
-        samples.readSource(row, pixels);
-
-        for (const auto& pixel: pixels)
-            words.add(packedPixel(pixel));
-    }
+    for (auto row = rows[0]; row < rows[1]; ++row, target += width)
+        std::memcpy(target, samples.getSourcePixels(row), (std::size_t) width * 4);
 }
 
 // With this many words uploaded for the pixels.
@@ -330,7 +329,13 @@ ImagePlan planImage(Canvas::TransformedImageGrid& grid)
 UInt ImageKernelBase::sampledColour(const Tap& column, const Tap& row)
 {
     auto sampleAt = [&](const UInt& sampleColumn, const UInt& sampleRow)
-    { return samples[samplesBase + sampleRow * samplesAcross + sampleColumn]; };
+    {
+        auto sample =
+            var(samples[samplesBase + sampleRow * samplesAcross + sampleColumn]);
+        auto premultiply = [&] { sample = premultiplied(sample.get()); };
+        ifThen(samplesAreStraight != 0u, premultiply);
+        return sample.get();
+    };
 
     auto mixedRowsAt = [&](const UInt& sampleColumn)
     {

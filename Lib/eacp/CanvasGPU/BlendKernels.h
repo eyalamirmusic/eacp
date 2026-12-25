@@ -26,6 +26,9 @@ constexpr std::uint32_t packedPixel(const Canvas::Rgba8& pixel)
            | ((std::uint32_t) pixel.b << 16) | ((std::uint32_t) pixel.a << 24);
 }
 
+// A packed pixel of straight alpha premultiplied, rounded as Canvas::ImageRows does.
+GPU::UInt premultiplied(const GPU::UInt& straight);
+
 // Whether a transparency layer lands by advancedLayerBlend; otherwise it lands as a
 // shading does, at the global alpha's byte. `isFaded`: a global alpha below 1.
 bool landsByLayerRule(Canvas::BlendMode mode, bool isFaded, Canvas::ClipEdges edges);

@@ -214,9 +214,13 @@ Then for both:
 - for each axis averaged down, the `Canvas::AxisReduction` that `ColorCanvas` uses:
   three words for each reduced sample read (its first source sample, their count and
   the first one's weight), then the weights in 16384ths, a word each;
-- the image's own premultiplied samples from the first to the last column and row
-  read, so a clip that hides part of an image shrinks its upload. Drawing an image
-  smaller does not: the samples between those read are uploaded too.
+- the image's own samples, copied with their straight alpha, from the first to the
+  last column and row read, so a clip that hides part of an image shrinks its upload.
+  Drawing an image smaller does not: the samples between those read are uploaded too.
+
+The kernel that reads an uploaded sample premultiplies it as `Canvas::ImageRows` does,
+before any mixing or averaging: `FirstReductionKernel` for an image averaged down, the
+image kernels (`samplesAreStraight`) for any other.
 
 `medium` and `high` average the samples down in a pass for each axis reduced
 (`ImageReductionKernels.h`), columns first, one thread per reduced sample, in 32-bit

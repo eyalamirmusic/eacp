@@ -66,6 +66,14 @@ Primaries perPrimary(Function&& function)
 }
 } // namespace
 
+UInt premultiplied(const UInt& straight)
+{
+    auto alpha = straight >> 24u;
+    auto channelAt = [&](unsigned shift)
+    { return multiplyRounding((straight >> shift) & 255u, alpha) << shift; };
+    return channelAt(0u) | channelAt(8u) | channelAt(16u) | (alpha << 24u);
+}
+
 bool landsByLayerRule(BlendMode mode, bool isFaded, Canvas::ClipEdges edges)
 {
     if (isFaded)
