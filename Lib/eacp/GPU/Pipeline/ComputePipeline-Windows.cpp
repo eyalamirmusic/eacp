@@ -17,9 +17,8 @@ struct ComputePipeline::Native
     Native(Device& device,
            const ShaderLibrary& library,
            const PipelineConstants& constants)
+        : context(getD3D12Context(device))
     {
-        auto& context = getD3D12Context(device);
-
         if (!context.isValid() || context.getComputeRootSignature() == nullptr)
             return;
 
@@ -44,6 +43,10 @@ struct ComputePipeline::Native
                  desc.CS.BytecodeLength);
     }
 
+    // Released once the recordings that bound it have finished.
+    ~Native() { context.deferRelease(std::move(state)); }
+
+    D3D12Context& context;
     winrt::com_ptr<ID3D12PipelineState> state;
 };
 

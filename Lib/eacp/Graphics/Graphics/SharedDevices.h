@@ -8,7 +8,7 @@ namespace eacp::Graphics
 // GPU resource is gone. Windows only; see Docs/Architecture.md, "Windows devices".
 void releaseSharedDevices();
 
-// Run by releaseSharedDevices in registration order. Never unregistered, so
+// Run by releaseSharedDevices, last registered first. Never unregistered, so
 // register only from storage that is never destroyed. Main thread only.
 void addSharedDevicesReleaseListener(std::function<void()> listener);
 } // namespace eacp::Graphics

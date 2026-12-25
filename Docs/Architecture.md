@@ -1520,11 +1520,11 @@ under the loader lock, where releasing a device hangs the host. A plug-in
 calls `releaseSharedDevices()` (`Graphics/SharedDevices.h`) at module exit,
 after every window, view and GPU resource built on the devices is gone;
 without it the devices leak. Before releasing the compositor it runs the
-`addSharedDevicesReleaseListener` callbacks in registration order: eacp-gpu's
-D3D12 device first, then each process-wide holder of objects built on it
-(`ReleasableShared`), which registers once its object first exists. Calling it
-again, or with nothing built, does nothing; on other platforms both calls do
-nothing.
+`addSharedDevicesReleaseListener` callbacks, last registered first: each
+process-wide holder of objects built on the D3D12 device (`ReleasableShared`),
+which registers once its object first exists, then eacp-gpu's device itself.
+Calling it again, or with nothing built, does nothing; on other platforms both
+calls do nothing.
 
 ## Key Design Patterns
 
