@@ -34,7 +34,7 @@ struct DashPattern
     Vector<float> lengths;
     float offset = 0.f;
 
-    // Also true when the lengths sum to zero or any is negative.
+    // Also true when the lengths sum to zero or any is negative or NaN.
     bool isEmpty() const;
 };
 

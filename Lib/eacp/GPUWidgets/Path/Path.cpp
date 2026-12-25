@@ -1,6 +1,7 @@
 #include "Path.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 #include "../Common.h"
 
@@ -9,6 +10,26 @@ namespace eacp::GPUWidgets
 namespace
 {
 constexpr int maxCurveSegments = 512;
+
+constexpr auto exactFullTurn = 2.0 * std::numbers::pi;
+constexpr auto mostArcTurns = 256;
+
+int clampedSegments(float needed)
+{
+    auto atLeastOne = std::max(1.0f, needed); // 1 for a NaN
+    return (int) std::min(atLeastOne, (float) maxCurveSegments);
+}
+
+// Drops whole pairs of turns, which keeps the end point and the even-odd fill.
+float withoutExcessTurns(double sweep)
+{
+    if (std::abs(sweep) <= mostArcTurns * exactFullTurn)
+        return (float) sweep;
+
+    auto kept = (mostArcTurns - 2) * exactFullTurn;
+    return (float) (std::copysign(kept, sweep)
+                    + std::fmod(sweep, 2.0 * exactFullTurn));
+}
 
 Graphics::Point lerp(const Graphics::Point& a, const Graphics::Point& b, float t)
 {
@@ -30,14 +51,13 @@ float secondDifference(const Graphics::Point& a,
 
 void Path::setFlatness(float toleranceInPathUnits)
 {
-    flatness = std::max(toleranceInPathUnits, epsilon);
+    flatness = std::max(epsilon, toleranceInPathUnits); // epsilon for a NaN
 }
 
 int Path::segmentsForCurve(float difference, int degree) const
 {
     auto spread = (float) (degree * (degree - 1)) * difference;
-    auto needed = std::ceil(std::sqrt(spread / (8.0f * flatness)));
-    return std::clamp((int) needed, 1, maxCurveSegments);
+    return clampedSegments(std::ceil(std::sqrt(spread / (8.0f * flatness))));
 }
 
 int Path::segmentsForArc(float radius, float sweep) const
@@ -46,7 +66,7 @@ int Path::segmentsForArc(float radius, float sweep) const
         return 1;
 
     auto widest = std::acos(1.0f - flatness / radius);
-    return std::clamp((int) std::ceil(sweep / (2.0f * widest)), 1, maxCurveSegments);
+    return clampedSegments(std::ceil(sweep / (2.0f * widest)));
 }
 
 void Path::clear()
@@ -58,6 +78,16 @@ void Path::clear()
 bool Path::isEmpty() const
 {
     return subPaths.empty();
+}
+
+bool Path::isFinite() const
+{
+    for (const auto& sub: subPaths)
+        for (const auto& point: sub.points)
+            if (!std::isfinite(point.x) || !std::isfinite(point.y))
+                return false;
+
+    return true;
 }
 
 Path::SubPath& Path::currentSubPath()
@@ -264,7 +294,16 @@ void Path::addCentredArc(float centreX,
     else
         lineTo(start);
 
-    auto sweep = toRadians - fromRadians;
+    auto wholeSweep = (double) toRadians - (double) fromRadians;
+
+    if (!std::isfinite(wholeSweep))
+    {
+        lineTo(ellipse.apply(onCircle(toRadians)));
+        return;
+    }
+
+    auto sweep = withoutExcessTurns(wholeSweep);
+    auto lastAngle = sweep == (float) wholeSweep ? toRadians : fromRadians + sweep;
     auto quarterTurns = (int) std::ceil(std::abs(sweep) / (pi * 0.5f) - 1e-4f);
 
     if (quarterTurns <= 0)
@@ -276,7 +315,7 @@ void Path::addCentredArc(float centreX,
     for (auto i = 0; i < quarterTurns; ++i)
     {
         auto from = fromRadians + step * (float) i;
-        auto to = i == quarterTurns - 1 ? toRadians : from + step;
+        auto to = i == quarterTurns - 1 ? lastAngle : from + step;
 
         auto p0 = onCircle(from);
         auto p3 = onCircle(to);

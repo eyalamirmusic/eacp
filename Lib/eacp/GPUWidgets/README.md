@@ -28,6 +28,8 @@ path.close();
 - Arcs follow `juce::Path`: angles in radians, clockwise from 12 o'clock;
   a reversed pair sweeps anticlockwise and a span of 2 pi or more is a full
   turn. `startAsNewSubPath = false` joins the current sub-path with a line.
+  Past 256 turns, whole pairs of turns are dropped: the arc ends where it
+  would have, and even-odd fills the same.
 - `append` adds another path's sub-paths; under the non-zero rule that is
   the union of the two.
 - A fill treats every sub-path as closed.
@@ -52,6 +54,18 @@ Strokes need a tighter flatness than fills: offsetting a polyline magnifies
 its flattening error. Set it on the source path before adding curves, about
 a tenth of the default works well. Dash lengths are measured along the
 flattened polyline. An odd dash list is repeated to make it even, as in SVG.
+
+`dashPath` returns the path undashed (solid) when:
+
+- the pattern is empty, sums to zero, or has a negative or NaN length;
+- the offset is not finite;
+- the whole path would take more than 65,536 dashes and gaps, estimated as its
+  length over the pattern's, times the number of lengths in the pattern;
+- the path is longer than the largest float.
+
+An infinite length is a dash or gap to the end of the sub-path. Next to one, or
+when the lengths add up past the largest float, a negative offset starts at the
+pattern's start.
 
 ## Coverage rasterization
 
@@ -89,6 +103,13 @@ The stages, all per batch:
 By default a rasterizer owns a texture sized to the path. `setTarget` points
 it at a rect of a shared texture instead, which is how `UI::CoverageAtlas`
 packs many paths into one atlas.
+
+`setPath` leaves the rasterizer empty, `isEmpty()`, when the path, scale or
+phase is NaN or infinite (`Path::isFinite`), or when the coverage is too large
+to count: a side above 2^24 pixels, or more cells (a 16-pixel run of one row)
+or tile entries than an `int` holds. The device's texture limit is far below
+that and is not checked here. A stroke whose width is not finite and positive
+is an empty path.
 
 ### Batches
 

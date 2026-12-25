@@ -21,6 +21,9 @@ public:
     void clear();
     bool isEmpty() const;
 
+    // No point has a NaN or infinite coordinate.
+    bool isFinite() const;
+
     // Maximum distance, in path units, between a curve and its polyline.
     // Affects curves added after the call.
     void setFlatness(float toleranceInPathUnits);

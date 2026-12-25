@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace eacp::UI
 {
@@ -19,7 +20,16 @@ constexpr auto colorFormat = GPU::TextureFormat::BGRA8Unorm;
 
 int devicePixels(float points, float scale, float phase)
 {
-    return (int) std::ceil(phase + points * scale - 0.001f);
+    constexpr auto largestCounted =
+        (float) (1 << std::numeric_limits<float>::digits);
+
+    auto isPlaced = std::isfinite(scale) && std::isfinite(phase);
+    auto pixels = std::ceil(phase + points * scale - 0.001f);
+
+    if (!isPlaced || std::isnan(pixels))
+        return 0;
+
+    return (int) std::clamp(pixels, 0.f, largestCounted);
 }
 
 float fractionOf(float pixels)
@@ -212,7 +222,10 @@ bool Layer::ensureTexture(float scale, Point phase)
     auto largest = rendersFrame() ? maxFrameLayerSize : maxLayerSize;
 
     if (width <= 0 || height <= 0)
+    {
+        ready = false;
         return false;
+    }
 
     if (width > largest || height > largest)
     {

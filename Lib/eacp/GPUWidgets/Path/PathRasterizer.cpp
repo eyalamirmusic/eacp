@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 
 namespace eacp::GPUWidgets
 {
@@ -19,6 +21,17 @@ int tileOf(float coordinate)
 int tileAfter(float coordinate)
 {
     return (int) std::ceil(coordinate / (float) tileSize);
+}
+
+constexpr auto largestCount = std::numeric_limits<int>::max();
+constexpr auto largestExactSide = (float) (1 << std::numeric_limits<float>::digits);
+
+bool isCountable(float width, float height)
+{
+    auto isSide = [](float side) { return side > 0.f && side <= largestExactSide; };
+
+    return isSide(width) && isSide(height)
+           && std::ceil((double) width / tileSize) * height <= largestCount;
 }
 
 float xAt(const float* segment, float y, float slope)
@@ -99,16 +112,27 @@ const GPU::Texture* PathRasterizer::getTargetTexture() const
     return coverageTexture.has_value() ? &*coverageTexture : nullptr;
 }
 
-void PathRasterizer::setPath(const Path& path, FillRule rule)
+void PathRasterizer::clearPath()
 {
     segments.clear();
     covered = {};
     coverageWidth = 0;
     coverageHeight = 0;
+    tilesWide = 0;
+    tilesHigh = 0;
+    entryBound = 0;
     segmentTests = notCounted;
     soloStale = true;
+}
 
-    if (path.isEmpty() || scale <= 0.f)
+void PathRasterizer::setPath(const Path& path, FillRule rule)
+{
+    clearPath();
+
+    auto isPlaced =
+        std::isfinite(scale) && std::isfinite(phase.x) && std::isfinite(phase.y);
+
+    if (path.isEmpty() || scale <= 0.f || !isPlaced || !path.isFinite())
         return;
 
     auto bounds = path.getBounds();
@@ -116,6 +140,9 @@ void PathRasterizer::setPath(const Path& path, FillRule rule)
     auto top = std::floor(bounds.y * scale + phase.y) - 1.f;
     auto right = std::ceil((bounds.x + bounds.w) * scale + phase.x) + 1.f;
     auto bottom = std::ceil((bounds.y + bounds.h) * scale + phase.y) + 1.f;
+
+    if (!isCountable(right - left, bottom - top))
+        return;
 
     coverageWidth = (int) (right - left);
     coverageHeight = (int) (bottom - top);
@@ -129,7 +156,8 @@ void PathRasterizer::setPath(const Path& path, FillRule rule)
 
     tilesWide = (coverageWidth + tileSize - 1) / tileSize;
     tilesHigh = (coverageHeight + tileSize - 1) / tileSize;
-    entryBound = 0;
+
+    auto entries = std::int64_t {0};
 
     for (const auto& sub: path.getSubPaths())
     {
@@ -157,13 +185,17 @@ void PathRasterizer::setPath(const Path& path, FillRule rule)
             segments.add(toX);
             segments.add(toY);
 
-            entryBound += boundEntriesOf(fromX, fromY, toX, toY);
+            entries += boundEntriesOf(fromX, fromY, toX, toY);
         }
     }
 
-    if (isEmpty())
+    if (entries > largestCount)
+    {
+        clearPath();
         return;
+    }
 
+    entryBound = (int) entries;
     evenOdd = rule == FillRule::EvenOdd ? 1 : 0;
 }
 

@@ -5,6 +5,7 @@
 #include <eacp/TestSupport/Pixels.h>
 
 #include <cmath>
+#include <limits>
 
 using namespace eacp::Testing;
 
@@ -1246,5 +1247,36 @@ auto tTransformedLayerKeepsItsTexture =
     fixture.render();
 
     check(fixture.host.getLastRenderedLayerCount() == 1, "untransformed it is not");
+};
+
+auto tBadBoundsDrawNothing =
+    test("Layer/aLayerWhoseSizeIsNotFiniteOrIsHugeDrawsNothing") = []
+{
+    if (!hasDevice())
+        return;
+
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    constexpr auto notANumber = std::numeric_limits<float>::quiet_NaN();
+    constexpr auto largestFloat = std::numeric_limits<float>::max();
+
+    auto isInk = [](const auto& pixel) { return pixel.a > 0.f; };
+    auto ordinary = Rect {20.f, 20.f, 60.f, 60.f};
+
+    auto layered = LayerHost {};
+    auto expected = layered.render(ordinary, 1.f);
+
+    check(countPixels(expected, isInk) > 0);
+
+    for (auto bad: {notANumber, infinity, -infinity, 1e5f, 1e10f, largestFloat})
+    {
+        for (const auto& bounds: {Rect {20.f, 20.f, bad, 60.f},
+                                  Rect {20.f, 20.f, 60.f, bad},
+                                  Rect {20.f, 20.f, bad, bad}})
+        {
+            check(countPixels(layered.render(bounds, 2.f), isInk) == 0);
+            check(layered.host.root.layer.isEmpty());
+            check(samePixels(layered.render(ordinary, 1.f), expected));
+        }
+    }
 };
 } // namespace LayerTests

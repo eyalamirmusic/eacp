@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace eacp::GPUWidgets
@@ -75,7 +76,8 @@ struct Stroker
             return 4;
 
         auto widest = std::acos(1.f - flatness / radius);
-        return std::clamp((int) std::ceil(pi / widest), 4, maxDiscSegments);
+        auto needed = std::ceil(pi / widest);
+        return (int) std::clamp(needed, 4.f, (float) maxDiscSegments);
     }
 
     Point normalAt(const Point& unit) const
@@ -290,6 +292,8 @@ struct Stroker
 
 namespace
 {
+constexpr auto largestDashCount = 1 << 16;
+
 struct DashCursor
 {
     void advanceTo(int entry, const Vector<float>& pattern)
@@ -329,7 +333,7 @@ float totalLength(const Vector<float>& pattern)
 DashCursor cursorAt(const Vector<float>& pattern, float offset)
 {
     auto total = totalLength(pattern);
-    auto into = std::fmod(offset, total);
+    auto into = std::isinf(total) ? std::max(offset, 0.f) : std::fmod(offset, total);
 
     if (into < 0.f)
         into += total;
@@ -353,6 +357,44 @@ Point along(const Point& from, const Point& to, float fraction)
     return {from.x + (to.x - from.x) * fraction,
             from.y + (to.y - from.y) * fraction};
 }
+
+double distanceBetween(const Point& from, const Point& to)
+{
+    auto x = (double) to.x - from.x;
+    auto y = (double) to.y - from.y;
+
+    return std::sqrt(x * x + y * y);
+}
+
+double lengthOf(const Path& path)
+{
+    auto total = 0.0;
+
+    for (const auto& sub: path.getSubPaths())
+    {
+        for (auto i = 1; i < sub.points.size(); ++i)
+            total += distanceBetween(sub.points[i - 1], sub.points[i]);
+
+        if (sub.closed && !sub.points.empty())
+            total += distanceBetween(sub.points.back(), sub.points.front());
+    }
+
+    return total;
+}
+
+bool canDash(const Path& path, const Vector<float>& pattern)
+{
+    auto patternLength = 0.0;
+
+    for (auto length: pattern)
+        patternLength += length;
+
+    auto pathLength = lengthOf(path);
+    auto dashCount = pathLength / patternLength * (double) pattern.size();
+
+    return pathLength <= std::numeric_limits<float>::max()
+           && dashCount <= largestDashCount;
+}
 } // namespace
 
 bool DashPattern::isEmpty() const
@@ -364,7 +406,7 @@ bool DashPattern::isEmpty() const
 
     for (auto length: lengths)
     {
-        if (length < 0.f)
+        if (!(length >= 0.f))
             return true;
 
         total += length;
@@ -378,12 +420,22 @@ Path dashPath(const Path& path, const DashPattern& dash)
     if (dash.isEmpty() || path.isEmpty())
         return path;
 
+    if (!path.isFinite())
+        return {};
+
+    if (!std::isfinite(dash.offset))
+        return path;
+
     auto pattern = dash.lengths;
 
     if (dash.lengths.size() % 2 != 0)
         for (auto length: dash.lengths)
             pattern.add(length);
 
+    if (!canDash(path, pattern))
+        return path;
+
+    const auto start = cursorAt(pattern, dash.offset);
     auto out = Path {};
     out.setFlatness(path.getFlatness());
 
@@ -392,13 +444,16 @@ Path dashPath(const Path& path, const DashPattern& dash)
         if (sub.points.size() < 2)
             continue;
 
-        auto cursor = cursorAt(pattern, dash.offset);
+        auto cursor = start;
         auto penDown = false;
 
         auto walk = [&](const Point& from, const Point& to)
         {
             auto span = std::sqrt((to.x - from.x) * (to.x - from.x)
                                   + (to.y - from.y) * (to.y - from.y));
+
+            if (std::isinf(span))
+                span = (float) distanceBetween(from, to);
 
             if (span < epsilon)
                 return;
@@ -445,7 +500,9 @@ Path strokeToFill(const Path& path, const StrokeStyle& style)
 {
     auto out = Path {};
 
-    if (style.width <= 0.f || path.isEmpty())
+    auto drawsWidth = std::isfinite(style.width) && style.width > 0.f;
+
+    if (!drawsWidth || path.isEmpty() || !path.isFinite())
         return out;
 
     out.setFlatness(path.getFlatness());

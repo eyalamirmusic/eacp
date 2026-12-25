@@ -77,6 +77,7 @@ private:
     // Null until a dispatch.
     const GPU::Texture* getTargetTexture() const;
 
+    void clearPath();
     void ensureOwnTexture();
     void countTiles() const;
 
