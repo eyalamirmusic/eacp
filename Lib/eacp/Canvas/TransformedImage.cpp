@@ -90,13 +90,18 @@ void TransformedImageSampler::Axis::setRow(int row, const PixelBox& box)
     rowFirst = stepped(first, rowStep, row - box.top);
 }
 
-double TransformedImageSampler::Axis::shareAt(int x) const
+double TransformedImageSampler::Axis::exactShareAt(int x) const
 {
     auto position = (x + 0.5) * perColumn + rowPosition;
     auto shareAfter = [&](double distance)
     { return std::clamp(0.5 + distance / samplesAcrossPixel, 0.0, 1.0); };
-    auto share =
-        std::max(shareAfter(position) + shareAfter(samples - position) - 1.0, 0.0);
+    return std::max(shareAfter(position) + shareAfter(samples - position) - 1.0,
+                    0.0);
+}
+
+double TransformedImageSampler::Axis::shareAt(int x) const
+{
+    auto share = exactShareAt(x);
     return share < 1.0 ? share - partialShareBias : share;
 }
 
@@ -107,9 +112,14 @@ bool TransformedImageSampler::Axis::isFullAt(int x) const
     return position >= half && samples - position >= half;
 }
 
+std::int64_t TransformedImageSampler::Axis::positionAt(int x) const
+{
+    return stepped(rowFirst, columnStep, x - firstColumn);
+}
+
 ImageTap TransformedImageSampler::Axis::tapAt(int x) const
 {
-    auto position = stepped(rowFirst, columnStep, x - firstColumn);
+    auto position = positionAt(x);
     auto within = [&](std::int64_t sample)
     {
         return (int) std::clamp(
@@ -219,12 +229,13 @@ TransformedImageSampler::TransformedImageSampler(const ImageView& imageToUse,
                                                  const Rect& rect,
                                                  const Transform& toBitmap,
                                                  Interpolation quality,
-                                                 const PixelBox& area)
+                                                 const PixelBox& area,
+                                                 double leastReachToUse)
     : image(imageToUse)
+    , leastReach(leastReachToUse)
+    , corners(cornersOf(rect, toBitmap))
+    , box(pixelBoxOf(rect, toBitmap, area, leastReach))
 {
-    findCorners(rect, toBitmap);
-    findPixelBox(area);
-
     if (box == PixelBox {})
         return;
 
@@ -250,19 +261,23 @@ TransformedImageSampler::TransformedImageSampler(const ImageView& imageToUse,
         reduce(rows);
 }
 
-void TransformedImageSampler::findCorners(const Rect& rect,
-                                          const Transform& toBitmap)
+std::array<Point, 4> TransformedImageSampler::cornersOf(const Rect& rect,
+                                                        const Transform& toBitmap)
 {
     auto right = rect.x + rect.width;
     auto top = rect.y + rect.height;
-    corners = {toBitmap.apply({rect.x, rect.y}),
-               toBitmap.apply({right, rect.y}),
-               toBitmap.apply({right, top}),
-               toBitmap.apply({rect.x, top})};
+    return {toBitmap.apply({rect.x, rect.y}),
+            toBitmap.apply({right, rect.y}),
+            toBitmap.apply({right, top}),
+            toBitmap.apply({rect.x, top})};
 }
 
-void TransformedImageSampler::findPixelBox(const PixelBox& area)
+PixelBox TransformedImageSampler::pixelBoxOf(const Rect& rect,
+                                             const Transform& toBitmap,
+                                             const PixelBox& area,
+                                             double leastReach)
 {
+    auto corners = cornersOf(rect, toBitmap);
     auto low = corners[0];
     auto high = corners[0];
 
@@ -272,11 +287,11 @@ void TransformedImageSampler::findPixelBox(const PixelBox& area)
         high = {std::max(high.x, corner.x), std::max(high.y, corner.y)};
     }
 
-    box = intersectBoxes({floorWithin(low.x, area.left, area.right),
-                          floorWithin(low.y, area.top, area.bottom),
-                          ceilWithin(high.x, area.left, area.right),
-                          ceilWithin(high.y, area.top, area.bottom)},
-                         area);
+    return intersectBoxes({floorWithin(low.x + leastReach, area.left, area.right),
+                           floorWithin(low.y + leastReach, area.top, area.bottom),
+                           ceilWithin(high.x - leastReach, area.left, area.right),
+                           ceilWithin(high.y - leastReach, area.top, area.bottom)},
+                          area);
 }
 
 void TransformedImageSampler::reduce(ImageRows& reduced)
@@ -329,8 +344,8 @@ std::array<int, 2> TransformedImageSampler::columnsTouchedIn(int row) const
         include(lower.y > row + 1.0 ? crossing(row + 1.0) : lower.x);
     }
 
-    return {floorWithin(low, box.left, box.right),
-            ceilWithin(high, box.left, box.right)};
+    return {floorWithin(low + leastReach, box.left, box.right),
+            ceilWithin(high - leastReach, box.left, box.right)};
 }
 
 void TransformedImageSampler::setRow(int rowFromTop)

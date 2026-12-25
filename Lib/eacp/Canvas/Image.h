@@ -20,8 +20,22 @@ public:
     // For the rows: `bottom` is how far the rectangle ends above the bitmap's bottom.
     void setBottom(double bottom);
 
-    // For the rows: leaves out those far from the pixels drawn before sampling.
-    void cropToPixels() { cropsSamples = true; }
+    struct SampleRange
+    {
+        int clamped(std::int64_t sample) const;
+
+        int first = 0;
+        int end = 0;
+    };
+
+    // For the rows: leaves out those far from these pixels before sampling.
+    void cropToPixels(const std::array<int, 2>& pixels)
+    {
+        kept = rowsKeptFor(pixels);
+    }
+
+    // All samples, or the rows left by cropToPixels.
+    const SampleRange& getKept() const { return kept; }
 
     // Finite, with a size a float can scale to.
     bool isValid() const;
@@ -37,6 +51,16 @@ public:
     // Whether its start cuts through the pixel.
     bool startsInside(int pixel) const;
 
+    // Whether part of the pixel is before its start, or past its end.
+    bool startsAfter(int pixel) const { return pixel < start; }
+    bool endsBefore(int pixel) const;
+
+    double getSamplesPerPixel() const { return samplesPerPixel; }
+
+    // Of a pixel's centre from the first sample kept, in samples with 32 bits of
+    // fraction.
+    std::int64_t positionWithinKept(int pixel) const;
+
     // The share of each of the pixels drawn that the image covers.
     Vector<double> sharesOf(const std::array<int, 2>& pixels) const;
 
@@ -45,14 +69,6 @@ public:
                              Interpolation quality) const;
 
 private:
-    struct SampleRange
-    {
-        int clamped(std::int64_t sample) const;
-
-        int first = 0;
-        int end = 0;
-    };
-
     double getEnd() const;
     double sampleAtEdge(int pixel) const;
 
@@ -60,10 +76,7 @@ private:
     SampleRange rowsKeptFor(const std::array<int, 2>& pixels) const;
 
     // The position is in samples, with 32 bits of fraction.
-    ImageTap tapAt(int pixel,
-                   std::int64_t position,
-                   bool isNearest,
-                   const SampleRange& kept) const;
+    ImageTap tapAt(int pixel, std::int64_t position, bool isNearest) const;
 
     int samples = 0;
     double size = 0.0;
@@ -72,9 +85,22 @@ private:
     double scale = 0.0;
     double samplesPerPixel = 0.0;
     double firstSamplePosition = 0.0;
-    bool cropsSamples = false;
+    SampleRange kept;
     double startError = 0.0;
 };
+
+// The axes of an image of `width` by `height` samples over a rectangle, y down.
+ImageAxis columnsOf(int width, int height, const Rect& rect);
+ImageAxis rowsOf(int width, int height, const Rect& rect);
+
+struct SampledRange
+{
+    int first = 0;
+    int last = 0;
+};
+
+// The samples that the taps read, at least one tap.
+SampledRange sampledBy(const Vector<ImageTap>& taps);
 
 // An image drawn over a rectangle, y down from the top of the bitmap, a row at a
 // time: its premultiplied colours and how much of each pixel it covers.
@@ -84,12 +110,14 @@ public:
     // Whether the image and rectangle hold pixels.
     static bool canSample(const ImageView& image, const Rect& rect);
 
-    // `bottom` is how far the rectangle ends above the bitmap's bottom.
+    // `bottom` is how far the rectangle ends above the bitmap's bottom. Rows far from
+    // the area to keep, which holds the area, are left out before sampling.
     ImageSampler(const ImageView& imageToUse,
                  const Rect& rect,
                  double bottom,
                  Interpolation quality,
-                 const PixelBox& area);
+                 const PixelBox& area,
+                 const PixelBox& areaToKeep);
 
     // The pixels of the area the image touches.
     const PixelBox& getPixelBox() const { return box; }

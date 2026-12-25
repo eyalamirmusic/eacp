@@ -79,9 +79,9 @@ public:
     void setInterpolation(Interpolation quality);
 
     // CGContextDrawImage, the image's first row at the top of `destination`, which is
-    // in user space, mapped by `transform`. Returns false with nothing drawn while a
-    // shadow is set, for an image or destination without a positive finite size, and
-    // for a transform without an inverse.
+    // in user space, mapped by `transform`. Returns false with nothing drawn for an
+    // image or destination without a positive finite size and for a transform without
+    // an inverse.
     [[nodiscard]] bool drawImage(const ImageView& image,
                                  const Rect& destination,
                                  const Transform& transform = {});
@@ -189,6 +189,14 @@ private:
     // Paints the shadow of an image whose alpha in the pixels of `casterBox` is
     // `caster`.
     void castImageShadow(const Mask& caster, const PixelBox& casterBox);
+
+    // Paints the shadow of an image drawn over `rect`, in canvas pixels, y up.
+    void castUprightImageShadow(const ImageView& image, const Rect& rect);
+
+    // The same for one drawn over `rect` under a transform that is not upright.
+    void castTransformedImageShadow(const ImageView& image,
+                                    const Rect& rect,
+                                    const Transform& transform);
 
     void draw(const Shape& shape, const Ink& ink);
     void drawWithShadow(const Shape& shape, const Ink& ink, const Shadow& shadow);

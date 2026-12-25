@@ -1,4 +1,5 @@
 #include "ColorCanvas.h"
+#include "ImageCaster.h"
 
 #include <algorithm>
 #include <cmath>
@@ -384,9 +385,6 @@ bool ColorCanvas::drawImage(const ImageView& image,
                             const Rect& destination,
                             const Transform& transform)
 {
-    if (hasShadow())
-        return false;
-
     auto place = getPlace();
     auto clipBox = getClipPixelBox();
     auto area = clipBox ? place.toBitmap(*clipBox) : PixelBox {};
@@ -408,8 +406,12 @@ bool ColorCanvas::drawImage(const ImageView& image,
 
         if (clipBox)
         {
-            auto sampler =
-                ImageSampler {image, fromTop, corner.y, state.interpolation, area};
+            if (castsShadow())
+                castUprightImageShadow(image, {corner.x, corner.y, size.x, size.y});
+
+            auto areaToKeep = place.toBitmap(*getShadingBox());
+            auto sampler = ImageSampler {
+                image, fromTop, corner.y, state.interpolation, area, areaToKeep};
             paintImage(sampler, sampler.isWhole(), sampler.isReducedToPixels());
         }
 
@@ -429,12 +431,51 @@ bool ColorCanvas::drawImage(const ImageView& image,
 
     if (clipBox)
     {
+        if (castsShadow())
+            castTransformedImageShadow(image, destination, transform);
+
         auto sampler = TransformedImageSampler {
             image, destination, toBitmap, state.interpolation, area};
         paintImage(sampler, false, false);
     }
 
     return true;
+}
+
+void ColorCanvas::castUprightImageShadow(const ImageView& image, const Rect& rect)
+{
+    auto clipBox = getClipPixelBox();
+
+    if (!clipBox)
+        return;
+
+    auto grown = shadowedShapeBox(*clipBox, *state.shadow);
+    auto caster = ImageCaster {image, rect, height, grown, grown};
+
+    if (pixelCountOf(caster.getPixelBox()) > largestShapeBox)
+        caster = ImageCaster {image, rect, height, *clipBox, grown};
+
+    if (caster.getPixelBox() != PixelBox {})
+        castImageShadow(caster.getAlpha(state.interpolation), caster.getPixelBox());
+}
+
+void ColorCanvas::castTransformedImageShadow(const ImageView& image,
+                                             const Rect& rect,
+                                             const Transform& transform)
+{
+    auto clipBox = getClipPixelBox();
+
+    if (!clipBox)
+        return;
+
+    auto grown = shadowedShapeBox(*clipBox, *state.shadow);
+    auto caster = TransformedImageCaster {image, rect, transform, height, grown};
+
+    if (pixelCountOf(caster.getPixelBox()) > largestShapeBox)
+        caster = TransformedImageCaster {image, rect, transform, height, *clipBox};
+
+    if (caster.getPixelBox() != PixelBox {})
+        castImageShadow(caster.getAlpha(state.interpolation), caster.getPixelBox());
 }
 
 template <typename Sampler>

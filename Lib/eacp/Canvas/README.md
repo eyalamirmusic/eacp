@@ -442,7 +442,7 @@ Known differences from CoreGraphics:
 ## Shadows
 
 `ColorCanvas::setShadow(offset, blur, r, g, b, a)` gives every fill, stroke,
-glyph, gradient and layer a shadow until `clearShadow()`, as
+glyph, gradient, layer and image a shadow until `clearShadow()`, as
 `CGContextSetShadowWithColor` does. It is saved state, and `beginLayer` starts
 without one.
 
@@ -491,6 +491,91 @@ the global alpha:
   rows) the halving counts from the first column drawn: the grown box's within
   the bitmap for the shadow, the clip's for the gradient itself.
 
+An upright image casts as a layer does, `clear` included, and is then painted over
+its shadow as it would be without one, but for the rows cropped away: under a shadow
+of alpha 1/255 or more, whatever the global alpha, they are those outside the clip's
+pixel box grown as a shape's is, not cut to the bitmap. A row next to the clip is then
+still there to mix in. `ImageCaster` gives the alpha it casts by, which is not always
+the alpha it draws:
+
+- The image is sampled again over its own pixels within the clip's pixel box, grown
+  as a shape's is; above 2^26 of them, within the clip's box. `medium` and `high`
+  first reduce the whole image, colours too, as when it is drawn.
+- At whole pixels and unscaled, also after reducing, it is the alpha byte. The rules
+  below are those of [Images](#images) but for what they say.
+- Positions step from the first of those pixels, and the rectangle's offset is taken
+  from there before it is rounded to a float. Rows are cropped away as from the image
+  drawn over the shadow. What the top edge falls short by, `h * (h * (1 / h))`, is
+  added to that offset.
+- A pixel has `X * Y >> 22` of coverage, `X = floor(32768 * x)`. The alpha times it,
+  over 255, is rounded down.
+- `Y` is 32767 for a whole row and `ceil(32768 * y) - 1` for a cut one, `y` measured in
+  32.32 samples. With `s` the float scale, `a` its inverse and `o` the float offset, row
+  `k` is at `c = trunc((0.5 * a - o * a) * 2^32) + k * step`, `step = floor(a * 2^32)`.
+  Cut at the top, `y = (c + (step >> 1)) * s / 2^32`; at the bottom of `n` samples,
+  `y = (n * 2^32 - (c - (step >> 1))) * s / 2^32`; at both, their sum less 1.
+- Where a side of the rectangle cuts through one of those pixels, an axis takes the
+  nearest sample when reduced 4 times or more, and leaves out the share of 1/16
+  when a pixel steps a whole number of samples. The last sample of the rows kept
+  counts as its premultiplied red, but not as the neighbour of the one before it on a row
+  that mixes in no other.
+- Where none does, both axes take the nearest sample when each steps by exactly 1 or
+  by 4 or more, and one by 4 or more. The share of 1/16 is kept. The first pixel
+  mixes in no neighbour when the offset puts it short of its centre, nor does one
+  past an end, which still takes its own sample. The last sample counts as the one
+  before it in the row, and as clear in an image of one column and more rows.
+
+An image under any other transform casts the same way, and is then painted as without a
+shadow. `TransformedImageCaster` samples it again over the same box by the rules of
+[Images](#images) for such transforms but for these:
+
+- The pixels touched, in all and in each row, are those the image reaches into by more
+  than 1/256. The matrix's origin is taken from the left and bottom of the box around
+  them before it is rounded to a float, and positions step from that box's first pixel.
+- An image is cut unless it is mirrored or turned by quarters, its other two steps 0 in
+  32.32, and none of its sides in the box is over 1/512 off a whole pixel.
+- Cut, a pixel that a ramp cuts through has `X * min(Y, 32767) >> 22` of coverage,
+  `X = floor(32768 * x)` and `x` the ramps without 1/32768 taken off. The alpha times it,
+  over 255, is rounded down. The share of 1/16 is left out only for a mirrored or turned
+  image, on an axis whose steps are all whole samples. The last sample counts as its
+  premultiplied red, but not as the column neighbour of another where no other row is
+  mixed in.
+- Uncut, every pixel is covered. The share of 1/16 is kept. A turned image mixes its
+  columns first. Both axes take the nearest sample when each steps by exactly 1 or by 4 or
+  more, and one by 4 or more. An axis mixes in no neighbour where less than half a step,
+  `floor(0.5 * step * 2^32)`, lies between the position and either end. The last sample
+  counts as above, unless the image is unscaled at whole pixels, also after reducing,
+  with its columns from left to right.
+
+Known differences for images under those transforms, over 2,688 scenes with sides of a
+pixel or more, the ones the rules were checked with: 155 differ, and 164 of the same
+images do without a shadow. With the shadow recorded alone, 25 differ: 20 rotated or
+sheared, several of them under 2 pixels thick, and 5 mirrored or turned. Also:
+
+- Sides under 2 pixels: 76 of 150 scenes, 73 without the shadow.
+- Large unscaled images between pixels can leave out the share of 1/16 (4 of 150
+  scenes, by up to 16 over the whole shadow).
+- One column reduced from three or fewer by `medium` or `high`, at whole pixels: the last
+  sample counts as something else, not known.
+
+A held-out set of the same size, recorded after the last change and not looked into: 163
+of 2,688 differ, 82 of 150 with sides under 2 pixels and 6 of 150 large unscaled ones.
+The largest differences are higher there, up to 255.
+
+Known differences for upright images with shadows, over 3,360 scenes of whole-pixel,
+between-pixel and reduced destinations, the ones the rules were checked with. 25 of
+them differ:
+
+- Images reduced by `medium` and `high`, 20 scenes, by up to 6 and most along one row:
+  edge rows of sides at multiples of 1/4, of the image itself or of what it casts.
+- Single rows, columns or pixels of images between pixels, 5 scenes, by up to 148.
+- An unscaled image between pixels that covers all that can cast can leave out the
+  share of 1/16 (3 of 150 scenes, by up to 13 over the whole shadow).
+
+A held-out set of the same size, recorded after the last change and not looked into: 26
+of 3,360 differ. 2 of them are at whole pixels, by up to 84, where the first set had
+none; reduced images differ by up to 50, and 13 of 150 covering images by up to 236.
+
 Known differences from CoreGraphics in layers and gradients, over 1,120 held-out
 scenes each:
 
@@ -525,10 +610,9 @@ canvas.setInterpolation(Interpolation::low);
 auto drawn = canvas.drawImage(view, {10, 10, 200, 100});
 ```
 
-It returns false, with nothing drawn, while a shadow is set, for an image or a
-destination without a positive finite size, and for a transform without an
-inverse. `standard` (the default) draws as `low`. `ComputeColorCanvas` has no
-`drawImage`.
+It returns false, with nothing drawn, for an image or a destination without a
+positive finite size and for a transform without an inverse. `standard` (the default)
+draws as `low`. `ComputeColorCanvas` has no `drawImage`.
 
 These are the rules of an upright image, whose transform only moves it and scales
 it by positive factors:

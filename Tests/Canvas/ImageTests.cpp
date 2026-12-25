@@ -666,8 +666,21 @@ auto tRefusedTransforms = nano::test("Canvas/Image/refusedTransforms") = []
     check(draws({-1, 0, 0, 1, 100, 0}), "outside is drawn");
     check(draws({1e9, 1e9, -1e9, 1e9, 0, -2e9}));
     check(draws({1e-9, 1e-9, -1e-9, 1e-9, 2, 2}));
-    canvas.setShadow({1, 1}, 2, 0, 0, 0);
-    check(!draws({-1, 0, 0, 1, 4, 0}));
+
+    auto shadowed = ColorCanvas {4, 4};
+    shadowed.setShadow({1, 1}, 2, 0, 0, 0);
+    auto drawsShadowed = [&](const Transform& transform)
+    { return shadowed.drawImage(image.view(), {0, 0, 4, 4}, transform); };
+
+    check(!drawsShadowed({1, 1, 1, 1, 0, 0}), "onto a line under a shadow");
+    check(!drawsShadowed({-1, 0, 0, 1, std::nan(""), 0}));
+
+    for (const auto& pixel: shadowed.getBitmap().pixels)
+        check(pixel == nothing);
+
+    check(drawsShadowed({-1, 0, 0, 1, 100, 0}), "outside under a shadow");
+    check(drawsShadowed({1e9, 1e9, -1e9, 1e9, 0, -2e9}));
+    check(drawsShadowed({1e-9, 1e-9, -1e-9, 1e-9, 2, 2}));
 };
 
 auto tRefused = nano::test("Canvas/Image/refusals") = []
@@ -682,10 +695,6 @@ auto tRefused = nano::test("Canvas/Image/refusals") = []
                                    [](Rgba8 pixel) { return pixel == nothing; });
         return isRefused && isBlank;
     };
-
-    auto shadowed = ColorCanvas {4, 4};
-    shadowed.setShadow({1, 1}, 2, 0, 0, 0);
-    check(refuses(shadowed, image.view(), {0, 0, 4, 4}));
 
     auto canvas = ColorCanvas {4, 4};
     check(refuses(canvas, {}, {0, 0, 4, 4}));
@@ -1066,6 +1075,391 @@ void checkTransformed(const std::string& test,
                  bound.edgeCause});
     }
 }
+
+void checkShadows(const std::string& test,
+                  const Expectation& expectation,
+                  std::int64_t minimumPixels)
+{
+    checkGroup(test, "s3-probe1", "is", expectation, minimumPixels);
+}
+
+auto tShadowWhole = nano::test("Canvas/ImageShadow/probeWhole") = []
+{ checkShadows("Canvas/ImageShadow/probeWhole", {"is/whole"}, 3'430'000); };
+
+auto tShadowBetween = nano::test("Canvas/ImageShadow/probeBetween") = []
+{
+    checkShadows("Canvas/ImageShadow/probeBetween",
+                 {"is/between", false, 136, 148, "single rows and columns, unknown"},
+                 3'430'000);
+};
+
+auto tShadowReduced = nano::test("Canvas/ImageShadow/probeReduced") = []
+{
+    checkShadows("Canvas/ImageShadow/probeReduced",
+                 {"is/reduced", false, 509, 6, edgeTies},
+                 12'090'000);
+};
+
+auto tShadowThin = nano::test("Canvas/ImageShadow/probeThin") = []
+{
+    checkShadows("Canvas/ImageShadow/probeThin",
+                 {"is/thin", false, 1345, 200, thinCoverage},
+                 460'000);
+};
+
+auto tShadowCovering = nano::test("Canvas/ImageShadow/probeCovering") = []
+{
+    checkShadows("Canvas/ImageShadow/probeCovering",
+                 {"is/covering", false, 4011, 13, "the share of 1/16, unknown"},
+                 460'000);
+};
+
+constexpr auto drawnEdges = "mostly edges of the image itself";
+
+// The pixels and level that images of one kind may differ in: over the unit square,
+// all of the placement in the transform, and over other rectangles.
+struct TransformedShadowBounds
+{
+    std::int64_t unitPixels = 0;
+    int unitDifference = 0;
+    std::int64_t rectPixels = 0;
+    int rectDifference = 0;
+    std::string cause;
+};
+
+void checkTransformedShadows(const std::string& test,
+                             const std::string& name,
+                             const std::string& kind,
+                             const TransformedShadowBounds& bounds)
+{
+    auto check = [&](const std::string& group, std::int64_t pixels, int difference)
+    {
+        auto expectation =
+            Expectation {group, pixels == 0, pixels, difference, bounds.cause};
+        checkGroup(test, name, "is", expectation, 3'000'000);
+    };
+    check("is/" + kind + "/unit", bounds.unitPixels, bounds.unitDifference);
+    check("is/" + kind + "/rect", bounds.rectPixels, bounds.rectDifference);
+}
+
+auto tShadowRotated = nano::test("Canvas/ImageShadow/probeRotated") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/probeRotated",
+                            "s4-probe1",
+                            "rotate",
+                            {580, 43, 69, 33, drawnEdges});
+};
+
+auto tShadowSheared = nano::test("Canvas/ImageShadow/probeSheared") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/probeSheared",
+                            "s4-probe1",
+                            "shear",
+                            {334, 185, 245, 159, drawnEdges});
+};
+
+auto tShadowMirrored = nano::test("Canvas/ImageShadow/probeMirrored") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/probeMirrored",
+                            "s4-probe1",
+                            "mirror",
+                            {3213, 14, 118, 170, tiesAndUnknown});
+};
+
+auto tShadowQuarters = nano::test("Canvas/ImageShadow/probeQuarterTurns") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/probeQuarterTurns",
+                            "s4-probe1",
+                            "quarter",
+                            {24, 1, 71, 251, tiesAndUnknown});
+};
+
+auto tShadowThinRotated = nano::test("Canvas/ImageShadow/probeThinRotated") = []
+{
+    checkGroup("Canvas/ImageShadow/probeThinRotated",
+               "s4-probe1",
+               "is",
+               {"is/thinrotate", false, 3624, 205, thinCoverage},
+               1'000'000);
+};
+
+auto tShadowCoveringTurned =
+    nano::test("Canvas/ImageShadow/probeCoveringTurned") = []
+{
+    checkGroup("Canvas/ImageShadow/probeCoveringTurned",
+               "s4-probe1",
+               "is",
+               {"is/coverturned", false, 2292, 16, "the share of 1/16, unknown"},
+               300'000);
+};
+
+constexpr auto notLookedInto = "causes not looked into";
+
+auto tHeldOutShadowWhole = nano::test("Canvas/ImageShadow/heldOutWhole") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutWhole",
+               "s3-heldout1",
+               "is",
+               {"is/whole", false, 30, 84, notLookedInto},
+               3'430'000);
+};
+
+auto tHeldOutShadowBetween = nano::test("Canvas/ImageShadow/heldOutBetween") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutBetween",
+               "s3-heldout1",
+               "is",
+               {"is/between", false, 103, 183, notLookedInto},
+               3'430'000);
+};
+
+auto tHeldOutShadowReduced = nano::test("Canvas/ImageShadow/heldOutReduced") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutReduced",
+               "s3-heldout1",
+               "is",
+               {"is/reduced", false, 675, 50, notLookedInto},
+               12'090'000);
+};
+
+auto tHeldOutShadowThin = nano::test("Canvas/ImageShadow/heldOutThin") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutThin",
+               "s3-heldout1",
+               "is",
+               {"is/thin", false, 1635, 147, notLookedInto},
+               460'000);
+};
+
+auto tHeldOutShadowCovering = nano::test("Canvas/ImageShadow/heldOutCovering") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutCovering",
+               "s3-heldout1",
+               "is",
+               {"is/covering", false, 12739, 236, notLookedInto},
+               460'000);
+};
+
+auto tHeldOutShadowRotated = nano::test("Canvas/ImageShadow/heldOutRotated") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/heldOutRotated",
+                            "s4-heldout1",
+                            "rotate",
+                            {194, 210, 66, 46, notLookedInto});
+};
+
+auto tHeldOutShadowSheared = nano::test("Canvas/ImageShadow/heldOutSheared") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/heldOutSheared",
+                            "s4-heldout1",
+                            "shear",
+                            {161, 220, 245, 253, notLookedInto});
+};
+
+auto tHeldOutShadowMirrored = nano::test("Canvas/ImageShadow/heldOutMirrored") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/heldOutMirrored",
+                            "s4-heldout1",
+                            "mirror",
+                            {86, 97, 9, 1, notLookedInto});
+};
+
+auto tHeldOutShadowQuarters =
+    nano::test("Canvas/ImageShadow/heldOutQuarterTurns") = []
+{
+    checkTransformedShadows("Canvas/ImageShadow/heldOutQuarterTurns",
+                            "s4-heldout1",
+                            "quarter",
+                            {52, 85, 184, 255, notLookedInto});
+};
+
+auto tHeldOutShadowThinRotated =
+    nano::test("Canvas/ImageShadow/heldOutThinRotated") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutThinRotated",
+               "s4-heldout1",
+               "is",
+               {"is/thinrotate", false, 6732, 231, notLookedInto},
+               1'000'000);
+};
+
+auto tHeldOutShadowCoveringTurned =
+    nano::test("Canvas/ImageShadow/heldOutCoveringTurned") = []
+{
+    checkGroup("Canvas/ImageShadow/heldOutCoveringTurned",
+               "s4-heldout1",
+               "is",
+               {"is/coverturned", false, 3562, 5, notLookedInto},
+               300'000);
+};
+
+// The alpha that noiseImage(width, height, 77, false) casts 9 pixels to the right,
+// over the 7 by 6 pixels from (10, 1).
+struct ShadowOfNoise
+{
+    int width = 0;
+    int height = 0;
+    Rect destination;
+    Interpolation quality = Interpolation::low;
+    std::initializer_list<int> alphas;
+    Transform transform = {};
+};
+
+void checkShadowOfNoise(const ShadowOfNoise& noise)
+{
+    auto image = noiseImage(noise.width, noise.height, 77, false);
+    auto canvas = ColorCanvas {18, 8};
+    canvas.setShadow({9, 0}, 0, 0, 0, 0);
+    canvas.setInterpolation(noise.quality);
+    check(canvas.drawImage(image.view(), noise.destination, noise.transform));
+    auto alphas = Vector<int> {};
+
+    for (auto row = 1; row < 7; ++row)
+        for (auto x = 10; x < 17; ++x)
+            alphas.add(canvas.getBitmap().at(x, row).a);
+
+    check(alphas == Vector<int> {noise.alphas});
+}
+
+auto tShadowCutBytes = nano::test("Canvas/ImageShadow/bytesBetweenPixels") = []
+{
+    checkShadowOfNoise(
+        {5,
+         4,
+         {1.3, 1.6, 6.4, 5.3},
+         Interpolation::low,
+         {83,  80,  50,  107, 94,  183, 149, 115, 137, 119, 183, 143, 204, 158,
+          135, 181, 176, 228, 168, 186, 136, 117, 155, 137, 96,  76,  54,  32,
+          77,  114, 120, 134, 127, 127, 89,  29,  44,  48,  54,  52,  53,  37}});
+};
+
+auto tShadowUncutBytes = nano::test("Canvas/ImageShadow/bytesAtWholePixels") = []
+{
+    checkShadowOfNoise(
+        {7, 5, {1, 1, 6, 6}, Interpolation::low, {126, 56,  115, 203, 201, 175, 0,
+                                                  228, 163, 193, 157, 112, 83,  0,
+                                                  94,  125, 143, 136, 149, 179, 0,
+                                                  54,  104, 143, 109, 172, 220, 0,
+                                                  92,  102, 210, 45,  179, 216, 0,
+                                                  166, 153, 216, 65,  99,  110, 0}});
+};
+
+auto tShadowReducedBytes = nano::test("Canvas/ImageShadow/bytesOfHigh") = []
+{
+    checkShadowOfNoise(
+        {11,
+         13,
+         {1.3, 1.6, 6.4, 5.3},
+         Interpolation::high,
+         {72,  77,  112, 168, 169, 175, 99, 99,  132, 132, 141, 164, 186, 65,
+          103, 130, 192, 112, 105, 156, 58, 117, 125, 127, 173, 152, 100, 96,
+          134, 130, 112, 145, 178, 158, 58, 57,  48,  39,  54,  73,  79,  25}});
+};
+
+auto tShadowRotatedBytes = nano::test("Canvas/ImageShadow/bytesOfRotated") = []
+{
+    checkShadowOfNoise(
+        {5,
+         4,
+         {0, 0, 5.5, 4.5},
+         Interpolation::low,
+         {0,  0,   0,   10,  65,  16, 0,  10, 17,  70,  87,  220, 93, 0,
+          82, 83,  197, 204, 168, 94, 1,  83, 190, 159, 103, 77,  88, 45,
+          22, 134, 131, 132, 99,  75, 21, 0,  41,  54,  29,  0,   0,  0},
+         {0.9, 0.3, -0.35, 0.8, 2.6, 1.2}});
+};
+
+auto tShadowTurnedBytes = nano::test("Canvas/ImageShadow/bytesOfAQuarterTurn") = []
+{
+    checkShadowOfNoise(
+        {6,
+         7,
+         {0, 0, 6, 6},
+         Interpolation::low,
+         {192, 143, 163, 168, 37,  172, 0, 233, 164, 106, 144, 225, 185, 0,
+          110, 202, 100, 195, 126, 217, 0, 122, 157, 85,  216, 42,  16,  0,
+          60,  225, 95,  58,  184, 199, 0, 134, 163, 102, 116, 205, 236, 0},
+         {0, 1, -1, 0, 7, 1}});
+};
+
+auto tShadowNarrowBytes = nano::test("Canvas/ImageShadow/bytesOfASampleWide") = []
+{
+    checkShadowOfNoise(
+        {1,
+         3,
+         {0, 0, 6, 6},
+         Interpolation::low,
+         {132, 132, 132, 132, 132, 132, 0, 121, 121, 121, 121, 121, 121, 0,
+          58,  58,  58,  58,  58,  58,  0, 42,  42,  42,  42,  42,  42,  0,
+          5,   5,   5,   5,   5,   5,   0, 0,   0,   0,   0,   0,   0,   0},
+         {-1, 0, 0, 1, 7, 1}});
+};
+
+// 40 samples of this level in a column but for the brighter one in row 24.
+TestImage columnWithBrightRow24(const Rgba8& level, const Rgba8& bright)
+{
+    auto image = TestImage {1, 40};
+
+    for (auto row = 0; row < image.height; ++row)
+    {
+        const auto& pixel = row == 24 ? bright : level;
+
+        for (auto value: {pixel.r, pixel.g, pixel.b, pixel.a})
+            image.bytes.add(value);
+    }
+
+    return image;
+}
+
+auto tShadowKeepsRow = nano::test("Canvas/ImageShadow/keepsTheRowAboveTheClip") = []
+{
+    auto image = columnWithBrightRow24({100, 100, 100, 255}, {200, 200, 200, 255});
+    auto redsUnder = [&](double shadowAlpha)
+    {
+        auto canvas = ColorCanvas {4, 4};
+        canvas.setShadow({1000, 0}, 0, 0, 0, 0, shadowAlpha);
+        check(canvas.drawImage(image.view(), {0, -56, 4, 160}));
+        auto reds = Vector<int> {};
+
+        for (auto row = 0; row < 4; ++row)
+            reds.add(canvas.getBitmap().at(0, row).r);
+
+        return reds;
+    };
+
+    check(redsUnder(0.0) == Vector<int> {100, 100, 100, 100});
+    check(redsUnder(0.003) == Vector<int> {100, 100, 100, 100});
+    check(redsUnder(0.5) == Vector<int> {125, 106, 100, 100});
+    check(redsUnder(1.0) == Vector<int> {125, 106, 100, 100});
+};
+
+auto tShadowCropsRow = nano::test("Canvas/ImageShadow/castsWithoutFartherRows") = []
+{
+    auto image = columnWithBrightRow24({0, 0, 0, 100}, {0, 0, 0, 200});
+    auto canvas = ColorCanvas {16, 4};
+    canvas.setShadow({8, 0}, 0, 0, 0, 0);
+    check(canvas.drawImage(image.view(), {0, -115, 8, 320}));
+
+    for (const auto& pixel: canvas.getBitmap().pixels)
+        check(pixel.a == 100);
+};
+
+auto tShadowFar = nano::test("Canvas/ImageShadow/farOffsets") = []
+{
+    auto image = imageOf(1, 1, {backdrop});
+    auto far = ColorCanvas {8, 4};
+    far.setShadow({20'000, 20'000}, 0, 0, 0, 0);
+    check(far.drawImage(image.view(), {-19'998, -19'999, 1, 1}));
+    check(far.getBitmap().at(2, 2) == Rgba8 {0, 0, 0, 255});
+    check(far.getBitmap().at(3, 2) == nothing);
+
+    auto huge = ColorCanvas {8, 4};
+    huge.setShadow({20'000, 20'000}, 0, 0, 0, 0);
+    check(huge.drawImage(image.view(), {-1e9, -1e9, 2e9, 2e9}));
+
+    for (const auto& pixel: huge.getBitmap().pixels)
+        check(pixel == backdrop);
+};
 
 auto tProbeRotated = nano::test("Canvas/Image/probeRotated") = []
 {

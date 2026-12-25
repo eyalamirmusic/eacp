@@ -1,6 +1,7 @@
 """Image scenes for checking eacp-canvas's ColorCanvas against CoreGraphics.
 
-usage: MakeImageScenes.py scenes.txt seed [ratios|reductions|transforms]
+usage: MakeImageScenes.py scenes.txt seed
+           [ratios|reductions|transforms|shadows [transforms]]
 
 Upright images with interpolation default, none and low:
   "iw/<mode>/<i>"  destinations of whole pixels, 1:1, enlarged and reduced
@@ -23,6 +24,18 @@ With "transforms", only "ia/<kind>/<none|low|medium|high>/<i>", under a "ctm":
   thin              rotated, a side of 0.05 to 2 pixels, normal and copy
 Each draws one or two images over a random background through up to two clips,
 some in a layer. "<group>cov/.../<k>" draws the k-th one's clip coverage alone.
+With "shadows", only "is/<kind>/...", one upright image a scene with a shadow, through
+up to two clips, some in a layer, some scaled by a "ctm":
+  whole/<mode>/<i>    destinations of whole pixels, default, none and low
+  between/<mode>/<i>  sides between pixels, 2 pixels or more, default, none and low
+  reduced/<mode>/<i>  medium and high by turns, whole pixels and between them
+  thin/<i>            a side of 0.05 to 2 pixels, any quality, normal and copy
+  covering/<i>        unscaled between pixels, larger than all that casts, any quality
+With "shadows transforms", the same scenes with the images of "transforms", any quality:
+  <rotate|shear|mirror|quarter>/<unit|rect>/<mode>/<i>  over the unit square, all of
+                      the placement in the "ctm", or over another rect
+  thinrotate/<i>      rotated, a side of 0.05 to 2 pixels, normal and copy
+  coverturned/<i>     as "covering", mirrored or turned by quarters
 """
 import math
 import sys
@@ -340,9 +353,122 @@ def transforms(pick):
                  thin_rotation, 120, 90, (quality,))
 
 
+def shadow(rng):
+    dx, dy = rng.uniform(-25, 25), rng.uniform(-25, 25)
+    if rng.random() < 0.3:
+        dx, dy = round(dx), round(dy)
+    blur = rng.choice([0, 0, rng.uniform(0, 2), rng.uniform(0, 12),
+                       rng.randint(1, 8)])
+    return dx, dy, blur
+
+
+def covering(rng):
+    w, h = rng.randint(180, 260), rng.randint(170, 240)
+    command = ("noise", w, h, rng.getrandbits(32), rng.choice([0, 0, 1]))
+    return command, (-rng.uniform(55, 60), -rng.uniform(55, 60), float(w), float(h))
+
+
+def under_ctm(rng, rect):
+    """A scaling matrix and the rect it maps back onto `rect`."""
+    sx, sy = rng.choice([0.5, 1, 2]), rng.choice([0.5, 1, 2])
+    tx, ty = rng.randint(-9, 9), rng.randint(-9, 9)
+    x, y, w, h = rect
+    return (sx, 0, 0, sy, tx, ty), ((x - tx) / sx, (y - ty) / sy, w / sx, h / sy)
+
+
+def shadowed(pick, name, index, mode, make, width, height, qualities):
+    rng = pick.rng
+    scene(f"is/{name}", width, height, FORMATS[index % 2])
+    background(pick, width, height, *rng.choice([(4, 4), (8, 3), (width, 6)]))
+    clipping = clips(rng, width, height)
+    command, rect, *transform = make(rng)
+    in_layer = rng.random() < 0.2
+    emit_all(clipping)
+    emit("interpolation", rng.choice(qualities))
+    if in_layer:
+        emit("alpha", rng.choice([1.0, rng.random()]))
+        emit("layer")
+    emit("shadow", *shadow(rng), *pick.colour())
+    emit("blend", mode)
+    emit("alpha", rng.choice([1.0, 1.0, rng.random()]))
+    emit(*command)
+    if not transform and rng.random() < 0.2:
+        matrix, rect = under_ctm(rng, rect)
+        transform = [matrix]
+    for matrix in transform:
+        emit("ctm", *matrix)
+    emit("image", *rect)
+    if in_layer:
+        emit("endlayer")
+    scene(f"iscov/{name}/0", width, height, "alpha")
+    emit("fillcolor", 0, 0, 0, 1.0)
+    emit_all(clipping)
+    emit("fillrect", -1, -1, width + 2, height + 2)
+
+
+def shadows(pick):
+    every = (*QUALITIES, MEDIUM, HIGH)
+    for mode in MODES:
+        for i in range(40):
+            shadowed(pick, f"whole/{mode}/{i}", i, mode, whole, WIDTH, HEIGHT,
+                     QUALITIES)
+            shadowed(pick, f"between/{mode}/{i}", i, mode, fraction, WIDTH, HEIGHT,
+                     QUALITIES)
+            shadowed(pick, f"reduced/{mode}/{i}", i, mode,
+                     (reduction, reduction_between)[i // 4 % 2], 120, 90,
+                     ((MEDIUM, HIGH)[i // 2 % 2],))
+    for i in range(150):
+        mode = (0, COPY)[i // 2 % 2]
+        shadowed(pick, f"thin/{i}", i, mode, thin, WIDTH, HEIGHT, every)
+        shadowed(pick, f"covering/{i}", i, mode, covering, WIDTH, HEIGHT, every)
+
+
+def over_unit_square(make):
+    """The same image, its rect moved into the transform."""
+    def made(rng):
+        command, (x, y, w, h), (a, b, c, d, tx, ty) = make(rng)
+        matrix = (a * w, b * w, c * h, d * h,
+                  a * x + c * y + tx, b * x + d * y + ty)
+        return command, (0, 0, 1, 1), matrix
+    return made
+
+
+def covering_turned(rng):
+    command, (_, _, w, h) = covering(rng)
+    flip, linear = rng.choice([(-1, (1, 0)), (1, (-1, 0)), (1, (0, 1)),
+                               (-1, (0, -1))])
+    cos, sin = linear
+    matrix = flip * cos, flip * sin, -sin, cos
+    x, y = rng.uniform(28, 36), rng.uniform(20, 28)
+    a, b, c, d = matrix
+    return command, (-w / 2, -h / 2, w, h), (a, b, c, d, x, y)
+
+
+def transformed_shadows(pick):
+    every = (*QUALITIES, MEDIUM, HIGH)
+    kinds = {"rotate": rotation, "shear": sheared, "mirror": mirrored,
+             "quarter": quarter_turned}
+    for mode in MODES:
+        for kind, make in kinds.items():
+            for i in range(12):
+                shadowed(pick, f"{kind}/unit/{mode}/{i}", i, mode,
+                         over_unit_square(make), 120, 90, every)
+                shadowed(pick, f"{kind}/rect/{mode}/{i}", i, mode, make, 120, 90,
+                         every)
+    for i in range(150):
+        mode = (0, COPY)[i // 2 % 2]
+        shadowed(pick, f"thinrotate/{i}", i, mode, thin_rotation, 120, 90, every)
+        shadowed(pick, f"coverturned/{i}", i, mode, covering_turned, WIDTH, HEIGHT,
+                 every)
+
+
 def main(path, seed, *only):
     pick = Picker(seed)
-    if only == ("reductions",):
+    if only == ("shadows",):
+        shadows(pick)
+    elif only == ("shadows", "transforms"):
+        transformed_shadows(pick)
+    elif only == ("reductions",):
         reductions(pick)
     elif only == ("transforms",):
         transforms(pick)

@@ -16,6 +16,7 @@ double scaleOf(double size, int samples)
 {
     return (float) (size / samples);
 }
+} // namespace
 
 ImageAxis columnsOf(int width, int height, const Rect& rect)
 {
@@ -26,12 +27,6 @@ ImageAxis rowsOf(int width, int height, const Rect& rect)
 {
     return {height, rect.y, rect.height, scaleOf(rect.width, width)};
 }
-
-struct SampledRange
-{
-    int first = 0;
-    int last = 0;
-};
 
 SampledRange sampledBy(const Vector<ImageTap>& taps)
 {
@@ -45,7 +40,6 @@ SampledRange sampledBy(const Vector<ImageTap>& taps)
 
     return range;
 }
-} // namespace
 
 ImageAxis::ImageAxis(int samplesToUse,
                      double startToUse,
@@ -56,6 +50,7 @@ ImageAxis::ImageAxis(int samplesToUse,
     , wantedStart(startToUse)
     , start((float) startToUse)
     , scale(scaleOf(sizeToUse, samplesToUse))
+    , kept {0, samplesToUse}
 {
     auto inverseArea = 1.0 / product(scale, otherScale);
     samplesPerPixel = product(otherScale, inverseArea);
@@ -78,6 +73,18 @@ bool ImageAxis::isValid() const
 bool ImageAxis::startsInside(int pixel) const
 {
     return pixel < start && start < pixel + 1.0;
+}
+
+bool ImageAxis::endsBefore(int pixel) const
+{
+    return pixel + 1 > getEnd();
+}
+
+std::int64_t ImageAxis::positionWithinKept(int pixel) const
+{
+    auto keptStart = start + product(kept.first, scale) + startError;
+    return toPosition(product(pixel + 0.5, samplesPerPixel)
+                      - product(keptStart, samplesPerPixel));
 }
 
 bool ImageAxis::isWhole() const
@@ -126,25 +133,18 @@ Vector<ImageTap> ImageAxis::tapsFor(const std::array<int, 2>& pixels,
 {
     auto isFarReduced = samplesPerPixel >= leastNearestReduction;
     auto isNearest = quality == Interpolation::none || isFarReduced;
-    auto kept = cropsSamples ? rowsKeptFor(pixels) : SampleRange {0, samples};
-    auto keptStart = start + product(kept.first, scale) + startError;
-    auto firstWithin = product(pixels[0] + 0.5, samplesPerPixel)
-                       - product(keptStart, samplesPerPixel);
-    auto first = toPosition(kept.first) + toPosition(firstWithin);
+    auto first = toPosition(kept.first) + positionWithinKept(pixels[0]);
     auto step = toPosition(samplesPerPixel);
     auto taps = Vector<ImageTap> {};
     taps.reserve(pixels[1] - pixels[0]);
 
     for (auto pixel = pixels[0]; pixel < pixels[1]; ++pixel)
-        taps.add(tapAt(pixel, first + step * (pixel - pixels[0]), isNearest, kept));
+        taps.add(tapAt(pixel, first + step * (pixel - pixels[0]), isNearest));
 
     return taps;
 }
 
-ImageTap ImageAxis::tapAt(int pixel,
-                          std::int64_t position,
-                          bool isNearest,
-                          const SampleRange& kept) const
+ImageTap ImageAxis::tapAt(int pixel, std::int64_t position, bool isNearest) const
 {
     if (pixel + 1 > getEnd())
         return {samples - 1, samples - 1, 0};
@@ -187,7 +187,8 @@ ImageSampler::ImageSampler(const ImageView& imageToUse,
                            const Rect& rect,
                            double bottom,
                            Interpolation quality,
-                           const PixelBox& area)
+                           const PixelBox& area,
+                           const PixelBox& areaToKeep)
     : image(imageToUse, rect.width, rect.height, quality)
 {
     auto across = columnsOf(imageToUse.width, imageToUse.height, rect);
@@ -218,7 +219,8 @@ ImageSampler::ImageSampler(const ImageView& imageToUse,
         image.isReduced() && reducedAcross.isWhole() && reducedDown.isWhole();
 
     if (!image.isReduced())
-        reducedDown.cropToPixels();
+        reducedDown.cropToPixels(
+            down.pixelsWithin(areaToKeep.top, areaToKeep.bottom));
 
     columns = reducedAcross.tapsFor(columnRange, quality);
     rows = reducedDown.tapsFor(rowRange, quality);

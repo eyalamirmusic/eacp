@@ -96,7 +96,7 @@ its first run) from `EACP_CANVAS_HELDOUT_DIR`, both from
 h seed opaque`, `ramp w h` or `pixels w h rrggbbaa...` sets the current image,
 the first two computed alike by the oracle and `Common.h`; `interpolation n`
 takes `CGInterpolationQuality`'s number and `image x y w h` draws, under the `ctm`
-in force. An image with a shadow is unsupported. `ComputeColorCanvas` cases
+in force. `ComputeColorCanvas` cases
 skip image scenes. The groups are whole-pixel destinations, sides between
 pixels, sides at multiples of 1/256, sides under 2 pixels, and larger images.
 `probeRatios`, `probeHalves` and their held-out twins replay `i2-probe1` (seed
@@ -118,6 +118,65 @@ of each kind, and 84 with a side under 2 pixels. Each prints three lines a quali
 the pixels outside the images, which have to be exact, those inside, and those a
 side cuts through. The `bytesOf...` cases of rotated, sheared, mirrored and turned
 images hold recorded bytes.
+
+The image shadow cases (`Canvas/ImageShadow/...`) replay `s3-probe1` (seed 55001)
+from `EACP_CANVAS_HELDOUT_DIR`, written by `Oracle/MakeImageScenes.py` with
+`shadows` after the seed: one upright image a scene, under a shadow, clips, every
+mode and global alphas, compared where the clip's coverage matches. `probeWhole`,
+`probeBetween` and `probeReduced` have 40 scenes a mode each: whole-pixel
+destinations and sides between pixels at default, none and low, and medium and high.
+`probeThin` has 150 with a side under 2 pixels, `probeCovering` 150 of unscaled
+images between pixels that cover all that casts. It is a development set, bounded at
+what was measured: 0, 136, 509, 1,345 and 4,011 pixels differ, in 0, 5, 20, 45 and 8
+scenes. They are the shadow's and the image's own.
+
+`probeRotated`, `probeSheared`, `probeMirrored` and `probeQuarterTurns` of the same
+cases replay `s4-probe1` (seed 56001), written with `shadows transforms` after the
+seed: 2,988 scenes at any quality. Each kind has 12 scenes a mode over the unit
+square, all of the placement in the transform, and 12 over other rectangles, bounded
+apart. `probeThinRotated` has 150 with a side under 2 pixels, `probeCoveringTurned`
+150 of large unscaled images, mirrored or turned, between pixels. Also a development
+set. "Without" is the same scenes recorded and replayed without their shadows, whose
+misses the image drawn over the shadow keeps:
+
+| Group | Scenes that differ | Pixels | Worst | Without: scenes | Pixels | Worst |
+|---|---|---|---|---|---|---|
+| Rotated, unit square | 36 of 336 | 580 | 43 | 40 | 301 | 43 |
+| Rotated, other | 36 of 336 | 69 | 33 | 35 | 49 | 33 |
+| Sheared, unit square | 40 of 336 | 334 | 185 | 39 | 198 | 185 |
+| Sheared, other | 27 of 336 | 245 | 159 | 31 | 188 | 159 |
+| Mirrored, unit square | 5 of 336 | 3,213 | 14 | 7 | 3,321 | 252 |
+| Mirrored, other | 3 of 336 | 118 | 170 | 5 | 183 | 170 |
+| Turned, unit square | 2 of 336 | 24 | 1 | 3 | 84 | 51 |
+| Turned, other | 6 of 336 | 71 | 251 | 4 | 65 | 251 |
+| A side under 2 pixels | 76 of 150 | 3,624 | 205 | 73 | 1,907 | 205 |
+| Large, unscaled | 4 of 150 | 2,292 | 16 | 0 | 0 | 0 |
+
+The `heldOut...` twins of both replay `s3-heldout1` (seed 661207) and `s4-heldout1`
+(seed 662311), with the same scenes a kind, recorded after the last code change and
+bounded at their first run. What makes these scenes differ has not been looked into:
+
+| Group | Scenes that differ, development | Held out | Pixels, development | Held out | Worst, development | Held out |
+|---|---|---|---|---|---|---|
+| Whole pixels | 0 of 1,120 | 2 | 0 | 30 | 0 | 84 |
+| Between pixels | 5 of 1,120 | 3 | 136 | 103 | 148 | 183 |
+| Reduced | 20 of 1,120 | 21 | 509 | 675 | 6 | 50 |
+| Thin | 45 of 150 | 44 | 1,345 | 1,635 | 200 | 147 |
+| Covering | 8 of 150 | 13 | 4,011 | 12,739 | 13 | 236 |
+| Rotated, unit square | 36 of 336 | 54 | 580 | 194 | 43 | 210 |
+| Rotated, other | 36 of 336 | 34 | 69 | 66 | 33 | 46 |
+| Sheared, unit square | 40 of 336 | 31 | 334 | 161 | 185 | 220 |
+| Sheared, other | 27 of 336 | 32 | 245 | 245 | 159 | 253 |
+| Mirrored, unit square | 5 of 336 | 3 | 3,213 | 86 | 14 | 97 |
+| Mirrored, other | 3 of 336 | 1 | 118 | 9 | 170 | 1 |
+| Turned, unit square | 2 of 336 | 4 | 24 | 52 | 1 | 85 |
+| Turned, other | 6 of 336 | 4 | 71 | 184 | 251 | 255 |
+| A side under 2 pixels | 76 of 150 | 82 | 3,624 | 6,732 | 205 | 231 |
+| Large, unscaled | 4 of 150 | 6 | 2,292 | 3,562 | 16 | 5 |
+
+The `bytesOf...` cases and `bytesBetweenPixels`, `bytesAtWholePixels` hold recorded
+bytes of the shadow, and `farOffsets`, `keepsTheRowAboveTheClip` and `castsWithoutFartherRows`, the last two on
+the rows cropped away, need no recordings either.
 
 The layer cases (`Canvas/Layer/...`) also replay `l1-probe1` (every mode,
 seed 40961, exact) and `l1-heldout2` (random nested layers, and gradients in

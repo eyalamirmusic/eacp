@@ -18,11 +18,19 @@ public:
                           const Rect& rect,
                           const Transform& toBitmap);
 
+    // The box around the pixels of the area the image touches by more than
+    // `leastReach`, a part of a pixel.
+    static PixelBox pixelBoxOf(const Rect& rect,
+                               const Transform& toBitmap,
+                               const PixelBox& area,
+                               double leastReach = 0.0);
+
     TransformedImageSampler(const ImageView& imageToUse,
                             const Rect& rect,
                             const Transform& toBitmap,
                             Interpolation quality,
-                            const PixelBox& area);
+                            const PixelBox& area,
+                            double leastReachToUse = 0.0);
 
     // The box around the pixels of the area the image touches.
     const PixelBox& getPixelBox() const { return box; }
@@ -35,7 +43,7 @@ public:
     Rgba8 at(int x) const;
     int coverageAt(int x) const;
 
-private:
+protected:
     // How the position along one side of the image changes over the pixels.
     struct Axis
     {
@@ -49,9 +57,14 @@ private:
         void startAt(const PixelBox& box);
         void setRow(int row, const PixelBox& box);
 
-        // How much of the pixel lies between the image's ends along this axis.
+        // How much of the pixel lies between the image's ends along this axis, and
+        // the same as it is drawn, a little less where partial.
+        double exactShareAt(int x) const;
         double shareAt(int x) const;
         bool isFullAt(int x) const;
+
+        // In samples with 32 bits of fraction.
+        std::int64_t positionAt(int x) const;
         ImageTap tapAt(int x) const;
 
         // The end sample alone, where an end of the image cuts through the pixel.
@@ -93,13 +106,15 @@ private:
         Point origin;
     };
 
-    void findCorners(const Rect& rect, const Transform& toBitmap);
-    void findPixelBox(const PixelBox& area);
+    static std::array<Point, 4> cornersOf(const Rect& rect,
+                                          const Transform& toBitmap);
     std::array<int, 2> columnsTouchedIn(int row) const;
+    bool isFull(int x) const { return x >= fullColumns[0] && x < fullColumns[1]; }
     void reduce(ImageRows& reduced);
     Rgba8 sampleAt(int column, int row) const;
 
     ImageView image;
+    double leastReach = 0.0;
     std::array<Point, 4> corners;
     PixelBox box;
     Axis across;
