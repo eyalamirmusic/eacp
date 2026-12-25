@@ -2,8 +2,9 @@
 #include "CallAfter.h"
 #include "Thread.h"
 #include "EventLoopWait-Linux.h"
+#include "MainThread.h"
 #include "Mutex.h"
-#include "ThreadUtils-Linux.h"
+#include "ThreadUtils.h"
 #include "../App/Shutdown.h"
 #include "../Platform/Platform.h"
 #include "../Utils/Environment.h"
@@ -457,7 +458,7 @@ void pumpEventLoop()
 
 void EventLoop::run()
 {
-    initMainThread();
+    Detail::setCurrentThreadAsMain();
 
     auto& loop = getLoop();
     loop.running = true;
@@ -479,7 +480,7 @@ void EventLoop::run()
 
 bool EventLoop::runFor(Time::MS timeout)
 {
-    initMainThread();
+    Detail::setCurrentThreadAsMain();
 
     auto& loop = getLoop();
     auto wasRunning = loop.running.exchange(true);
@@ -637,7 +638,7 @@ bool isEventLoopRunning()
 
 void attachCurrentThreadAsMain()
 {
-    initMainThread();
+    Detail::setCurrentThreadAsMain();
 
     auto& loop = getLoop();
     loop.hosted = true;

@@ -61,6 +61,21 @@ auto tRunsOnAnotherThread = test("Thread/bodyRunsOnAnotherThread") = []
     check(!thread.isJoinable());
 };
 
+bool workerThinksItIsMain()
+{
+    auto onMain = true;
+    auto worker = Thread {[&] { onMain = eacp::Threads::isMainThread(); }};
+    worker.join();
+    return onMain;
+}
+
+auto tOnlyMainIsMain = test("Thread/onlyTheMainThreadIsTheMainThread") = []
+{
+    check(!workerThinksItIsMain());
+    check(eacp::Threads::isMainThread());
+    check(!workerThinksItIsMain());
+};
+
 auto tConstructorStarts = test("Thread/constructorStartsTheBody") = []
 {
     auto ran = std::atomic<bool> {false};

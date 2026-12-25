@@ -1,18 +1,12 @@
 #include "ThreadUtils.h"
+#include "MainThread.h"
 #include "WebThreadMode-Web.h"
-
-#include <cassert>
 
 namespace eacp::Threads
 {
-bool isMainThread()
+bool Detail::isDefaultMainThread()
 {
     return WebThreadMode::isMainThread();
-}
-
-void assertMainThread()
-{
-    assert(isMainThread());
 }
 
 void setCurrentThreadName(std::string_view) {}

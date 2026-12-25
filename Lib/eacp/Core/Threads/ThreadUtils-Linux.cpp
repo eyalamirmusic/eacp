@@ -1,8 +1,8 @@
-#include "ThreadUtils-Linux.h"
+#include "ThreadUtils.h"
+#include "MainThread.h"
 #include "ThreadRealtime.h"
 #include "../Utils/Common.h"
 
-#include <atomic>
 #include <pthread.h>
 #include <sched.h>
 
@@ -15,27 +15,9 @@ namespace eacp::Threads
 {
 static const pthread_t initialMainThreadId = pthread_self();
 
-static std::atomic<pthread_t> mainThreadId {};
-static std::atomic<bool> mainThreadInitialized {false};
-
-void initMainThread()
+bool Detail::isDefaultMainThread()
 {
-    mainThreadId.store(pthread_self(), std::memory_order_relaxed);
-    mainThreadInitialized.store(true, std::memory_order_release);
-}
-
-bool isMainThread()
-{
-    auto self = pthread_self();
-    if (mainThreadInitialized.load(std::memory_order_acquire))
-        return pthread_equal(self, mainThreadId.load(std::memory_order_relaxed))
-               != 0;
-    return pthread_equal(self, initialMainThreadId) != 0;
-}
-
-void assertMainThread()
-{
-    assert(isMainThread() && "Must be accessed from Main Thread");
+    return pthread_equal(pthread_self(), initialMainThreadId) != 0;
 }
 
 void setCurrentThreadName(std::string_view name)

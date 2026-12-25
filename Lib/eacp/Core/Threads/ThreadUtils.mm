@@ -1,4 +1,5 @@
 #include "ThreadUtils.h"
+#include "MainThread.h"
 #include "ThreadRealtime.h"
 #import <Foundation/Foundation.h>
 
@@ -9,14 +10,9 @@
 
 namespace eacp::Threads
 {
-bool isMainThread()
+bool Detail::isDefaultMainThread()
 {
-    return [NSThread isMainThread];
-}
-
-void assertMainThread()
-{
-    assert(isMainThread() && "Must be accessed from Main Thread");
+    return pthread_main_np() != 0;
 }
 
 void setCurrentThreadName(std::string_view name)

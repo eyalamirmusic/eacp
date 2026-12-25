@@ -1,11 +1,11 @@
 #include "../Utils/WinInclude.h"
 
 #include "ThreadUtils-Windows.h"
+#include "MainThread.h"
 #include "../Utils/Singleton.h"
 #include "../Utils/Strings.h"
 
 #include <atomic>
-#include <cassert>
 #include <crtdbg.h>
 #include <cstdlib>
 
@@ -14,7 +14,7 @@ namespace eacp::Threads
 
 struct MainThreadState
 {
-    std::atomic<DWORD> mainThreadId {GetCurrentThreadId()};
+    const DWORD initialThreadId = GetCurrentThreadId();
     std::atomic<bool> keepsWindowsErrorReportingOn {false};
 };
 
@@ -25,9 +25,9 @@ static MainThreadState& getMainThreadState()
 
 [[maybe_unused]] static MainThreadState& mainThreadStateInit = getMainThreadState();
 
-void setCurrentThreadAsMainFallback()
+bool Detail::isDefaultMainThread()
 {
-    getMainThreadState().mainThreadId = GetCurrentThreadId();
+    return GetCurrentThreadId() == getMainThreadState().initialThreadId;
 }
 
 UINT getMainThreadErrorMode()
@@ -59,20 +59,10 @@ void initMainThread()
     _set_abort_behavior(_WRITE_ABORT_MSG, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 #endif
 
-    getMainThreadState().mainThreadId = GetCurrentThreadId();
+    Detail::setCurrentThreadAsMain();
 }
 
 void shutdownMainThread() {}
-
-bool isMainThread()
-{
-    return GetCurrentThreadId() == getMainThreadState().mainThreadId.load();
-}
-
-void assertMainThread()
-{
-    assert(isMainThread() && "Must be accessed from Main Thread");
-}
 
 void setCurrentThreadName(std::string_view name)
 {

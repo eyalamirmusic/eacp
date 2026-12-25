@@ -9,9 +9,6 @@ namespace eacp::Threads
 
 void initMainThread();
 
-// Re-seeds the main-thread identity to the calling thread.
-void setCurrentThreadAsMainFallback();
-
 // Clears SEM_NOGPFAULTERRORBOX, and keeps initMainThread from setting it, so
 // the crash reporter sees fast-fail and heap-corruption crashes.
 void keepWindowsErrorReportingOn();
