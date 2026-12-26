@@ -47,6 +47,7 @@ endif ()
 if (NOT IOS)
     target_sources(eacp-graphics PRIVATE
             Helpers/SystemTextSize-Default.cpp
+            View/EditMenu-Default.cpp
             Window/SystemChrome-Default.cpp)
 endif ()
 
@@ -89,6 +90,7 @@ if (APPLE)
                 Image/ClipboardImage-iOS.mm
                 Menu/Menu-iOS.mm
                 Tray/TrayIcon-iOS.mm
+                View/EditMenu-iOS.mm
                 View/FileDrop-iOS.mm
                 View/View-iOS.mm
                 Window/Display-iOS.mm

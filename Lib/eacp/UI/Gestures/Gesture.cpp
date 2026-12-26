@@ -59,6 +59,16 @@ bool Gesture::isEnabled() const
     return enabled;
 }
 
+void Gesture::setTouchOnly(bool shouldTakeOnlyTouches)
+{
+    touchOnly = shouldTakeOnlyTouches;
+}
+
+bool Gesture::isTouchOnly() const
+{
+    return touchOnly;
+}
+
 bool Gesture::isActive() const
 {
     return state == State::active;

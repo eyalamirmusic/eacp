@@ -422,6 +422,17 @@ TextEditor::TextEditor(std::string textToUse)
     caret = (int) text.size();
     selectionStart = caret;
     reportedSelection = {selectionStart, caret};
+
+    longPress.setTouchOnly(true);
+    longPress.onLongPress = [this](const LongPressEvent& event)
+    {
+        if (event.phase != GesturePhase::began)
+            return;
+
+        grabKeyboardFocus();
+        selectWordAt(event.position);
+        openEditMenu();
+    };
 }
 
 const Font& TextEditor::fontToDrawIn() const
@@ -555,6 +566,7 @@ void TextEditor::changeText(const TextChange& change)
 {
     applyTo(text, change);
     shownTextChanged = true;
+    closeEditMenu();
 }
 
 void TextEditor::setText(std::string newText, bool notify)
@@ -921,6 +933,7 @@ void TextEditor::reportSelectionChange()
         return;
 
     reportedSelection = current;
+    closeEditMenu();
     onSelectionChange();
 }
 
@@ -1319,6 +1332,7 @@ void TextEditor::changeScroll(Point newPosition)
         return;
 
     scrollPosition = newPosition;
+    closeEditMenu();
     repaint();
     onScroll(scrollPosition);
 }
@@ -1489,7 +1503,10 @@ int TextEditor::positionInLine(int line, float x) const
 void TextEditor::mouseDown(const MouseEvent& event)
 {
     if (event.fromTouch)
+    {
+        touchBeganFocused = hasKeyboardFocus();
         return;
+    }
 
     grabKeyboardFocus();
 
@@ -1510,7 +1527,197 @@ void TextEditor::mouseUp(const MouseEvent& event)
         return;
 
     grabKeyboardFocus();
-    moveCaret(positionAt(event.position), false);
+
+    if (event.clickCount == 2)
+    {
+        selectWordAt(event.position);
+        openEditMenu();
+        return;
+    }
+
+    const auto* owner = getHost();
+    const auto menuWasOpen = owner != nullptr && owner->didPressFindEditMenuOpen();
+    const auto isOnSelection = touchBeganFocused && isOverSelection(event.position);
+
+    if (!isOnSelection || menuWasOpen)
+        moveCaret(positionAt(event.position), false);
+
+    if (touchBeganFocused && !(isOnSelection && menuWasOpen))
+        openEditMenu();
+}
+
+bool TextEditor::isOverSelection(Point point) const
+{
+    auto selected = selectionOnLine(lineAtHeight(point.y));
+
+    if (!selected.has_value())
+        return false;
+
+    if (!laysOutLines())
+    {
+        selected->y = 0.f;
+        selected->h = getHeight();
+    }
+
+    return selected->contains(point);
+}
+
+TextEditor::SelectionEnds TextEditor::wordAt(int position) const
+{
+    const auto size = (int) text.size();
+
+    if (!passwordCharacter.empty())
+        return {0, size};
+
+    const auto isAt = [&](int index, auto&& matches)
+    { return index >= 0 && index < size && matches(text[(std::size_t) index]); };
+
+    const auto runAround = [&](auto&& matches)
+    {
+        auto run = SelectionEnds {position, position};
+
+        while (isAt(run.anchor - 1, matches))
+            --run.anchor;
+
+        while (isAt(run.caret, matches))
+            ++run.caret;
+
+        return run;
+    };
+
+    const auto word = runAround(isWordByte);
+
+    if (word.anchor != word.caret)
+        return word;
+
+    return runAround([](char byte) { return !isWordByte(byte) && byte != '\n'; });
+}
+
+void TextEditor::selectWordAt(Point point)
+{
+    const auto word = wordAt(positionAt(point).position);
+    setSelection(word.anchor, word.caret);
+}
+
+void TextEditor::openEditMenu()
+{
+    auto* owner = getHost();
+
+    if (owner == nullptr || !hasKeyboardFocus())
+        return;
+
+    auto self = SafePointer<TextEditor> {this};
+
+    owner->showEditMenu(
+        {.target = [self]
+         { return self.get() != nullptr ? self->editMenuTarget() : Rect {}; },
+         .actions = availableEditActions(),
+         .onAction =
+             [self](eacp::Graphics::EditAction action)
+         {
+             if (self.get() != nullptr)
+                 self->perform(action);
+         }});
+}
+
+void TextEditor::closeEditMenu()
+{
+    if (hasKeyboardFocus())
+        getHost()->hideEditMenu();
+}
+
+Vector<eacp::Graphics::EditAction> TextEditor::availableEditActions() const
+{
+    using eacp::Graphics::EditAction;
+
+    auto actions = Vector<EditAction> {};
+
+    const auto showsText = passwordCharacter.empty();
+    const auto selected = selectionRight() - selectionLeft();
+
+    if (selected > 0 && showsText && !readOnly)
+        actions.add(EditAction::Cut);
+
+    if (selected > 0 && showsText)
+        actions.add(EditAction::Copy);
+
+    if (!readOnly && Clipboard::hasText())
+        actions.add(EditAction::Paste);
+
+    if (selected < (int) text.size())
+        actions.add(EditAction::SelectAll);
+
+    return actions;
+}
+
+void TextEditor::perform(eacp::Graphics::EditAction action)
+{
+    using eacp::Graphics::EditAction;
+
+    switch (action)
+    {
+        case EditAction::Cut:
+            cut();
+            break;
+        case EditAction::Copy:
+            copy();
+            break;
+        case EditAction::Paste:
+            paste();
+            break;
+        case EditAction::SelectAll:
+            selectAll();
+            openEditMenu();
+            break;
+    }
+}
+
+Rect TextEditor::editMenuTarget() const
+{
+    const auto* owner = getHost();
+
+    if (owner == nullptr)
+        return {};
+
+    auto target = std::optional<Rect> {};
+    const auto linesInView = visibleLines();
+
+    for (auto line = linesInView.first; line < linesInView.end; ++line)
+    {
+        const auto selected = selectionOnLine(line);
+
+        if (!selected.has_value())
+            continue;
+
+        if (!target.has_value())
+        {
+            target = selected;
+            continue;
+        }
+
+        const auto left = std::min(target->x, selected->x);
+        const auto top = std::min(target->y, selected->y);
+
+        target = Rect {left,
+                       top,
+                       std::max(target->right(), selected->right()) - left,
+                       std::max(target->bottom(), selected->bottom()) - top};
+    }
+
+    const auto shown = target.value_or(caretRect());
+    const auto clip = textClip();
+
+    const auto left = std::clamp(shown.x, clip.x, std::max(clip.x, clip.right()));
+    const auto top = std::clamp(shown.y, clip.y, std::max(clip.y, clip.bottom()));
+    const auto right = std::clamp(shown.right(), left, std::max(left, clip.right()));
+    const auto bottom =
+        std::clamp(shown.bottom(), top, std::max(top, clip.bottom()));
+
+    const auto rootBounds = owner->getRootBounds();
+    const auto origin =
+        localPointToRoot({left, top}) + Point {rootBounds.x, rootBounds.y};
+
+    return {origin.x, origin.y, right - left, bottom - top};
 }
 
 bool TextEditor::mouseWheelMove(const MouseEvent& event)
@@ -1552,6 +1759,31 @@ void TextEditor::focusLost()
     onFocusChange(false);
 }
 
+void TextEditor::cut()
+{
+    copy();
+
+    if (!readOnly && (!hasSelection() || allowsEdit(EditKind::Cut, {})))
+        replaceSelection({}, UndoRun::None);
+}
+
+void TextEditor::copy() const
+{
+    if (hasSelection())
+        Clipboard::copyText(getSelectedText());
+}
+
+void TextEditor::paste()
+{
+    if (readOnly || !Clipboard::hasText())
+        return;
+
+    const auto pasted = withLineEndingsToKeep(Clipboard::getText());
+
+    if (allowsEdit(EditKind::Paste, pasted))
+        replaceSelection(pasted, UndoRun::None);
+}
+
 bool TextEditor::handleClipboardKey(const KeyEvent& event)
 {
     if (!isShortcutModifier(event.modifiers))
@@ -1565,28 +1797,21 @@ bool TextEditor::handleClipboardKey(const KeyEvent& event)
         return true;
     }
 
-    if (pressed == "c" || pressed == "x")
+    if (pressed == "c")
     {
-        if (hasSelection())
-            Clipboard::copyText(getSelectedText());
+        copy();
+        return true;
+    }
 
-        if (pressed == "x" && !readOnly
-            && (!hasSelection() || allowsEdit(EditKind::Cut, {})))
-            replaceSelection({}, UndoRun::None);
-
+    if (pressed == "x")
+    {
+        cut();
         return true;
     }
 
     if (pressed == "v")
     {
-        if (!readOnly && Clipboard::hasText())
-        {
-            auto pasted = withLineEndingsToKeep(Clipboard::getText());
-
-            if (allowsEdit(EditKind::Paste, pasted))
-                replaceSelection(pasted, UndoRun::None);
-        }
-
+        paste();
         return true;
     }
 
@@ -1871,7 +2096,8 @@ void TextEditor::paintText(Graphics& g) const
         g.setColour(accentColour.withAlpha(0.35f));
 
         for (auto line = linesInView.first; line < linesInView.end; ++line)
-            paintSelection(g, line);
+            if (const auto selected = selectionOnLine(line))
+                g.fillRect(*selected);
     }
 
     g.setColour(showsPlaceholder() ? theme.get(ThemeKeys::dimText)
@@ -1888,16 +2114,22 @@ void TextEditor::paintText(Graphics& g) const
     if (line < linesInView.first || line >= linesInView.end)
         return;
 
-    const auto placed = placeLine(line);
-
     g.setColour(accentColour);
-    g.fillRect({caretLeftWithinClip(placed.left + xInLine(line, caret)),
-                placed.caret.top,
-                caretWidth,
-                placed.caret.height});
+    g.fillRect(caretRect());
 }
 
-void TextEditor::paintSelection(Graphics& g, int line) const
+Rect TextEditor::caretRect() const
+{
+    const auto line = caretLine();
+    const auto placed = placeLine(line);
+
+    return {caretLeftWithinClip(placed.left + xInLine(line, caret)),
+            placed.caret.top,
+            caretWidth,
+            placed.caret.height};
+}
+
+std::optional<Rect> TextEditor::selectionOnLine(int line) const
 {
     const auto range = lineRange(line);
     const auto start = std::max(selectionLeft(), range.start);
@@ -1906,17 +2138,17 @@ void TextEditor::paintSelection(Graphics& g, int line) const
                               && start <= range.end && selectionRight() > range.end;
 
     if (start >= end && !takesNewline)
-        return;
+        return {};
 
     const auto placed = placeLine(line);
     const auto left = xInLine(line, start);
     const auto width = xInLine(line, end) - left;
     const auto newlineWidth = takesNewline ? measureText(" ", fontToDrawIn()) : 0.f;
 
-    g.fillRect({placed.left + left,
-                placed.selection.top,
-                width + newlineWidth,
-                placed.selection.height});
+    return Rect {placed.left + left,
+                 placed.selection.top,
+                 width + newlineWidth,
+                 placed.selection.height};
 }
 
 void TextEditor::paintLine(Graphics& g, int line) const

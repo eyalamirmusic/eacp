@@ -48,6 +48,10 @@ public:
     void setEnabled(bool shouldBeEnabled);
     bool isEnabled() const;
 
+    // Off by default; on, a host never offers it a press of the mouse.
+    void setTouchOnly(bool shouldTakeOnlyTouches);
+    bool isTouchOnly() const;
+
     // Asked as the gesture would be recognised, its getters already describing
     // it; false sits out the rest of the press.
     std::function<bool()> shouldBegin = [] { return true; };
@@ -139,6 +143,7 @@ private:
     Vector<Tracked> pointers;
     State state = State::idle;
     bool enabled = true;
+    bool touchOnly = false;
 
     std::shared_ptr<bool> lifetime = std::make_shared<bool>(true);
 };

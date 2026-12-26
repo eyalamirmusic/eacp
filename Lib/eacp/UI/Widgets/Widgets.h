@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Component/Component.h"
+#include "../Gestures/Gestures.h"
 #include "EditorLines.h"
 #include "ThemeKeys.h"
 #include "TouchScroller.h"
@@ -111,7 +112,7 @@ private:
 
 // Editable text, a single line by default. No input methods or right-to-left
 // text.
-class TextEditor final : public Component
+class TextEditor : public Component
 {
 public:
     explicit TextEditor(std::string textToUse = {});
@@ -227,6 +228,12 @@ public:
     bool hasSelection() const;
     std::string getSelectedText() const;
 
+    // What the clipboard keys do. cut and paste ask onBeforeEdit, which may delete
+    // the editor. A password's characters are copied as typed.
+    void cut();
+    void copy() const;
+    void paste();
+
     enum class EditKind
     {
         Typing,
@@ -276,7 +283,8 @@ public:
 
     bool keyDown(const KeyEvent& event) override;
 
-    // A touch focuses the editor when it lifts, and only if it was a tap.
+    // A touch focuses the editor when it lifts, and only if it was a tap. How it
+    // selects and opens the edit menu: README.md, "Text editing".
     void mouseDown(const MouseEvent& event) override;
     void mouseDrag(const MouseEvent& event) override;
     void mouseUp(const MouseEvent& event) override;
@@ -468,8 +476,23 @@ private:
 
     void paintText(Graphics& g) const;
     void paintScrollbar(Graphics& g) const;
-    void paintSelection(Graphics& g, int line) const;
     void paintLine(Graphics& g, int line) const;
+
+    // Empty when nothing on the line is selected.
+    std::optional<Rect> selectionOnLine(int line) const;
+    Rect caretRect() const;
+
+    bool isOverSelection(Point point) const;
+    SelectionEnds wordAt(int position) const;
+    void selectWordAt(Point point);
+
+    void openEditMenu();
+    void closeEditMenu();
+    Vector<eacp::Graphics::EditAction> availableEditActions() const;
+    void perform(eacp::Graphics::EditAction action);
+
+    // In the coordinates of the host's view.
+    Rect editMenuTarget() const;
 
     bool handleClipboardKey(const KeyEvent& event);
     bool handleShortcutKey(const KeyEvent& event);
@@ -532,6 +555,9 @@ private:
     bool wrapsLines = true;
     bool readOnly = false;
     bool drawsFrame = true;
+
+    bool touchBeganFocused = false;
+    LongPressGesture longPress {*this};
 };
 
 // A vertical slider runs bottom to top.
