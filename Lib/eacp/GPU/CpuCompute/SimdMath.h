@@ -19,6 +19,12 @@ void log10(Word* out, const Word* in, int count);
 void pow(Word* out, const Word* base, const Word* exponent, int count);
 void atan2(Word* out, const Word* y, const Word* x, int count);
 
+// Lanes::minimum and Lanes::maximum, bit for bit, except that on ARM a signalling
+// NaN gives a quiet NaN.
+void minimum(Word* out, const Word* a, const Word* b, int count);
+void maximum(Word* out, const Word* a, const Word* b, int count);
+void clamp(Word* out, const Word* x, const Word* low, const Word* high, int count);
+
 // Detects the CPU, which may lock the first time. Call before a realtime thread
 // evaluates a row; constructing a Plan does.
 void selectKernels();

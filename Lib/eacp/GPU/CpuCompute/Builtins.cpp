@@ -37,7 +37,7 @@ float builtinSign(float x)
 
 float builtinClamp(float x, float low, float high)
 {
-    return std::fmin(std::fmax(x, low), high);
+    return Lanes::minimum(Lanes::maximum(x, low), high);
 }
 
 float builtinSmoothstep(float edge0, float edge1, float x)
@@ -168,6 +168,16 @@ void builtinZipRows(const Context& context,
                  context.operand(node, 0, component),
                  context.operand(node, 1, component),
                  context.computedLanes);
+}
+
+void builtinClampRows(const Context& context, const Plan::Node& node)
+{
+    for (auto component = 0; component < node.components; ++component)
+        SimdMath::clamp(context.lanes(node, component),
+                        context.operand(node, 0, component),
+                        context.operand(node, 1, component),
+                        context.operand(node, 2, component),
+                        context.computedLanes);
 }
 
 void builtinUnaryMath(const Context& context, const Plan::Node& node)
@@ -855,13 +865,11 @@ void evaluateCall(const Context& context, const Plan::Node& node)
             return;
 
         case Op::MinF:
-            builtinZip(
-                context, node, [](float a, float b) { return std::fmin(a, b); });
+            builtinZipRows(context, node, SimdMath::minimum);
             return;
 
         case Op::MaxF:
-            builtinZip(
-                context, node, [](float a, float b) { return std::fmax(a, b); });
+            builtinZipRows(context, node, SimdMath::maximum);
             return;
 
         case Op::MinU:
@@ -903,7 +911,7 @@ void evaluateCall(const Context& context, const Plan::Node& node)
             return;
 
         case Op::Clamp:
-            builtinZip3(context, node, builtinClamp);
+            builtinClampRows(context, node);
             return;
 
         case Op::Mix:

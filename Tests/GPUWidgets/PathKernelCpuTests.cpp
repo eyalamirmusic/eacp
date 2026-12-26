@@ -1,5 +1,5 @@
 #include "CpuPathKernels.h"
-#include "PathShapes.h"
+#include "PathScenes.h"
 
 #include <eacp/GPUWidgets/Path/BackdropKernels.h>
 
@@ -32,81 +32,17 @@ using namespace eacp::GPUWidgets;
 
 namespace
 {
+using cpu::gather;
+using cpu::Scene;
+using cpu::scenes;
 using cpu::UInts;
 using cpu::untouched;
-using Graphics::Rect;
 
 constexpr auto untouchedFloat = -12345.f;
 
 // Past the end of every array a stage writes, so a guard that let a thread
 // through shows as a changed element rather than a write nobody reads.
 constexpr auto pad = 5;
-
-struct SceneEntry
-{
-    Path path;
-    FillRule rule = FillRule::NonZero;
-    float scale = 2.f;
-};
-
-// CoverageBatch::add and upload, gathered by hand so both sides get the arrays
-// and the sizes rather than the batch's private buffers.
-struct Scene
-{
-    Vector<float> segments;
-    Vector<float> records;
-    Vector<float> segmentStarts;
-    Vector<float> scanStarts;
-
-    int paths = 0;
-    int cells = 0;
-    int tiles = 0;
-    int entries = 0;
-    int scanRows = 0;
-
-    int segmentCount() const { return segments.size() / 4; }
-    int tileSlots() const { return tiles + 1; }
-};
-
-Scene gather(const Vector<SceneEntry>& entries)
-{
-    auto scene = Scene {};
-
-    for (const auto& entry: entries)
-    {
-        auto rasterizer = PathRasterizer {};
-        rasterizer.setScale(entry.scale);
-        rasterizer.setPath(entry.path, entry.rule);
-
-        if (rasterizer.isEmpty())
-            continue;
-
-        scene.segmentStarts.add((float) scene.segmentCount());
-        scene.scanStarts.add((float) scene.scanRows);
-
-        scene.records.add((float) scene.cells);
-        scene.records.add((float) rasterizer.getCoverageWidth());
-        scene.records.add((float) rasterizer.getCoverageHeight());
-        scene.records.add((float) scene.tiles);
-        scene.records.add(entry.rule == FillRule::EvenOdd ? 1.f : 0.f);
-        scene.records.add(0.f);
-        scene.records.add(0.f);
-        scene.records.add(0.f);
-
-        for (auto value: rasterizer.getSegments())
-            scene.segments.add(value);
-
-        scene.cells += rasterizer.getCellCount();
-        scene.tiles += rasterizer.getTileCount();
-        scene.entries += rasterizer.getEntryBound();
-        scene.scanRows += rasterizer.getCoverageHeight();
-        ++scene.paths;
-    }
-
-    scene.segmentStarts.add((float) scene.segmentCount());
-    scene.scanStarts.add((float) scene.scanRows);
-    return scene;
-}
 
 // What every stage left, in the order they ran.
 struct Stages
@@ -298,56 +234,6 @@ Stages runOnGpu(const Scene& scene)
 }
 
 // ------------------------------------------------------------------ the scenes
-
-// The batches CoverageBatchTests draws: mixed sizes and rules, backdrops of very
-// different areas, and enough paths that the search has somewhere to go wrong.
-Vector<SceneEntry> mixedBatch()
-{
-    using namespace shapes;
-
-    auto entries = Vector<SceneEntry> {};
-    entries.add({star({0.f, 0.f, 40.f, 40.f}, 5), FillRule::NonZero, 2.f});
-    entries.add({ellipse({0.f, 0.f, 220.f, 130.f}), FillRule::NonZero, 2.f});
-    entries.add({roundedRect({0.f, 0.f, 64.f, 90.f}, 12.f), FillRule::NonZero, 2.f});
-    entries.add({star({0.f, 0.f, 150.f, 150.f}, 7), FillRule::EvenOdd, 2.f});
-    return entries;
-}
-
-Vector<SceneEntry> veryDifferentBackdrops()
-{
-    using namespace shapes;
-
-    auto entries = Vector<SceneEntry> {};
-    entries.add({ellipse({0.f, 0.f, 700.f, 460.f}), FillRule::NonZero, 2.f});
-    entries.add({star({0.f, 0.f, 36.f, 36.f}, 9), FillRule::EvenOdd, 2.f});
-    entries.add({ellipse({0.f, 0.f, 640.f, 420.f}), FillRule::EvenOdd, 2.f});
-    return entries;
-}
-
-Vector<SceneEntry> manyPaths()
-{
-    auto entries = Vector<SceneEntry> {};
-
-    for (auto i = 0; i < 24; ++i)
-    {
-        auto size = 24.f + (float) (i % 6) * 11.f;
-        auto rule = (i % 3) == 0 ? FillRule::EvenOdd : FillRule::NonZero;
-
-        entries.add({shapes::star({0.f, 0.f, size, size}, 5 + i % 4), rule, 2.f});
-    }
-
-    return entries;
-}
-
-struct Named
-{
-    const char* name;
-    Vector<SceneEntry> (*entries)();
-};
-
-const auto scenes = std::array {Named {"mixed", mixedBatch},
-                                Named {"backdrops", veryDifferentBackdrops},
-                                Named {"many", manyPaths}};
 
 // Both sides over every scene, with the stage the case is about checked by
 // `compare`. The CPU always runs and `checkCpu` sees it whether or not a device

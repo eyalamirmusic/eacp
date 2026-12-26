@@ -1,13 +1,13 @@
 #pragma once
 
 #include "Bindings.h"
+#include "NativeKernel.h"
 #include "Plan.h"
 #include "Workspace.h"
 
 #include <eacp/GPU/Codegen/ComputeKernel.h>
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -31,13 +31,7 @@ public:
 private:
     friend class Executor;
 
-    struct BoundSlot
-    {
-        std::byte* data = nullptr;
-        std::uint32_t count = 0;
-    };
-
-    std::array<BoundSlot, Plan::maxSlots> slots {};
+    std::array<NativeSlot, Plan::maxSlots> slots {};
     std::array<Word, Plan::maxUniformWords> uniforms {};
     std::array<std::uint32_t, 3> extents {};
     std::array<std::uint32_t, 3> groupsPerAxis {};
@@ -46,7 +40,8 @@ private:
     bool valid = false;
 };
 
-// Runs a compute kernel on the calling thread. The constructor allocates; a
+// Runs a compute kernel on the calling thread: the native kernel registered for
+// its graph, or else the interpreter. The constructor allocates and locks; a
 // dispatch allocates, locks and logs nothing, so it can run on an audio thread.
 class Executor
 {
@@ -68,6 +63,12 @@ public:
     // Packed as Uniform<T>::value is; bytes must be the slot type's byteSize.
     // Over a kernel, the member walk overwrites it at the next dispatch.
     bool setUniform(int slot, const void* data, int bytes);
+
+    // Runs in place of the interpreter and must compute what the graph does;
+    // null interprets, a registered kernel or not. Not while a dispatch is
+    // running.
+    void setNativeKernel(NativeKernel function);
+    constexpr bool usesNativeKernel() const { return nativeKernel != nullptr; }
 
     // Extents in threads. False, and nothing run, only for an invalid plan, a
     // kernel of another rank or a bad slot; an extent of zero runs nothing.
@@ -115,5 +116,6 @@ private:
     Workspace scratch;
     Vector<Word> uniformBlock;
     ComputeKernel* kernel = nullptr;
+    NativeKernel nativeKernel = nullptr;
 };
 } // namespace eacp::GPU::CpuCompute

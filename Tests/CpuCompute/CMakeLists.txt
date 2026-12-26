@@ -1,3 +1,6 @@
+add_subdirectory(Native)
+add_subdirectory(Precompiled)
+
 # The CPU executor's own suite: device-free, so it runs on every lane, a Linux
 # box with no driver included.
 nano_add_executable(CpuComputeTests
@@ -5,10 +8,16 @@ nano_add_executable(CpuComputeTests
                 CountingHeap.cpp DispatchGroupsTests.cpp
                 ExecutorTests.cpp Float16Tests.cpp FunctionTests.cpp GroupTests.cpp
                 HelperTests.cpp
-                KernelBuiltInTests.cpp KernelTests.cpp OverrideTests.cpp
+                KernelBuiltInTests.cpp KernelTests.cpp
+                NativeKernelEmitterTests.cpp NativeKernelRegistryTests.cpp
+                NativeKernelShardsTests.cpp NativeKernelTests.cpp OverrideTests.cpp
                 SimdMathTests.cpp SimdMatrixTests.cpp StructTests.cpp TypesTests.cpp
                 WgslBuiltinTests.cpp
-        TARGETS eacp-cpu-compute)
+        TARGETS eacp-cpu-compute CpuComputeNativeKernels)
+
+if (TARGET CpuComputeGenerateKernels)
+    target_sources(CpuComputeTests PRIVATE GeneratedKernelTests.cpp)
+endif ()
 
 # The replaced operator new stays out of every unity batch, where GCC would inline
 # it into the other cases' allocations and warn about the malloc it sees.
@@ -31,7 +40,8 @@ endif ()
 # but the executor; BinKernel is eacp-gpuwidgets', so that half is built only
 # where the widgets are.
 add_executable(CpuComputeBench CpuComputeBench.cpp)
-target_link_libraries(CpuComputeBench PRIVATE eacp-cpu-compute)
+target_link_libraries(CpuComputeBench PRIVATE
+        eacp-cpu-compute CpuComputeNativeKernels)
 
 if (TARGET eacp-gpuwidgets)
     target_link_libraries(CpuComputeBench PRIVATE eacp-gpuwidgets)
@@ -58,3 +68,15 @@ else ()
 endif ()
 
 eacp_skip_pch(CpuComputeBench)
+
+# Without CpuComputeNativeKernels' objects, whose registrations it measures the
+# absence of.
+add_executable(ExecutorConstructionBench ExecutorConstructionBench.cpp)
+target_include_directories(ExecutorConstructionBench PRIVATE Native)
+target_link_libraries(ExecutorConstructionBench PRIVATE eacp-cpu-compute)
+set_default_target_setting(ExecutorConstructionBench)
+
+if (TARGET eacp-gpuwidgets)
+    target_link_libraries(ExecutorConstructionBench PRIVATE eacp-gpuwidgets)
+    target_compile_definitions(ExecutorConstructionBench PRIVATE EACP_BENCH_PATHS=1)
+endif ()

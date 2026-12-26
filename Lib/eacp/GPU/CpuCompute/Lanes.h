@@ -35,6 +35,30 @@ constexpr Word maskOf(bool condition)
     return Word {0} - static_cast<Word>(condition);
 }
 
+// -0 orders below +0. Where one operand is NaN the result is the other, and
+// where both are, `a`.
+constexpr float minimum(float a, float b)
+{
+    if (a == b)
+        return toFloat(toWord(a) | toWord(b));
+
+    if (b != b)
+        return a;
+
+    return a < b ? a : b;
+}
+
+constexpr float maximum(float a, float b)
+{
+    if (a == b)
+        return toFloat(toWord(a) & toWord(b));
+
+    if (b != b)
+        return a;
+
+    return a > b ? a : b;
+}
+
 inline void copy(Word* out, const Word* in, int count)
 {
     std::memcpy(out, in, sizeof(Word) * static_cast<std::size_t>(count));

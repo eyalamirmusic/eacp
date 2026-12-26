@@ -1192,6 +1192,53 @@ auto tAwkwardFolds =
     }
 };
 
+auto tZeroAndNaNFolds = test("Group/minAndMaxReductionsOrderZerosAndIgnoreNaN") = []
+{
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+
+    for (auto width: {2, 7, 16, 33, 64})
+    {
+        auto builder = ShaderBuilder {};
+        builder.setThreadGroupShape({width});
+
+        auto input = builder.inputBuffer();
+        auto output = builder.outputBuffer();
+        auto i = builder.threadId();
+        builder.write(output, i * 2u, builder.groupMin(input[i]));
+        builder.write(output, i * 2u + 1u, builder.groupMax(input[i]));
+
+        auto executor = Executor {builder.graph()};
+        check(executor.isValid(), executor.reason());
+
+        for (auto odd = 0; odd < width; ++odd)
+        {
+            auto checkFolds =
+                [&](float others, float oddOne, float least, float most)
+            {
+                auto values = makeFloats(width, others);
+                values[odd] = oddOne;
+                auto folded = makeFloats(width * 2, sentinel);
+
+                auto bindings = Bindings {};
+                bindings.set(input, values);
+                bindings.set(output, folded);
+                check(executor.dispatch(bindings, width));
+
+                for (auto lane = 0; lane < width; ++lane)
+                {
+                    check(sameBits(folded[lane * 2], least));
+                    check(sameBits(folded[lane * 2 + 1], most));
+                }
+            };
+
+            checkFolds(0.f, -0.f, -0.f, 0.f);
+            checkFolds(-0.f, 0.f, -0.f, 0.f);
+            checkFolds(-0.f, nan, -0.f, -0.f);
+            checkFolds(nan, 3.f, 3.f, 3.f);
+        }
+    }
+};
+
 // ---------------------------------------------------------------------------
 // Atomics: relaxed adds through std::atomic_ref, lanes in ascending order.
 

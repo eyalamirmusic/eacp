@@ -247,6 +247,51 @@ function(eacp_locate_precompile_dxc app out_var)
     set(${out_var} "${directory}" PARENT_SCOPE)
 endfunction()
 
+# Generates C++ for every compute kernel of an app's shader sets at build time
+# and compiles it into <app>, where each CpuCompute::Executor made for one of
+# those kernels runs it instead of interpreting (GPU/README.md, "Compiling
+# kernels for the CPU at build time"). A kernel the generator refuses is listed
+# in <binary dir>/<app>-CpuKernels/InterpretedKernels.txt and interpreted.
+#
+# The objects are linked by name rather than archived, since nothing refers to
+# them: into <app>, or, when <app> is a static library, into whatever links it.
+function(eacp_add_cpu_kernels app)
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;LINK")
+
+    if (CMAKE_CROSSCOMPILING)
+        message(STATUS "${app}: CPU kernels not generated when cross-compiling; "
+                "the kernels will be interpreted")
+        return()
+    endif ()
+
+    set(kernel_app ${app})
+    set(kernel_generator ${app}-cpu-kernel-generator)
+    set(kernel_objects ${app}-cpu-kernels)
+    set(generator_main
+            "${CMAKE_CURRENT_BINARY_DIR}/${app}-CpuKernelHost/CpuKernelHostMain.cpp")
+    configure_file("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CpuKernelHostMain.cpp.in"
+            "${generator_main}" @ONLY)
+
+    add_executable(${kernel_generator} "${generator_main}" ${ARG_SOURCES})
+    target_link_libraries(${kernel_generator} PRIVATE eacp-cpu-compute ${ARG_LINK})
+
+    # As for <app>-shaders, so that one LINK serves both tools.
+    if (TARGET eacp-gpu)
+        target_link_libraries(${kernel_generator} PRIVATE eacp-gpu)
+    endif ()
+
+    set_default_warnings_level(${kernel_generator})
+    eacp_allow_counter_macro(${kernel_generator})
+    set_target_properties(${kernel_generator} PROPERTIES EXCLUDE_FROM_ALL ON)
+
+    add_subdirectory("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CpuKernels"
+            "${CMAKE_CURRENT_BINARY_DIR}/${app}-CpuKernels")
+
+    target_link_libraries(${app} PRIVATE
+            $<TARGET_OBJECTS:${kernel_objects}> eacp-cpu-compute)
+    message(STATUS "${app}: CPU kernels generated at build time")
+endfunction()
+
 # Compiles an app's shaders at build time and embeds the blobs, which every
 # ShaderLibrary then loads instead of compiling its source (GPU/README.md,
 # "Compiling shaders at build time").
@@ -257,7 +302,8 @@ endfunction()
 #       [LINK <targets>...]          what those TUs link beyond eacp-gpu
 #       [BACKENDS <metal|dxbc|dxil|spirv>...]  default: the platform's own
 #       [METAL_SDKS <sdk>...]        default macosx
-#       [METAL_MIN_OS <ver|sdk=ver>...])
+#       [METAL_MIN_OS <ver|sdk=ver>...]
+#       [CPU_KERNELS])               also compile the kernels for the CPU backend
 #
 # Builds <app>-shaders, a host executable of the sources and the generated
 # main, runs it into <binary dir>/<app>-PrecompiledShaders and embeds every blob
@@ -268,8 +314,11 @@ endfunction()
 # compiled. Off with EACP_PRECOMPILE_SHADERS, when cross-compiling (iOS,
 # Android), and when no requested backend can be compiled on this host: the app
 # then compiles its shaders at run time.
+#
+# CPU_KERNELS also compiles C++ generated from the sets' compute kernels into
+# <app> (eacp_add_cpu_kernels), with or without eacp-gpu or a shader backend.
 function(eacp_add_precompiled_shaders app)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG ""
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "CPU_KERNELS"
             "" "SOURCES;SHADER_SETS;LINK;BACKENDS;METAL_SDKS;METAL_MIN_OS")
 
     if (NOT ARG_SOURCES)
@@ -287,6 +336,10 @@ function(eacp_add_precompiled_shaders app)
     if (NOT EACP_PRECOMPILE_SHADERS)
         message(STATUS "${app}: precompiled shaders OFF (EACP_PRECOMPILE_SHADERS)")
         return()
+    endif ()
+
+    if (ARG_CPU_KERNELS)
+        eacp_add_cpu_kernels(${app} SOURCES ${ARG_SOURCES} LINK ${ARG_LINK})
     endif ()
 
     if (CMAKE_CROSSCOMPILING)

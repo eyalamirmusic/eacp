@@ -530,6 +530,8 @@ bool PlanBuilder::buildStoreStep(const Statement& statement, StepDraft& draft)
     if (!checkNode(statement.record))
         return false;
 
+    draft.step.record = statement.record;
+
     if (blockWalk.pinned == statement.record)
     {
         draft.schedule.pinned = statement.record;

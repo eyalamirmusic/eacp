@@ -1033,7 +1033,100 @@ struct BoolConversionKernel final : ComputeKernel
 
     EACP_SHADER(lhs, rhs, asInt, asFloat)
 };
+
+struct MinMaxClampKernel final : ComputeKernel
+{
+    MinMaxClampKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(least, i, min(x[i], low[i]));
+        write(greatest, i, max(x[i], low[i]));
+        write(clamped, i, clamp(x[i], low[i], high[i]));
+    }
+
+    Uniform<InputBuffer> x;
+    Uniform<InputBuffer> low;
+    Uniform<InputBuffer> high;
+    Uniform<OutputBuffer> least;
+    Uniform<OutputBuffer> greatest;
+    Uniform<OutputBuffer> clamped;
+
+    EACP_SHADER(x, low, high, least, greatest, clamped)
+};
+
+struct MinMaxClampCase
+{
+    float x = 0.f;
+    float low = 0.f;
+    float high = 0.f;
+    float least = 0.f;
+    float greatest = 0.f;
+    float clamped = 0.f;
+};
 } // namespace
+
+auto tMinMaxClamp = test("Executor/minMaxAndClampOrderZerosAndIgnoreNaN") = []
+{
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+
+    const auto cases = std::array {
+        MinMaxClampCase {0.f, -0.f, 1.f, -0.f, 0.f, 0.f},
+        MinMaxClampCase {-0.f, 0.f, 1.f, -0.f, 0.f, 0.f},
+        MinMaxClampCase {-0.f, -0.f, 1.f, -0.f, -0.f, -0.f},
+        MinMaxClampCase {0.f, 0.f, 1.f, 0.f, 0.f, 0.f},
+        MinMaxClampCase {0.f, -1.f, -0.f, -1.f, 0.f, -0.f},
+        MinMaxClampCase {-0.f, -1.f, 0.f, -1.f, -0.f, -0.f},
+        MinMaxClampCase {2.f, -3.f, 1.f, -3.f, 2.f, 1.f},
+        MinMaxClampCase {-3.f, 2.f, 4.f, -3.f, 2.f, 2.f},
+        MinMaxClampCase {nan, 0.25f, 1.f, 0.25f, 0.25f, 0.25f},
+        MinMaxClampCase {0.5f, nan, 1.f, 0.5f, 0.5f, 0.5f},
+        MinMaxClampCase {-0.f, nan, 0.f, -0.f, -0.f, -0.f},
+        MinMaxClampCase {0.5f, 0.25f, nan, 0.25f, 0.5f, 0.5f},
+        MinMaxClampCase {nan, -infinity, infinity, -infinity, -infinity, -infinity},
+        MinMaxClampCase {nan, -nan, nan, nan, nan, nan},
+        MinMaxClampCase {-nan, nan, nan, -nan, -nan, -nan}};
+
+    constexpr auto count = 67;
+    auto caseOf = [&](int k) { return cases[(std::size_t) k % cases.size()]; };
+
+    auto x = makeFloats(count, 0.f);
+    auto low = makeFloats(count, 0.f);
+    auto high = makeFloats(count, 0.f);
+
+    for (auto k = 0; k < count; ++k)
+    {
+        x[k] = caseOf(k).x;
+        low[k] = caseOf(k).low;
+        high[k] = caseOf(k).high;
+    }
+
+    auto kernel = MinMaxClampKernel {};
+    auto executor = Executor {kernel};
+    check(executor.isValid(), executor.reason());
+
+    auto least = makeFloats(count, sentinel);
+    auto greatest = makeFloats(count, sentinel);
+    auto clamped = makeFloats(count, sentinel);
+
+    auto bindings = Bindings {};
+    bindings.set(kernel.x, x);
+    bindings.set(kernel.low, low);
+    bindings.set(kernel.high, high);
+    bindings.set(kernel.least, least);
+    bindings.set(kernel.greatest, greatest);
+    bindings.set(kernel.clamped, clamped);
+    check(executor.dispatch(bindings, count));
+
+    for (auto k = 0; k < count; ++k)
+    {
+        check(sameBits(least[k], caseOf(k).least));
+        check(sameBits(greatest[k], caseOf(k).greatest));
+        check(sameBits(clamped[k], caseOf(k).clamped));
+    }
+};
 
 auto tFloatToInteger = test("Executor/floatToIntegerSaturatesAndNaNIsZero") = []
 {
