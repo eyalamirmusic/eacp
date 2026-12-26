@@ -570,8 +570,31 @@ near the bottom opens upward). A click outside it closes it and is consumed.
 **Touch.** `ScrollPanel`, `ListBox` and `Viewport` scroll by touch through
 `TouchScrolling`: a press that moves past `touchSlop` becomes a scroll and
 cancels the press on the content, a release while moving flings, and a press
-during a fling stops it without clicking. `Slider` and `Knob` claim a touch
-moving along their own axis.
+during a fling stops it without clicking. A flick the same way soon after that
+press adds the stopped fling's speed to its own, up to the fastest a fling
+goes; a finger that rests first, or flicks the other way, adds nothing. Where
+the content scrolls both ways, a drag that starts within 25 degrees of vertical
+or horizontal moves and flings along that axis alone until the finger lifts; one
+that starts between them moves both. An owner that calls `press` only once a
+drag is recognised calls `catchFling` as each finger lands, and `stop` for
+anything else that ends a scroll. `Slider` and `Knob` claim a touch moving along
+their own axis.
+
+**Overscroll.** A `TouchScrolling` bounces at the edges its owner names, and at
+none by default; no widget here asks for it. `setOverscroll(edges,
+viewportSize)`, called before a gesture and whenever either changes, turns it on:
+`OverscrollEdges::along(TouchScrolling::axesWithRoom(maximum))` is every edge
+the content scrolls toward. The offsets answered by `drag` and `advance`, given
+the maximum, stay between 0 and that maximum; `getOverscroll` is how far past an
+edge the content is, and it is drawn as if scrolled to the offset plus that.
+A drag past an edge meets growing resistance and never reaches the viewport's
+size, and dragging back undoes it before anything scrolls. Let go, it springs
+back without oscillating; a fling that reaches an edge overshoots it first.
+`isFlinging` stays true, and the owner's animation runs, until the content is
+back. A finger landing meanwhile holds it there, so an owner that uses
+`catchFling` follows every landing with `release` or `cancel`, whether or not it
+became a drag. `cancel` springs back, for a gesture taken away; `stop` drops the
+overscroll at once.
 
 **Menu bar.** `MenuBarComponent` is what `setApplicationMenuBar` shows on
 Linux, and any tree can hold one. A click on a title opens its menu; while one

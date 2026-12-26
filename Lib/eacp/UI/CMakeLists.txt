@@ -33,6 +33,7 @@ target_sources(eacp-ui PRIVATE
         Widgets/ListBox.cpp
         Widgets/MenuBarComponent.cpp
         Widgets/PopupMenu.cpp
+        Widgets/RubberBand.cpp
         Widgets/Tabs.cpp
         Widgets/Theme.cpp
         Widgets/TouchScroller.cpp
