@@ -3996,3 +3996,419 @@ auto tSelectionKeepsAffinity =
     harness.press(keyOf(KeyCode::Home));
     check(reports.stayed());
 };
+
+namespace
+{
+using eacp::Graphics::EditAction;
+
+const auto address = std::string {"https://example.org/path"};
+constexpr auto exampleStart = 8;
+constexpr auto exampleEnd = 15;
+
+struct EditorSelectingAllOnFocus : TextEditor
+{
+    using TextEditor::TextEditor;
+
+    void mouseDown(const MouseEvent& event) override
+    {
+        wasFocused = hasKeyboardFocus();
+        TextEditor::mouseDown(event);
+    }
+
+    void mouseUp(const MouseEvent& event) override
+    {
+        TextEditor::mouseUp(event);
+
+        if (!wasFocused)
+            selectAll();
+    }
+
+    bool wasFocused = false;
+};
+
+template <typename Editor = TextEditor>
+struct EditMenuHarness
+{
+    explicit EditMenuHarness(std::string text = address)
+        : editor(std::move(text))
+    {
+        host.setAnimationClockEnabled(false);
+        host.setBounds({0.f, 0.f, 600.f, 100.f});
+        host.setRootComponent(root);
+
+        root.setBounds({0.f, 0.f, 600.f, 100.f});
+        root.addAndMakeVisible(editor);
+        editor.setBounds({0.f, 10.f, 600.f, 30.f});
+    }
+
+    // False on a machine where no font resolves.
+    bool measures() const { return widthOf("a") > 0.f; }
+
+    float widthOf(const std::string& text) const
+    {
+        return host.measureText(text, host.getFont());
+    }
+
+    Point pointAt(int position) const
+    {
+        return {editor.getPadding().left
+                    + widthOf(editor.getText().substr(0, (std::size_t) position)),
+                25.f};
+    }
+
+    Point pointIn(int character) const
+    {
+        const auto left = pointAt(character);
+        const auto right = pointAt(character + 1);
+
+        return {left.x + (right.x - left.x) * 0.25f, left.y};
+    }
+
+    eacp::Graphics::MouseEvent finger(Point position, int taps = 1) const
+    {
+        auto event = touchAt(position, time);
+        event.clickCount = taps;
+
+        return event;
+    }
+
+    void tap(Point position, int taps = 1)
+    {
+        time += 0.1;
+        host.mouseDown(finger(position, taps));
+        host.mouseUp(finger(position, taps));
+    }
+
+    void doubleTap(Point position)
+    {
+        tap(position, 1);
+        tap(position, 2);
+    }
+
+    void hold(Point position, double seconds, bool fromTouch = true)
+    {
+        time += 0.1;
+        host.mouseDown(pointerAt(position, time, fromTouch));
+        host.advanceAnimations(seconds);
+        time += seconds;
+        host.mouseUp(pointerAt(position, time, fromTouch));
+    }
+
+    bool showsMenu() const { return host.getEditMenu().has_value(); }
+
+    bool offers(const Vector<EditAction>& actions) const
+    {
+        auto expected = actions;
+
+        if (!Clipboard::hasText())
+            expected.removeAllMatches(EditAction::Paste);
+
+        return showsMenu() && host.getEditMenu()->actions == expected;
+    }
+
+    ComponentHost host;
+    Component root;
+    Editor editor;
+    double time = 10.0;
+};
+
+const auto caretActions =
+    Vector<EditAction> {EditAction::Paste, EditAction::SelectAll};
+const auto wordActions = Vector<EditAction> {
+    EditAction::Cut, EditAction::Copy, EditAction::Paste, EditAction::SelectAll};
+const auto wholeTextActions =
+    Vector<EditAction> {EditAction::Cut, EditAction::Copy, EditAction::Paste};
+} // namespace
+
+auto tTapOpensEditMenu =
+    test("TextEditor/aTapOnAFocusedEditorPlacesTheCaretAndOpensTheMenu") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    harness.tap(harness.pointAt(3));
+    check(editor.hasKeyboardFocus());
+    check(selects(editor, 3, 3));
+    check(!harness.showsMenu(), "the tap that focuses only places the caret");
+
+    harness.tap(harness.pointAt(5));
+    check(selects(editor, 5, 5));
+    check(harness.offers(caretActions));
+
+    const auto target = harness.host.getEditMenu()->target();
+    check(isNear(target.x, harness.pointAt(5).x));
+    check(target.y >= 10.f && target.bottom() <= 40.f, "the caret, in the host");
+};
+
+auto tDoubleTapSelectsWord =
+    test("TextEditor/aDoubleTapSelectsTheWordAndOpensTheMenu") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    harness.doubleTap(harness.pointIn(10));
+    check(editor.hasKeyboardFocus());
+    check(selects(editor, exampleStart, exampleEnd));
+    check(harness.offers(wordActions));
+
+    const auto target = harness.host.getEditMenu()->target();
+    check(isNear(target.x, harness.pointAt(exampleStart).x));
+    check(isNear(target.right(), harness.pointAt(exampleEnd).x, 0.1f));
+
+    harness.doubleTap(harness.pointIn(6));
+    check(selects(editor, 5, 8), "a run of punctuation");
+
+    harness.doubleTap({590.f, 25.f});
+    check(editor.getSelectedText() == "path", "past the end, the last word");
+
+    editor.setText({});
+    harness.doubleTap(harness.pointAt(0));
+    check(selects(editor, 0, 0));
+    check(harness.showsMenu() == Clipboard::hasText(), "nothing but a paste");
+};
+
+auto tLongPressSelectsWord =
+    test("TextEditor/aLongPressSelectsTheWordAndOpensTheMenu") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    harness.hold(harness.pointIn(10), 0.3);
+    check(!editor.hasSelection(), "a short hold is a tap");
+
+    editor.giveAwayKeyboardFocus();
+    harness.hold(harness.pointIn(10), 0.6);
+
+    check(editor.hasKeyboardFocus());
+    check(selects(editor, exampleStart, exampleEnd), "the release leaves it");
+    check(harness.offers(wordActions));
+};
+
+auto tMouseOpensNoMenu =
+    test("TextEditor/theMouseNeitherOpensTheMenuNorSelectsAWord") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    const auto position = harness.pointAt(10);
+
+    click(harness.host, position);
+    click(harness.host, position);
+    click(harness.host, position, 2);
+    check(selects(editor, 10, 10));
+
+    harness.host.mouseDown(pointerAt(position, 20.0, false));
+    check(!harness.host.isAnimating(), "no long press waits");
+
+    harness.host.advanceAnimations(1.0);
+    harness.host.mouseDragged(pointerAt(harness.pointAt(12), 21.0, false));
+    harness.host.mouseUp(pointerAt(harness.pointAt(12), 21.1, false));
+
+    check(selects(editor, 10, 12), "a drag still selects");
+    check(!harness.showsMenu());
+};
+
+auto tTapInsideSelection =
+    test("TextEditor/aTapOnTheSelectionOpensTheMenuThenPlacesTheCaret") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    editor.grabKeyboardFocus();
+    editor.setSelection(exampleStart, exampleEnd);
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, exampleStart, exampleEnd), "kept");
+    check(harness.offers(wordActions));
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, 10, 10));
+    check(!harness.showsMenu());
+
+    editor.setSelection(exampleStart, exampleEnd);
+    harness.tap(harness.pointAt(3));
+    check(selects(editor, 3, 3), "a tap beside it places the caret at once");
+    check(harness.offers(caretActions));
+
+    editor.selectAll();
+    harness.tap({590.f, 25.f});
+    check(!editor.hasSelection(), "past the end is not on it");
+};
+
+auto tSystemClosesMenuFirst =
+    test("TextEditor/aMenuTheSystemClosedForThisTapCountsAsOpen") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    editor.grabKeyboardFocus();
+    editor.setSelection(exampleStart, exampleEnd);
+    harness.tap(harness.pointAt(10));
+    check(harness.showsMenu());
+
+    const auto nextTouch = harness.time + 0.1;
+    harness.host.editMenuClosedBySystem(nextTouch + 0.01);
+    check(!harness.showsMenu());
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, 10, 10));
+    check(!harness.showsMenu());
+
+    editor.setSelection(exampleStart, exampleEnd);
+    harness.tap(harness.pointAt(10));
+    harness.host.editMenuClosedBySystem(harness.time + 0.01);
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, exampleStart, exampleEnd), "closed before the touch");
+    check(harness.showsMenu());
+};
+
+auto tSelectAllOnFocus =
+    test("TextEditor/anEditorSelectingAllOnFocusOpensNoMenuUntilTheNextTap") = []
+{
+    auto harness = EditMenuHarness<EditorSelectingAllOnFocus> {};
+    auto& editor = harness.editor;
+    const auto end = (int) address.size();
+
+    if (!harness.measures())
+        return;
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, 0, end));
+    check(!harness.showsMenu());
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, 0, end));
+    check(harness.offers(wholeTextActions));
+
+    harness.tap(harness.pointAt(10));
+    check(selects(editor, 10, 10));
+
+    editor.giveAwayKeyboardFocus();
+    harness.doubleTap(harness.pointIn(10));
+    check(selects(editor, exampleStart, exampleEnd), "only the word");
+    check(harness.offers(wordActions));
+
+    editor.selectAll();
+    check(!harness.showsMenu(), "selecting from the app closes it");
+};
+
+auto tMenuActions = test("TextEditor/theMenusActionsEditTheText") = []
+{
+    const auto clipboard = EditorClipboardGuard {};
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures() || !clipboard.holds("other"))
+        return;
+
+    const auto choose = [&](EditAction action)
+    { harness.host.chooseEditAction(action); };
+
+    harness.doubleTap(harness.pointIn(10));
+    choose(EditAction::Copy);
+    check(Clipboard::getText() == "example");
+    check(selects(editor, exampleStart, exampleEnd));
+    check(!harness.showsMenu());
+
+    harness.tap(harness.pointAt(0));
+    choose(EditAction::Copy);
+    check(harness.showsMenu(), "an action the menu lacks does nothing");
+
+    choose(EditAction::SelectAll);
+    check(selects(editor, 0, (int) address.size()));
+    check(harness.offers(wholeTextActions), "and the menu is back");
+
+    choose(EditAction::Cut);
+    check(editor.getText().empty());
+    check(Clipboard::getText() == address);
+    check(!harness.showsMenu());
+
+    harness.tap(harness.pointAt(0));
+    check(harness.offers({EditAction::Paste}));
+
+    choose(EditAction::Paste);
+    check(editor.getText() == address);
+    check(!harness.showsMenu());
+
+    editor.undo();
+    check(editor.getText().empty(), "one step");
+};
+
+auto tMenuActionsOffered =
+    test("TextEditor/passwordsAndReadOnlyTextOfferLessInTheMenu") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    editor.setPasswordCharacter("*");
+    harness.doubleTap(harness.pointAt(1));
+    check(selects(editor, 0, (int) address.size()), "no word shows in a password");
+    check(harness.showsMenu() == Clipboard::hasText());
+    check(!harness.showsMenu() || harness.offers({EditAction::Paste}));
+
+    editor.setPasswordCharacter({});
+    editor.setReadOnly(true);
+    harness.doubleTap(harness.pointIn(10));
+    check(harness.offers({EditAction::Copy, EditAction::SelectAll}));
+};
+
+auto tMenuCloses = test("TextEditor/typingScrollingOrLosingFocusClosesTheMenu") = []
+{
+    auto harness = EditMenuHarness {};
+    auto& editor = harness.editor;
+
+    if (!harness.measures())
+        return;
+
+    harness.tap(harness.pointAt(3));
+
+    const auto open = [&]
+    {
+        harness.tap(harness.pointAt(3));
+        return harness.showsMenu();
+    };
+
+    check(open());
+    harness.host.keyDown(typed("x"));
+    check(!harness.showsMenu(), "typing");
+
+    check(open());
+    harness.host.mouseWheel(mouseAt({300.f, 25.f}));
+    check(!harness.showsMenu(), "the wheel");
+
+    check(open());
+    harness.host.mouseDown(harness.finger({300.f, 80.f}));
+    check(!harness.showsMenu(), "a finger down anywhere");
+    harness.host.mouseUp(harness.finger({300.f, 80.f}));
+
+    check(open());
+    editor.giveAwayKeyboardFocus();
+    check(!harness.showsMenu(), "losing focus");
+
+    harness.tap(harness.pointAt(3));
+    check(open());
+    harness.root.removeChildComponent(editor);
+    check(!harness.showsMenu(), "leaving the tree");
+};

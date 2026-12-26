@@ -266,7 +266,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   did (a drop where all failed is a `fileDragExit`). The files are the app's to
   move or delete. A link or text selection with no suggested name is not
   offered. The web works the same way with stand-in names (`Docs/Web.md`,
-  "Files")
+  "Files").
+  `showEditMenu(EditMenu)` opens iOS's menu of Cut, Copy, Paste and Select All
+  over a focused view (`View/EditMenu-iOS.mm`: `UIEditMenuInteraction`, or
+  `UIMenuController` on iOS 15) and reports the item picked to `onAction`;
+  elsewhere nothing is drawn. `TextEditor` opens it by itself
+  (`Lib/eacp/UI/README.md`, "Edit menu")
 - `Window`: the platform window (Cocoa, Win32, UIKit, Wayland or X11, Android's
   `ANativeWindow`, or a `<canvas>` on the web) with configurable flags.
   `WindowOptions` is an aggregate built with designated initializers

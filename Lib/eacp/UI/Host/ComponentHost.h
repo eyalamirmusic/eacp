@@ -136,6 +136,9 @@ public:
     void setFocusedComponent(Component* component);
     Component* getFocusedComponent() const;
 
+    // Every press closes the edit menu; whether it was open as the last one began.
+    bool didPressFindEditMenuOpen() const;
+
     // On by default.
     void setTabMovesFocus(bool shouldMoveFocus);
 
@@ -345,6 +348,7 @@ private:
 
     Component* mouseDownTarget = nullptr;
     int pressClickCount = 1;
+    bool pressFoundEditMenuOpen = false;
 
     Component* hoveredComponent = nullptr;
     Component* focusedComponent = nullptr;

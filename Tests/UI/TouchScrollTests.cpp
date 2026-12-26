@@ -500,6 +500,27 @@ auto tEditorFocusOnTap =
     harness.host.mouseUp(pointerAt({100.f, 270.f}, harness.time + 1.1, false));
 };
 
+auto tScrollOpensNoEditMenu =
+    test("TouchScroll/aScrollStartingOnAFocusedEditorOpensNoEditMenu") = []
+{
+    auto harness = PanelHarness {};
+    auto editor = TextEditor {"text"};
+
+    harness.content.addAndMakeVisible(editor);
+    editor.setBounds({0.f, 250.f, 200.f, 40.f});
+
+    harness.tap({10.f, 270.f});
+    harness.tap({10.f, 270.f});
+    check(harness.host.getEditMenu().has_value());
+
+    harness.swipe({100.f, 270.f}, {100.f, 70.f}, 10, 0.1);
+    harness.host.advanceAnimations(1.0);
+
+    check(harness.panel.getScrollPosition() > 0.f, "the panel scrolled");
+    check(!harness.host.getEditMenu().has_value(), "closing the menu");
+    check(!editor.hasSelection(), "and no word was selected");
+};
+
 auto tTapClickFocuses =
     test("TouchScroll/aTapWhoseClickFocusesAnEditorLeavesItFocused") = []
 {

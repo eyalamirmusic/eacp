@@ -1,6 +1,7 @@
 
 #import <UIKit/UIKit.h>
 #include "View.h"
+#include "EditMenu-iOS.h"
 #include "FileDrop-iOS.h"
 #include "../Graphics/GraphicsContextImpl.h"
 #include "../Graphics/Keyboard-iOS.h"
@@ -250,6 +251,38 @@ constexpr auto deleteCharacter = "\x7f";
     return UITextSmartInsertDeleteTypeNo;
 }
 
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender
+{
+    const auto editAction = eacp::Graphics::editActionFor(action);
+
+    if (!editAction.has_value())
+        return [super canPerformAction:action withSender:sender];
+
+    const auto& menu = cppView->getEditMenu();
+
+    return menu.has_value() && menu->actions.contains(*editAction);
+}
+
+- (void)cut:(id)sender
+{
+    cppView->chooseEditAction(eacp::Graphics::EditAction::Cut);
+}
+
+- (void)copy:(id)sender
+{
+    cppView->chooseEditAction(eacp::Graphics::EditAction::Copy);
+}
+
+- (void)paste:(id)sender
+{
+    cppView->chooseEditAction(eacp::Graphics::EditAction::Paste);
+}
+
+- (void)selectAll:(id)sender
+{
+    cppView->chooseEditAction(eacp::Graphics::EditAction::SelectAll);
+}
+
 - (BOOL)hasText
 {
     return YES;
@@ -427,8 +460,14 @@ struct View::Native
             fileDrops.reset();
     }
 
+    IOSEditMenu& getEditMenu(View& view)
+    {
+        return editMenu.getOrCreate(view, nativeView.get());
+    }
+
     ObjC::Ptr<NativeView> nativeView;
     OwningPointer<IOSFileDropReceiver> fileDrops;
+    OwningPointer<IOSEditMenu> editMenu;
 };
 
 View::View()
@@ -438,6 +477,8 @@ View::View()
 
 View::~View()
 {
+    hideEditMenu();
+
     for (auto* layer: layers)
         layer->detachFromLayer();
 
@@ -519,6 +560,21 @@ void View::focus()
 bool View::hasFocus() const
 {
     return impl->hasFocus();
+}
+
+void View::presentEditMenu()
+{
+    impl->getEditMenu(*this).present();
+}
+
+void View::dismissEditMenu()
+{
+    impl->getEditMenu(*this).dismiss();
+}
+
+void View::repositionEditMenu()
+{
+    impl->getEditMenu(*this).reposition();
 }
 
 void View::setBounds(const Rect& bounds)

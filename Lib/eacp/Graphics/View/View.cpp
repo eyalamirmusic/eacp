@@ -80,6 +80,59 @@ View& View::setWantsTextInput(bool value)
     return *this;
 }
 
+void View::showEditMenu(EditMenu menu)
+{
+    if (menu.actions.empty())
+    {
+        hideEditMenu();
+        return;
+    }
+
+    editMenu = std::move(menu);
+    presentEditMenu();
+}
+
+void View::hideEditMenu()
+{
+    if (!editMenu.has_value())
+        return;
+
+    editMenu.reset();
+    dismissEditMenu();
+}
+
+void View::updateEditMenuPosition()
+{
+    if (editMenu.has_value())
+        repositionEditMenu();
+}
+
+bool View::wasShowingEditMenuAt(double time) const
+{
+    return editMenu.has_value()
+           || (editMenuClosedAt.has_value() && *editMenuClosedAt >= time);
+}
+
+void View::editMenuClosedBySystem(double time)
+{
+    if (!editMenu.has_value())
+        return;
+
+    editMenu.reset();
+    editMenuClosedAt = time;
+}
+
+void View::chooseEditAction(EditAction action)
+{
+    if (!editMenu.has_value() || !editMenu->actions.contains(action))
+        return;
+
+    auto chosenFrom = std::move(*editMenu);
+    hideEditMenu();
+
+    chosenFrom.onAction(action);
+}
+
 void* View::nativeFocusTarget()
 {
     return getHandle();

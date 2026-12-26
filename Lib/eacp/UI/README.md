@@ -319,6 +319,7 @@ gesture until it ends. A trackpad's rotation reaches no eacp view yet.
   inside a `ScrollPanel` takes the finger from it; one that should only take
   horizontal drags says so in `shouldBegin`. When the panel scrolls first, the
   gestures of everything inside it are cancelled.
+- A gesture with `setTouchOnly(true)` is never offered the mouse.
 - `shouldBegin` is asked at the moment of recognition with the gesture's own
   getters current; `setEnabled(false)` cancels a running gesture and ignores
   presses until it is enabled again.
@@ -411,6 +412,33 @@ Return and Escape keys with `onReturnKey` and `onEscapeKey`, and focus with
   `applyEdit`, `undo` and `redo`, which are safe to make from inside it.
 
 Either may delete the editor, which counts as consuming the key.
+
+**Edit menu.** On iOS a touch opens the system's menu of Cut, Copy, Paste and
+Select All over an editor:
+
+- A tap on an editor without focus gives it focus and places the caret, no more.
+- A tap on a focused editor places the caret and opens the menu there. A tap on
+  the selection keeps it and opens the menu; if the menu was already open, the
+  tap closes it and places the caret instead.
+- A double tap or a long press selects the word under the finger, focusing the
+  editor if need be, and opens the menu. Without a word there it selects the run
+  of spaces and punctuation, and with a password character all the text.
+
+The menu holds only what applies: Cut and Copy with a selection, and never for a
+password; Paste when the clipboard has text; Select All while some text is not
+selected, after which the menu opens again. A read-only editor offers no Cut or
+Paste. Any change to the text, selection or scroll position, an app's own
+included, closes the menu, as do a press, the wheel and losing focus. `cut`,
+`copy` and `paste` do what the menu and the clipboard keys do, `onBeforeEdit`
+included; the menu does not go through `onKeyDown`.
+
+Touch selects words the same way on Android and the web, where no menu shows.
+A subclass that overrides `mouseUp` finds the caret placed once
+`TextEditor::mouseUp` returns.
+
+A `GPUComponent` or a component of your own opens the menu with
+`getHost()->showEditMenu(menu)` (`Graphics/View/EditMenu.h`) while it has focus;
+`getEditMenu()` says what is open on every platform, for a test to read.
 
 **Selection.** A selection runs from an anchor to the caret.
 `setSelection(anchor, caret)` sets both, in bytes, each clamped and moved back to

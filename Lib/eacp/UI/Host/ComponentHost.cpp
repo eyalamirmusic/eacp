@@ -115,7 +115,10 @@ void ComponentHost::subtreeDetached(Component& subtree)
     }
 
     if (isWithin(focusedComponent, subtree))
+    {
         focusedComponent = nullptr;
+        hideEditMenu();
+    }
 
     forgetAnimationsIn(subtree);
 
@@ -177,6 +180,7 @@ void ComponentHost::safeAreaInsetsChanged()
         return;
 
     root->setBounds(getRootBounds());
+    updateEditMenuPosition();
     repaint();
 }
 
@@ -473,6 +477,13 @@ void ComponentHost::resized()
 
     if (root != nullptr)
         root->setBounds(getRootBounds());
+
+    updateEditMenuPosition();
+}
+
+bool ComponentHost::didPressFindEditMenuOpen() const
+{
+    return pressFoundEditMenuOpen;
 }
 
 void ComponentHost::setSurfaceSize(Point size)
@@ -1328,6 +1339,8 @@ void ComponentHost::setFocusedComponent(Component* component)
 
     auto* previous = focusedComponent;
 
+    hideEditMenu();
+
     // Before the callbacks, so focusLost and focusGained see the new focus.
     focusedComponent = component;
 
@@ -1482,6 +1495,9 @@ void ComponentHost::mouseDown(const eacp::Graphics::MouseEvent& hostEvent)
     if (root == nullptr)
         return;
 
+    pressFoundEditMenuOpen = wasShowingEditMenuAt(hostEvent.timestamp);
+    hideEditMenu();
+
     auto event = inRootSpace(hostEvent);
 
     dragOrigin = event.pos;
@@ -1588,6 +1604,8 @@ void ComponentHost::mouseWheel(const eacp::Graphics::MouseEvent& hostEvent)
 {
     if (root == nullptr)
         return;
+
+    hideEditMenu();
 
     auto event = inRootSpace(hostEvent);
 
@@ -1706,6 +1724,10 @@ void ComponentHost::pressGestures(int id,
                                   Component* hit)
 {
     auto candidates = gesturesFrom(hit);
+
+    if (!event.fromTouch)
+        candidates.removeIndexesMatching([](const Gesture* gesture)
+                                         { return gesture->isTouchOnly(); });
 
     if (candidates.empty() && !gestures.hasPointers())
         return;

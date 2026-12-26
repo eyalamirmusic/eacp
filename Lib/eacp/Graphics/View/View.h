@@ -4,9 +4,11 @@
 #include "../Layers/Layer.h"
 #include "../Graphics/Keyboard.h"
 #include "MouseCursor.h"
+#include "EditMenu.h"
 #include "FileDrag.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace eacp::Threads
@@ -295,6 +297,25 @@ public:
     void focus();
     bool hasFocus() const;
 
+    // The system's menu of text edits, drawn on iOS alone; this view must have
+    // focus. A menu with no actions hides the one showing.
+    void showEditMenu(EditMenu menu);
+    void hideEditMenu();
+
+    // The menu's target moved, or may have.
+    void updateEditMenuPosition();
+
+    // The menu last shown and not closed since, on every platform.
+    const std::optional<EditMenu>& getEditMenu() const { return editMenu; }
+
+    // Whether a press stamped `time` found the menu open, though the system may
+    // have closed it before delivering the press.
+    bool wasShowingEditMenuAt(double time) const;
+
+    // Called by the platform; `time` is on the clock of the touches' timestamps.
+    void editMenuClosedBySystem(double time);
+    void chooseEditAction(EditAction action);
+
     // The native view focused when this content view's window becomes key.
     virtual void* nativeFocusTarget();
 
@@ -351,6 +372,10 @@ private:
     void viewAdded(View& view);
     void viewRemoved(View& view);
 
+    void presentEditMenu();
+    void dismissEditMenu();
+    void repositionEditMenu();
+
     void detachSubviews();
     void notifyVisibilityChanged(bool effectivelyVisible);
 
@@ -371,6 +396,9 @@ private:
     MouseCursor currentCursor = MouseCursor::Default;
 
     bool keyKept = false;
+
+    std::optional<EditMenu> editMenu;
+    std::optional<double> editMenuClosedAt;
 
     struct Native;
     Pimpl<Native> impl;
