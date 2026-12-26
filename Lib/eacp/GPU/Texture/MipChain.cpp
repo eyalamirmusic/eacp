@@ -2,6 +2,8 @@
 
 #include "../Codegen/PackedScalars.h"
 
+#include <ESIMD/ESIMD.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -62,37 +64,6 @@ void halveShorts(const std::uint8_t* source,
                     (std::uint16_t) ((sum + 2) / 4);
             }
         }
-}
-
-// R8, RG8, RGBA8 and BGRA8 alike.
-void halveBytes(const std::uint8_t* source,
-                int sourcePitch,
-                int sourceWidth,
-                int sourceHeight,
-                std::uint8_t* destination,
-                int destinationWidth,
-                int destinationHeight,
-                int channels)
-{
-    for (auto y = 0; y < destinationHeight; ++y)
-    {
-        for (auto x = 0; x < destinationWidth; ++x)
-        {
-            const auto block = texelBlockFor(x, y, sourceWidth, sourceHeight);
-
-            for (auto channel = 0; channel < channels; ++channel)
-            {
-                const auto at = [&](int sx, int sy)
-                { return (int) source[sy * sourcePitch + sx * channels + channel]; };
-
-                const auto sum = at(block.x0, block.y0) + at(block.x1, block.y0)
-                                 + at(block.x0, block.y1) + at(block.x1, block.y1);
-
-                destination[y * destinationWidth * channels + x * channels
-                            + channel] = (std::uint8_t) ((sum + 2) / 4);
-            }
-        }
-    }
 }
 
 void halveFloats(const std::uint8_t* source,
@@ -167,7 +138,7 @@ void halveHalves(const std::uint8_t* source,
         }
 }
 
-// Colour channels averaged in linear light; alpha as halveBytes does.
+// Colour channels averaged in linear light, alpha as stored.
 float decodeSrgbChannel(std::uint8_t value)
 {
     const auto c = (float) value / 255.f;
@@ -531,14 +502,13 @@ MipChain buildMipChain(
             case TextureFormat::RG8Unorm:
             case TextureFormat::RGBA8Unorm:
             case TextureFormat::BGRA8Unorm:
-                halveBytes(source,
-                           pitch,
-                           sourceWidth,
-                           sourceHeight,
-                           destination.data(),
-                           destinationWidth,
-                           destinationHeight,
-                           texelBytes);
+                esimd::halveBox(source,
+                                pitch,
+                                sourceWidth,
+                                sourceHeight,
+                                destination.data(),
+                                destinationWidth * texelBytes,
+                                texelBytes);
                 break;
 
             case TextureFormat::RGBA16Float:
