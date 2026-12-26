@@ -4,6 +4,7 @@ nano_add_executable(SVGTests
             SVGGeometryTests.cpp
             SVGGradientTests.cpp
             SVGOpacityTests.cpp
+            XMLParserTests.cpp
         TARGETS eacp-svg)
 
 # Its own executable because this one needs a GPU device, which the suite above

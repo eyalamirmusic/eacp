@@ -1,5 +1,7 @@
 #include "Strings.h"
 
+#include <ESIMD/Ops.h>
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -114,6 +116,31 @@ Utf8Step decodeUtf8Step(std::string_view text, std::size_t index)
     return step;
 }
 
+bool isLongAscii(std::string_view text)
+{
+    constexpr auto shortestWorthScanning = std::size_t {64};
+    constexpr auto longestScannable = std::size_t {std::numeric_limits<int>::max()};
+    static constexpr auto asciiBytes = esimd::below(0x80);
+
+    return text.size() >= shortestWorthScanning && text.size() <= longestScannable
+           && esimd::allOf(text, asciiBytes);
+}
+
+std::size_t validUtf8End(std::string_view text, std::size_t index)
+{
+    while (index < text.size())
+    {
+        const auto step = decodeUtf8Step(text, index);
+
+        if (!step.valid)
+            break;
+
+        index += step.length;
+    }
+
+    return index;
+}
+
 template <typename Unit>
 void appendUtf16Units(std::basic_string<Unit>& out, char32_t codepoint)
 {
@@ -214,40 +241,30 @@ void appendUtf8(std::string& out, char32_t codepoint)
 
 bool isValidUtf8(std::string_view text)
 {
-    for (auto index = std::size_t {0}; index < text.size();)
-    {
-        const auto step = decodeUtf8Step(text, index);
-
-        if (!step.valid)
-            return false;
-
-        index += step.length;
-    }
-
-    return true;
+    return isLongAscii(text) || validUtf8End(text, 0) == text.size();
 }
 
 std::string sanitizeUtf8(std::string_view text)
 {
-    if (isValidUtf8(text))
+    if (isLongAscii(text))
         return std::string {text};
 
     auto out = std::string {};
     out.reserve(text.size());
 
-    for (auto index = std::size_t {0}; index < text.size();)
+    auto index = std::size_t {0};
+
+    while (true)
     {
-        const auto step = decodeUtf8Step(text, index);
+        const auto validEnd = validUtf8End(text, index);
+        out.append(text.substr(index, validEnd - index));
 
-        if (step.valid)
-            out.append(text.substr(index, step.length));
-        else
-            appendUtf8(out, replacementCharacter);
+        if (validEnd == text.size())
+            return out;
 
-        index += step.length;
+        appendUtf8(out, replacementCharacter);
+        index = validEnd + decodeUtf8Step(text, validEnd).length;
     }
-
-    return out;
 }
 
 std::string_view truncateUtf8(std::string_view text, std::size_t maxBytes)

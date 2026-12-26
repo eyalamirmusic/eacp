@@ -2,6 +2,8 @@
 
 #include <eacp/Core/Utils/Strings.h>
 
+#include <algorithm>
+
 namespace eacp::SVG
 {
 
@@ -52,6 +54,24 @@ struct XMLReader
         }
     }
 
+    std::string_view readUntil(char delimiter)
+    {
+        constexpr auto shortRun = (size_t) 8;
+
+        const auto start = (size_t) pos;
+        const auto shortRunEnd = std::min(start + shortRun, src.size());
+        auto end = start;
+
+        while (end < shortRunEnd && src[end] != delimiter)
+            ++end;
+
+        if (end == shortRunEnd)
+            end = std::min(src.find(delimiter, end), src.size());
+
+        pos = (int) end;
+        return src.substr(start, end - start);
+    }
+
     std::string readName()
     {
         std::string name;
@@ -68,9 +88,7 @@ struct XMLReader
         if (atEnd())
             return "";
         auto quote = advance();
-        std::string value;
-        while (!atEnd() && peek() != quote)
-            value += advance();
+        auto value = std::string {readUntil(quote)};
         if (!atEnd())
             advance();
         return value;
@@ -138,8 +156,7 @@ struct XMLReader
             {
                 advance();
                 skipWhitespace();
-                auto value = readQuotedValue();
-                element.attributes[name] = value;
+                element.attributes[name] = readQuotedValue();
             }
         }
     }
@@ -171,23 +188,14 @@ struct XMLReader
             }
             else
             {
-                element.textContent += readTextContent();
+                element.textContent += readUntil('<');
             }
         }
     }
 
-    std::string readTextContent()
-    {
-        std::string text;
-        while (!atEnd() && peek() != '<')
-            text += advance();
-        return text;
-    }
-
     void skipClosingTag()
     {
-        while (!atEnd() && peek() != '>')
-            advance();
+        readUntil('>');
         if (!atEnd())
             advance();
     }
