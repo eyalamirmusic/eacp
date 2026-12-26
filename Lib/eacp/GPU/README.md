@@ -5890,6 +5890,11 @@ triangle nearer than the ray's `TMin` at that triangle's exact distance, so
 `Device::supportsRayQueries()` is false there and tracing takes the compute
 fallback ("Ray queries" above).
 
+One needs no flag: the Parallels driver silently drops a copy between a texture
+and a buffer that ends before the last row's padding, which is where the total
+from `GetCopyableFootprints` ends, so staging and read-back buffers are sized by
+`paddedCopyBytes` on every adapter. `RowPadding/` in `GPUTests` is the test.
+
 Vulkan has a `DriverQuirks` of its own, set by driver when the device is
 picked. Its one flag is for lavapipe, Mesa's CPU driver, with subgroups
 narrower than 8 (llvmpipe's are 4 wide with aarch64's 128-bit NEON): its

@@ -856,9 +856,10 @@ Graphics::Image GPUView::renderNativeContent(float scale)
 
     auto colorDesc = colorTexture->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
-    UINT64 totalBytes = 0;
+    UINT rows = 0;
     device->GetCopyableFootprints(
-        &colorDesc, 0, 1, 0, &footprint, nullptr, nullptr, &totalBytes);
+        &colorDesc, 0, 1, 0, &footprint, &rows, nullptr, nullptr);
+    const auto totalBytes = paddedCopyBytes(footprint, rows);
 
     D3D12_HEAP_PROPERTIES readbackHeap = {};
     readbackHeap.Type = D3D12_HEAP_TYPE_READBACK;

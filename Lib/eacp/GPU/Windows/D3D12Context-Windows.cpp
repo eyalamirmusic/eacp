@@ -224,9 +224,10 @@ bool recordBoxedTextureCopy(ID3D12Device* device,
         regionSize, DXGI_FORMAT_R8G8B8A8_UNORM, 1, D3D12_RESOURCE_FLAG_NONE);
 
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint = {};
-    UINT64 totalBytes = 0;
+    UINT rows = 0;
     device->GetCopyableFootprints(
-        &regionDesc, 0, 1, 0, &footprint, nullptr, nullptr, &totalBytes);
+        &regionDesc, 0, 1, 0, &footprint, &rows, nullptr, nullptr);
+    const auto totalBytes = paddedCopyBytes(footprint, rows);
 
     D3D12_RESOURCE_DESC bufferDesc = {};
     bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
