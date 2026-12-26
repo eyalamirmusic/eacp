@@ -131,15 +131,26 @@ inline bool refusedNaming(const Executor& executor, std::string_view name)
     return !executor.isValid() && Strings::contains(executor.reason(), name);
 }
 
-// Word for word, printing the first difference after `context`.
-inline bool sameWords(const Words& a, const Words& b, std::string_view context = {})
+inline bool holdsNaN(std::uint32_t word)
+{
+    constexpr auto infinity = 0x7f800000u;
+    return (word & 0x7fffffffu) > infinity;
+}
+
+// Whether every pair of words matches, printing the first that does not after
+// `context`.
+template <typename Matches>
+bool wordsMatch(const Words& a,
+                const Words& b,
+                std::string_view context,
+                const Matches& matches)
 {
     if (a.size() != b.size())
         return false;
 
     for (auto i = 0; i < a.size(); ++i)
     {
-        if (a[i] != b[i])
+        if (!matches(a[i], b[i]))
         {
             Console::print(Strings::format(
                 "    {}word {} is 0x{:08x}, not 0x{:08x}", context, i, a[i], b[i]));
@@ -148,6 +159,24 @@ inline bool sameWords(const Words& a, const Words& b, std::string_view context =
     }
 
     return true;
+}
+
+inline bool sameWords(const Words& a, const Words& b, std::string_view context = {})
+{
+    return wordsMatch(
+        a, b, context, [](std::uint32_t x, std::uint32_t y) { return x == y; });
+}
+
+// For the results of float arithmetic: a NaN matches a NaN of any sign and
+// payload, and every other word only itself.
+inline bool
+    sameWordsOrNaNs(const Words& a, const Words& b, std::string_view context = {})
+{
+    return wordsMatch(a,
+                      b,
+                      context,
+                      [](std::uint32_t x, std::uint32_t y)
+                      { return x == y || (holdsNaN(x) && holdsNaN(y)); });
 }
 
 struct GroupRange

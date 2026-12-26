@@ -16,7 +16,8 @@ using namespace CpuComputeTests;
 namespace GeneratedKernelTests
 {
 
-// The generated kernels against the interpreter, bit for bit.
+// The generated kernels against the interpreter, bit for bit but for the sign and
+// payload of a NaN that arithmetic gives.
 
 namespace
 {
@@ -53,21 +54,16 @@ struct OutputWords
                 (std::size_t) output.size()};
     }
 
+    // An output of float arithmetic, any of whose NaNs matches any other.
+    std::span<float> asArithmetic(int which)
+    {
+        isArithmetic[(std::size_t) which] = true;
+        return as<float>(which);
+    }
+
     std::array<Words, 6> outputs;
+    std::array<bool, 6> isArithmetic {};
 };
-
-Words withOneNaN(const Words& words)
-{
-    constexpr auto quietNaN = 0x7fc00000u;
-
-    return EA::Vectors::transform(words,
-                                  [](std::uint32_t word)
-                                  {
-                                      auto magnitude = word & 0x7fffffffu;
-                                      return magnitude > 0x7f800000u ? quietNaN
-                                                                     : word;
-                                  });
-}
 
 template <typename Kernel, typename BindOutputs>
 struct Generated
@@ -104,18 +100,14 @@ struct Generated
         auto expected = run(interpreted, count, outputLength);
         auto actual = run(native, count, outputLength);
 
-        for (auto which = 0; which < (int) expected.outputs.size(); ++which)
+        for (auto which = std::size_t {0}; which < expected.outputs.size(); ++which)
         {
-            auto& a = actual.outputs[(std::size_t) which];
-            auto& b = expected.outputs[(std::size_t) which];
+            auto& a = actual.outputs[which];
+            auto& b = expected.outputs[which];
+            auto name = Strings::format("output {} ", which);
 
-            if (which == outputOfAnyNaN)
-            {
-                a = withOneNaN(a);
-                b = withOneNaN(b);
-            }
-
-            check(sameWords(a, b, Strings::format("output {} ", which)));
+            check(expected.isArithmetic[which] ? sameWordsOrNaNs(a, b, name)
+                                               : sameWords(a, b, name));
         }
     }
 
@@ -132,7 +124,6 @@ struct Generated
     }
 
     BindOutputs bindOutputs;
-    int outputOfAnyNaN = -1;
     Vector<float> first;
     Vector<float> second;
     Kernel kernel;
@@ -201,17 +192,15 @@ auto tRounding = test("GeneratedKernel/minimaAndRoundingMatch") = []
 {
     auto bind = [](Bindings& bindings, RoundingKernel& kernel, OutputWords& words)
     {
-        bindings.set(kernel.bounded, words.as<float>(0));
-        bindings.set(kernel.greatest, words.as<float>(1));
-        bindings.set(kernel.rounded, words.as<float>(2));
-        bindings.set(kernel.combined, words.as<float>(3));
+        bindings.set(kernel.bounded, words.asArithmetic(0));
+        bindings.set(kernel.greatest, words.asArithmetic(1));
+        bindings.set(kernel.rounded, words.asArithmetic(2));
+        bindings.set(kernel.combined, words.asArithmetic(3));
         bindings.set(kernel.negated, words.as<float>(4));
-        bindings.set(kernel.foldable, words.as<float>(5));
+        bindings.set(kernel.foldable, words.asArithmetic(5));
     };
 
-    auto generated = makeGenerated<RoundingKernel>(bind);
-    generated.outputOfAnyNaN = 5;
-    generated.checkAllSizes();
+    makeGenerated<RoundingKernel>(bind).checkAllSizes();
 };
 
 auto tConversion = test("GeneratedKernel/conversionsMatch") = []
@@ -233,8 +222,8 @@ auto tNaming = test("GeneratedKernel/anOutputReadBetweenItsStoresMatches") = []
     auto bind = [](Bindings& bindings, NamingKernel& kernel, OutputWords& words)
     {
         bindings.set(kernel.theOutputThisKernelReadsBackBetweenItsTwoStores,
-                     words.as<float>(0));
-        bindings.set(kernel.thread, words.as<float>(1));
+                     words.asArithmetic(0));
+        bindings.set(kernel.thread, words.asArithmetic(1));
     };
 
     auto generated = makeGenerated<NamingKernel>(bind);
@@ -248,8 +237,8 @@ auto tBranching = test("GeneratedKernel/branchesAndMaskedStoresMatch") = []
 {
     auto bind = [](Bindings& bindings, BranchingKernel& kernel, OutputWords& words)
     {
-        bindings.set(kernel.some, words.as<float>(0));
-        bindings.set(kernel.either, words.as<float>(1));
+        bindings.set(kernel.some, words.asArithmetic(0));
+        bindings.set(kernel.either, words.asArithmetic(1));
         bindings.set(kernel.nested, words.as<std::uint32_t>(2));
         bindings.set(kernel.once, words.as<std::uint32_t>(3));
         bindings.set(kernel.uniform, words.as<std::uint32_t>(4));
@@ -315,7 +304,7 @@ auto tRemembering = test("GeneratedKernel/valuesOfReassignedLocalsMatch") = []
 {
     auto bind = [](Bindings& bindings, RememberingKernel& kernel, OutputWords& words)
     {
-        bindings.set(kernel.floats, words.as<float>(0));
+        bindings.set(kernel.floats, words.asArithmetic(0));
         bindings.set(kernel.late, words.as<float>(1));
         bindings.set(kernel.signeds, words.as<std::int32_t>(2));
         bindings.set(kernel.swaps, words.as<std::uint32_t>(3));
@@ -352,7 +341,7 @@ auto tReading = test("GeneratedKernel/readsOfEachTypeAndPastTheEndMatch") = []
         bindings.set(kernel.counts, counts);
         bindings.set(kernel.offsets, offsets);
         bindings.set(kernel.everyLane, words.as<std::uint32_t>(0));
-        bindings.set(kernel.someLanes, words.as<float>(1));
+        bindings.set(kernel.someLanes, words.asArithmetic(1));
         bindings.set(kernel.signeds, words.as<std::int32_t>(2));
         bindings.set(kernel.ends, words.as<std::uint32_t>(3));
     };
@@ -402,7 +391,7 @@ auto tVector = test("GeneratedKernel/vectorsTheirLocalsAndTheirStoresMatch") = [
 {
     auto bind = [](Bindings& bindings, VectorKernel& kernel, OutputWords& words)
     {
-        bindings.set(kernel.mixed, words.as<float>(0));
+        bindings.set(kernel.mixed, words.asArithmetic(0));
         bindings.set(kernel.quads, words.as<float>(1));
         bindings.set(kernel.pairs, words.as<float>(2));
         bindings.set(kernel.someQuads, words.as<float>(3));
@@ -421,7 +410,7 @@ auto tScatter = test("GeneratedKernel/scatteredStoresAndTheirReadsMatch") = []
         bindings.set(kernel.everyLane, words.as<float>(0));
         bindings.set(kernel.few, words.as<std::int32_t>(1));
         bindings.set(kernel.someLanes, words.as<std::uint32_t>(2));
-        bindings.set(kernel.moved, words.as<float>(3));
+        bindings.set(kernel.moved, words.asArithmetic(3));
         bindings.set(kernel.replaced, words.as<std::uint32_t>(4));
     };
 

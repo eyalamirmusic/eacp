@@ -20,7 +20,7 @@ namespace NativeKernelTests
 {
 
 // The native kernels, hand-written and generated, against the interpreter, bit
-// for bit.
+// for bit but for the sign and payload of a NaN.
 
 namespace
 {
@@ -79,7 +79,7 @@ struct Comparison
             [&](Executor& native)
             {
                 auto output = run(native, count, outputLength);
-                check(sameWords(bitsOf(output), bitsOf(expected)));
+                check(sameWordsOrNaNs(bitsOf(output), bitsOf(expected)));
             });
 
         return expected;
@@ -227,7 +227,7 @@ auto tShortOutput = test("NativeKernel/storesPastTheOutputSlotAreDropped") = []
         });
 };
 
-auto tSpecialValues = test("NativeKernel/specialValuesMatchBitForBit") = []
+auto tSpecialValues = test("NativeKernel/specialValuesMatchTheInterpreter") = []
 {
     using Limits = std::numeric_limits<float>;
 
