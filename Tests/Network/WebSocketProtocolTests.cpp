@@ -137,6 +137,44 @@ std::string protocolMaskedHeader(std::uint8_t first, std::uint8_t length)
     header.append(4, '\0');
     return header;
 }
+
+Vector<int> protocolMaskedPayloadSizes()
+{
+    auto sizes = Vector<int>();
+
+    for (auto size = 0; size <= 70; ++size)
+        sizes.add(size);
+
+    for (auto size: {125, 126, 65535, 65536})
+        sizes.add(size);
+
+    return sizes;
+}
+
+std::string protocolMaskedBinaryHeader(int size)
+{
+    auto header = std::string("\x82");
+    auto lengthBytes = size < 126 ? 0 : size <= 0xFFFF ? 2 : 8;
+    auto lengthCode = lengthBytes == 0 ? size : lengthBytes == 2 ? 126 : 127;
+    header.push_back((char) (0x80 | lengthCode));
+
+    for (auto i = lengthBytes - 1; i >= 0; --i)
+        header.push_back((char) ((std::uint64_t) size >> (8 * i)));
+
+    return header;
+}
+
+std::string protocolMaskedBinaryWire(std::string_view key,
+                                     const std::string& payload)
+{
+    auto wire = protocolMaskedBinaryHeader((int) payload.size());
+    wire += key;
+
+    for (auto i = std::size_t {0}; i < payload.size(); ++i)
+        wire.push_back((char) (payload[i] ^ key[i % 4]));
+
+    return wire;
+}
 } // namespace
 
 auto tAcceptKeyVector = test("WebSocketProtocol/acceptKeyMatchesRfc6455") = []
@@ -207,6 +245,48 @@ auto tMaskingChangesTheBytes =
     check(masked.size() == payload.size() + 2 + 4);
     check(masked.substr(6) != payload);
     check(decode(masked)->frame.payload == payload);
+};
+
+auto tMaskedRfcExample =
+    test("WebSocketProtocol/decodesTheMaskedFrameOfRfc6455") = []
+{
+    auto wire = std::string("\x81\x85\x37\xFA\x21\x3D\x7F\x9F\x4D\x51\x58");
+    auto decoded = decode(wire);
+
+    check(decoded.has_value());
+    check(decoded->frame.payload == "Hello");
+};
+
+auto tDecodesKnownMaskedFrames =
+    test("WebSocketProtocol/decodesAKnownMaskedFrameOfEverySize") = []
+{
+    auto key = std::string("\x37\xFA\x21\x3D");
+
+    for (auto size: protocolMaskedPayloadSizes())
+    {
+        auto payload = pattern(size, size);
+        auto wire = protocolMaskedBinaryWire(key, payload);
+        auto decoded = decode(wire);
+
+        check(decoded.has_value());
+        check(decoded->masked);
+        check(decoded->consumed == (int) wire.size());
+        check(decoded->frame.payload == payload);
+    }
+};
+
+auto tEncodesTheMaskedWireBytes =
+    test("WebSocketProtocol/encodesTheMaskedWireBytesOfEverySize") = []
+{
+    for (auto size: protocolMaskedPayloadSizes())
+    {
+        auto payload = pattern(size, size);
+        auto wire = encode({Opcode::binary, true, payload}, true);
+        auto key = wire.substr(protocolMaskedBinaryHeader(size).size(), 4);
+
+        check(wire == protocolMaskedBinaryWire(key, payload));
+        check(decode(wire)->frame.payload == payload);
+    }
 };
 
 auto tTruncatedNeverThrows =
