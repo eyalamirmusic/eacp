@@ -10,6 +10,11 @@ target_sources(eacp-cpu-compute PRIVATE
         Evaluate.cpp
         Executor.cpp
         Helpers.cpp
+        NativeKernelEmitter.cpp
+        NativeKernelRegistry.cpp
+        NativeKernelShards.cpp
+        NativeNames.cpp
+        NativeSourceText.cpp
         Plan.cpp
         PlanLayout.cpp
         PlanNodes.cpp

@@ -2,6 +2,8 @@
 
 #include "CpuUniformVisitor.h"
 #include "Interpreter.h"
+#include "NativeKernelEmitter.h"
+#include "NativeKernelRegistry.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -335,12 +337,26 @@ std::int64_t executorTotalGroups(Extents groups)
 
     return static_cast<std::int64_t>(total);
 }
+
+NativeKernel executorFindNativeKernel(const ShaderGraph& graph,
+                                      const Plan& plan,
+                                      const Plan::Options& options)
+{
+    if (!plan.isValid() || !options.overrides.entries().empty()
+        || !hasRegisteredNativeKernels())
+        return nullptr;
+
+    auto identity = identifyNativeKernel(graph, plan);
+    return identity ? findRegisteredNativeKernel(*identity) : nullptr;
+}
 } // namespace
 
 Executor::Executor(ComputeKernel& kernelToRun, Plan::Options options)
     : executionPlan(kernelToRun.graph(), options)
     , scratch(executionPlan)
     , kernel(&kernelToRun)
+    , nativeKernel(
+          executorFindNativeKernel(kernelToRun.graph(), executionPlan, options))
 {
     uniformBlock.resize(executionPlan.uniformBlockWords(), 0u);
 }
@@ -348,6 +364,7 @@ Executor::Executor(ComputeKernel& kernelToRun, Plan::Options options)
 Executor::Executor(const ShaderGraph& graph, Plan::Options options)
     : executionPlan(graph, options)
     , scratch(executionPlan)
+    , nativeKernel(executorFindNativeKernel(graph, executionPlan, options))
 {
     uniformBlock.resize(executionPlan.uniformBlockWords(), 0u);
 }
@@ -363,6 +380,11 @@ bool Executor::setUniform(int slot, const void* data, int bytes)
                 data,
                 static_cast<std::size_t>(bytes));
     return true;
+}
+
+void Executor::setNativeKernel(NativeKernel function)
+{
+    nativeKernel = function;
 }
 
 bool Executor::dispatch(const Bindings& bindings, int count)
@@ -494,6 +516,18 @@ bool Executor::dispatchGroups(const PreparedDispatch& prepared,
 
     if (begin >= end)
         return true;
+
+    if (nativeKernel != nullptr)
+    {
+        auto dispatch = NativeDispatch {prepared.slots,
+                                        prepared.uniforms,
+                                        prepared.extents,
+                                        prepared.groupsPerAxis};
+        nativeKernel(
+            dispatch,
+            {static_cast<std::uint64_t>(begin), static_cast<std::uint64_t>(end)});
+        return true;
+    }
 
     auto context =
         Context {executionPlan, workspace.words(), executionPlan.laneStride()};

@@ -1,11 +1,12 @@
 #include "Interpreter.h"
+#include "SimdMath.h"
 
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 namespace eacp::GPU::CpuCompute
 {
@@ -518,6 +519,16 @@ constexpr bool hasFixedFold(int count)
     return count == 64 || count == 32 || count == 16;
 }
 
+// A fold takes two lanes, or two rows as SimdMath::minimum does.
+template <typename Fold>
+void foldRows(Word* out, const Word* a, const Word* b, int count, Fold fold)
+{
+    if constexpr (std::is_invocable_v<Fold, Word, Word>)
+        Lanes::zipWords(out, a, b, count, fold);
+    else
+        fold(out, a, b, count);
+}
+
 template <int count, typename Fold>
 Word foldFixed(const Word* lanes, Fold fold)
 {
@@ -530,9 +541,7 @@ Word foldFixed(const Word* lanes, Fold fold)
         constexpr auto half = count / 2;
         auto folded = std::array<Word, half> {};
 
-        for (auto lane = 0; lane < half; ++lane)
-            folded[static_cast<std::size_t>(lane)] =
-                fold(lanes[lane], lanes[lane + half]);
+        foldRows(folded.data(), lanes, lanes + half, half, fold);
 
         return foldFixed<half>(folded.data(), fold);
     }
@@ -553,9 +562,7 @@ Word foldHalving(const Word* lanes, Word* scratch, int count, Fold fold)
         auto half =
             static_cast<int>(std::bit_floor(static_cast<unsigned>(count - 1)));
 
-        for (auto lane = 0; lane < count - half; ++lane)
-            scratch[lane] = fold(scratch[lane], scratch[lane + half]);
-
+        foldRows(scratch, scratch, scratch + half, count - half, fold);
         count = half;
     }
 
@@ -612,12 +619,10 @@ void withFold(const Plan::Step& step, Run run)
                 run([](Word a, Word b) { return toWord(toFloat(a) + toFloat(b)); });
                 return;
             case GroupReduction::Max:
-                run([](Word a, Word b)
-                    { return toWord(std::fmax(toFloat(a), toFloat(b))); });
+                run(SimdMath::maximum);
                 return;
             case GroupReduction::Min:
-                run([](Word a, Word b)
-                    { return toWord(std::fmin(toFloat(a), toFloat(b))); });
+                run(SimdMath::minimum);
                 return;
         }
     }

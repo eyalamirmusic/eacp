@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "InterpretedExecutor.h"
 
 #include <NanoTest/NanoTest.h>
 
@@ -198,7 +199,7 @@ auto tTone = test("Kernel/toneMatchesItsReference") = []
     kernel.frequency = 440.f;
     kernel.sampleRate = 48000.f;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
     check(executor.isValid());
 
     auto output = makeFloats(elementCount + 35, sentinel);
@@ -224,7 +225,7 @@ auto tCrossfade = test("Kernel/crossfadeMatchesItsReference") = []
     kernel.blend = 0.3f;
     kernel.gain = 0.8f;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
     check(executor.isValid());
 
     auto output = makeFloats(elementCount + 35, sentinel);
@@ -255,7 +256,7 @@ auto tSmooth = test("Kernel/smoothWrapsAtBothEnds") = []
     auto kernel = SmoothKernel {};
     kernel.length = (std::uint32_t) elementCount;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
     check(executor.isValid());
 
     auto output = makeFloats(elementCount + 35, sentinel);
@@ -283,7 +284,7 @@ auto tMix = test("Kernel/asyncComputeMixMatchesItsReference") = []
     kernel.scale = 0.001f;
     kernel.gain = 0.9f;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
     check(executor.isValid());
 
     auto output = makeFloats(elementCount + 35, sentinel);
@@ -333,7 +334,7 @@ auto tParticles = test("Kernel/integrateParticlesMatchesItsReference") = []
     kernel.damping = damping;
     kernel.timeStep = timeStep;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
     check(executor.isValid());
 
     auto next = makeFloats(elementCount * 4 + 35, sentinel);
@@ -386,8 +387,8 @@ auto tComputeChain = test("Kernel/computeExampleChainsThreeKernels") = []
 
     auto runA = Executor {toneKernelA};
     auto runB = Executor {toneKernelB};
-    auto runFade = Executor {crossfade};
-    auto runSmooth = Executor {smooth};
+    auto runFade = InterpretedExecutor {crossfade};
+    auto runSmooth = InterpretedExecutor {smooth};
 
     auto bindA = Bindings {};
     bindA.set(toneKernelA.output, toneA);

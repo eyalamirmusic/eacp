@@ -67,7 +67,7 @@ Only Vulkan honours it so far; Metal, D3D12 and WebGPU store it and ignore it.
 | `PreparedCompute` | One dispatch set up once and submitted again and again, with no allocation of eacp's own per submission. Metal only so far |
 | `RealtimeCompute` | A kernel run on the GPU by a worker thread for an audio callback, which neither allocates nor locks ("A kernel behind an audio callback") |
 | `Codegen/` | The shader EDSL and the MSL / HLSL / GLSL emitters, plus `ComputeKernel`, the device-free half of a `ComputeProgram` |
-| `CpuCompute/` | `eacp-cpu-compute`: the interpreter that runs a recorded compute kernel on the CPU, allocation-free, on the calling thread |
+| `CpuCompute/` | `eacp-cpu-compute`: the interpreter that runs a recorded compute kernel on the CPU, allocation-free, on the calling thread, and the generator of native C++ to run in its place |
 | `Spirv/` | `eacp-spirv`: glslang wrapped as a GLSL-to-SPIR-V compiler, built where the Vulkan backend ships it |
 | `Dxc/` | `eacp-gpu-dxc`: the official DXC release fetched through `OnlineResource`, for the opt-in run-time DXIL compile on D3D12 ("Compiling with DXC at run time") |
 | `Vulkan/` | The Linux backend — see "Linux" below |
@@ -1616,7 +1616,8 @@ eacp_add_precompiled_shaders(MyApp
         [LINK <targets>...]            # what they link beyond eacp-gpu
         [BACKENDS <metal|dxbc|dxil|spirv>...] # default: the platform's own
         [METAL_SDKS <sdk>...]          # default macosx
-        [METAL_MIN_OS <ver|sdk=ver>...]) # default macosx=CMAKE_OSX_DEPLOYMENT_TARGET
+        [METAL_MIN_OS <ver|sdk=ver>...] # default macosx=CMAKE_OSX_DEPLOYMENT_TARGET
+        [CPU_KERNELS])                 # also C++ for the CPU backend, see below
 ```
 
 It builds `MyApp-shaders`, a plain console executable of the generated main and
@@ -1775,6 +1776,44 @@ registered sets, returning a `Report` of the blobs found, compiled and removed;
 (`std::function<void(const ShaderGraphVisitor&)>`) in place of the registry,
 which is how `Tests/GPU/ShaderCompilerTests.cpp` drives them beside its one
 `EACP_SHADER_SET()`.
+
+### Compiling kernels for the CPU at build time
+
+`CPU_KERNELS` generates C++ for every compute kernel in the same shader sets
+and compiles it into the app, where each `CpuCompute::Executor` made for one of
+them runs it instead of interpreting ("Running a kernel on the CPU"):
+
+```cmake
+eacp_add_precompiled_shaders(MyApp SOURCES Shaders.cpp CPU_KERNELS)
+```
+
+It needs neither `eacp-gpu` nor a shader backend, and works on an executable, a
+shared library or a static one, whose kernels go into whatever links it. The
+app's code does not change. A host tool, `MyApp-cpu-kernel-generator`, spreads
+the kernels over eight files in `<binary dir>/MyApp-CpuKernels`; editing one
+kernel recompiles only its own file.
+
+A kernel the generator refuses is interpreted as before and never fails the
+build, which prints `CPU kernels: 2 generated, 1 interpreted` and lists each
+refused kernel with its reason in `InterpretedKernels.txt` in that directory.
+It refuses:
+
+- a dispatch or group of more than one dimension, a barrier, threadgroup
+  memory, group reductions, and the group and local ids;
+- math functions other than `abs`, `floor`, `ceil`, `min`, `max` and `mix`: no
+  `sin`, `sqrt`, `pow` or `clamp`;
+- arithmetic on vectors, which can only be read, built, swizzled and stored;
+- signed integer division and remainder, and unsigned by anything but a uniform
+  or a constant;
+- `switch`, functions, private and constant arrays, structs, matrices and
+  pipeline overrides;
+- buffers of anything but `Float`, `Int` and `UInt`, and atomic minimum, maximum
+  and compare-exchange;
+- textures and ray queries.
+
+An executor given override values interprets, as does every kernel under
+`-DEACP_PRECOMPILE_SHADERS=OFF` or in a cross-compile (iOS, Android, the web),
+where the configure says so.
 
 ### Precompiled shaders
 
@@ -5326,6 +5365,21 @@ read-only slot. `Executor {graph}` takes a bare `ShaderGraph` instead, with its
 uniforms set by slot through `setUniform`. The kernel must outlive the
 executor, which is neither copyable nor movable.
 
+A kernel can run as compiled C++ instead. `emitRegisteredNativeKernel(graph)`
+(`NativeKernelEmitter.h`) returns a source file, or a `reason` for the first
+construct it has no C++ for. Compiled against ESIMD into an executable or a
+plugin, the file registers its function (`NativeKernelRegistry.h`), and every
+`Executor` constructed for a kernel generating the same code runs it:
+`usesNativeKernel()` says whether one was found, and `setNativeKernel(nullptr)`
+interprets anyway. The code is matched by a hash of its text, so a changed body,
+constant, group width, slot or uniform order, or name interprets; so does an
+executor given `PlanOptions::overrides`. With nothing registered a constructor
+does no more than check that; otherwise it generates the text to hash it. A file
+linked through a static library needs its object kept, since nothing refers to
+it. Unload a plugin's kernels only after the executors that run them are gone.
+`eacp_add_precompiled_shaders(... CPU_KERNELS)` does all of this in the build
+("Compiling kernels for the CPU at build time").
+
 The dispatch forms are `ComputePass`'s: `dispatch(bindings, count)`, `(bindings,
 width, height)` and `(bindings, width, height, depth)` in threads, rounded up to
 whole groups of `groupShape()` behind the same bounds guard, and
@@ -5415,6 +5469,7 @@ What the GPU leaves undefined, the CPU defines:
 | `INT_MIN / -1`, `INT_MIN % -1` | undefined | `INT_MIN`, 0 |
 | shift by 32 or more | masked by the hardware | amount `& 31` |
 | float to int out of range, NaN | saturates | saturates; NaN is 0 |
+| float `min`, `max`, `clamp` and the min/max reductions, of zeros of opposite sign or a NaN | either zero; Metal's fast math and Vulkan may return the NaN | -0 is below +0; the number, or the first operand if both are NaN; on ARM a signalling NaN may give a quiet NaN instead |
 | `round` at an exact half | Metal away from zero; D3D12/Vulkan to even | away from zero |
 | `fma` | Metal fused; D3D's `mad` and Vulkan may round the product first | fused, `std::fma` |
 | `quantizeToF16` between two halves | Metal and Vulkan to nearest even (GLSL's helper rounds in integer bits rather than trusting `packHalf2x16`, which Mesa leaves unrounded); D3D towards zero | to nearest even |

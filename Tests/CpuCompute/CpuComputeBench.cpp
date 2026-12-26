@@ -1,4 +1,10 @@
 #include "Common.h"
+#include "ControlFlowKernels.h"
+#include "InterpretedExecutor.h"
+#include "NativeBinCount.h"
+#include "NativeCrossfade.h"
+#include "NativeSmooth.h"
+#include "StreamKernels.h"
 
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Utils/Time.h>
@@ -176,44 +182,6 @@ struct ToneKernel final : ComputeKernel
     Uniform<Float> frequency;
     Uniform<Float> sampleRate;
     EACP_SHADER(output, frequency, sampleRate)
-};
-
-struct CrossfadeKernel final : ComputeKernel
-{
-    CrossfadeKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        auto mixed = mix(toneA[i], toneB[i], blend);
-        auto shaped = mixed / (abs(mixed) + 1.0f);
-        write(output, i, shaped * gain);
-    }
-
-    Uniform<InputBuffer> toneA;
-    Uniform<InputBuffer> toneB;
-    Uniform<OutputBuffer> output;
-    Uniform<Float> blend;
-    Uniform<Float> gain;
-    EACP_SHADER(toneA, toneB, output, blend, gain)
-};
-
-struct SmoothKernel final : ComputeKernel
-{
-    SmoothKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        auto previous = input[(i + length - 1u) % length];
-        auto next = input[(i + 1u) % length];
-        write(output, i, (previous + input[i] + next) / 3.0f);
-    }
-
-    Uniform<InputBuffer> input;
-    Uniform<OutputBuffer> output;
-    Uniform<UInt> length;
-    EACP_SHADER(input, output, length)
 };
 
 struct MixKernel final : ComputeKernel
@@ -415,6 +383,77 @@ auto matchWithin(Tolerance toleranceAt)
     };
 }
 
+// A null function stands for the registered kernel, which an executor finds.
+struct NamedNative
+{
+    std::string_view label;
+    NativeKernel function = nullptr;
+};
+
+void useNative(Executor& executor, NativeKernel native, const std::string& name)
+{
+    if (native != nullptr)
+        executor.setNativeKernel(native);
+
+    if (executor.usesNativeKernel())
+        return;
+
+    Console::print(Strings::format("  !! {}: no kernel is registered", name));
+    ++gMismatches;
+}
+
+Vector<NamedNative> crossfadeNatives()
+{
+    return {{"native", nativeCrossfade},
+#if EACP_GENERATED_KERNELS
+            {"generated"}
+#endif
+    };
+}
+
+Vector<NamedNative> smoothNatives()
+{
+    return {{"native", nativeSmooth},
+#if EACP_GENERATED_KERNELS
+            {"generated"}
+#endif
+    };
+}
+
+// The rows of an executor running `native` in place of the interpreter.
+template <typename Kernel, typename Bind, typename Match>
+void benchNativeStream(const std::string& name,
+                       PlanOptions options,
+                       Kernel& kernel,
+                       NativeKernel native,
+                       Bind&& bind,
+                       const Timing& handTime,
+                       const Floats& handWritten,
+                       Match&& match)
+{
+    auto executor = Executor {kernel, options};
+    useNative(executor, native, name);
+
+    auto output = Floats(streamCount);
+    auto bindings = Bindings {};
+    bind(bindings, output);
+
+    auto nativeTime =
+        timeRuns(noPreparation, [&] { executor.dispatch(bindings, streamCount); });
+
+    gSink += std::bit_cast<std::uint32_t>(output[streamCount / 3]);
+
+    printRow(name.c_str(),
+             streamCount,
+             nativeTime,
+             handTime,
+             executor.plan().footprintBytes(),
+             match(name.c_str(), output, handWritten));
+
+    if (crewSize() > 1)
+        benchStreamOnThreads(name, executor, bind, handTime, handWritten, match);
+}
+
 // One stream kernel against its hand-written twin: both write a fresh output
 // of the same length, timed, and compared by `match`.
 template <typename Kernel, typename Bind, typename Hand, typename Match>
@@ -423,12 +462,13 @@ void benchStream(const char* name,
                  Kernel& kernel,
                  Bind&& bind,
                  Hand&& hand,
-                 Match&& match)
+                 Match&& match,
+                 const Vector<NamedNative>& natives = {})
 {
     if (!isSelected(name))
         return;
 
-    auto executor = Executor {kernel, options};
+    auto executor = InterpretedExecutor {kernel, options};
 
     if (!executor.isValid())
     {
@@ -460,6 +500,16 @@ void benchStream(const char* name,
 
     if (crewSize() > 1)
         benchStreamOnThreads(name, executor, bind, handTime, handWritten, match);
+
+    for (const auto& native: natives)
+        benchNativeStream(Strings::format("{} {}", name, native.label),
+                          options,
+                          kernel,
+                          native.function,
+                          bind,
+                          handTime,
+                          handWritten,
+                          match);
 }
 
 void benchStreams(PlanOptions options)
@@ -474,6 +524,10 @@ void benchStreams(PlanOptions options)
             "(a row ending xN splits the groups over N threads through "
             "dispatchGroups, the threads made outside the timed runs; its "
             "ratio is against the single-threaded loop)");
+
+    Console::print("(a row marked native or generated runs a kernel compiled from "
+                   "hand-written or generated C++ in place of the interpreter, its "
+                   "times under interp)");
 
     printHeader("kernel", "elements");
 
@@ -519,7 +573,8 @@ void benchStreams(PlanOptions options)
             handCrossfade(
                 toneA.data(), toneB.data(), output.data(), streamCount, 0.3f, 0.8f);
         },
-        sameBits);
+        sameBits,
+        crossfadeNatives());
 
     auto blended = Floats(streamCount);
     handCrossfade(
@@ -543,7 +598,8 @@ void benchStreams(PlanOptions options)
                        streamCount,
                        (std::uint32_t) streamCount);
         },
-        sameBits);
+        sameBits,
+        smoothNatives());
 
     auto mixKernel = MixKernel {};
     mixKernel.scale = 0.001f;
@@ -643,12 +699,13 @@ void benchOperation(const char* name,
                     Kernel& kernel,
                     Bind&& bind,
                     Interpret&& interpret,
-                    Hand&& hand)
+                    Hand&& hand,
+                    const Vector<NamedNative>& natives = {})
 {
     if (!isSelected(name))
         return;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
 
     if (!executor.isValid())
     {
@@ -677,6 +734,23 @@ void benchOperation(const char* name,
              handTime,
              executor.plan().footprintBytes(),
              Match {}(name, interpreted, handWritten));
+
+    for (const auto& native: natives)
+    {
+        auto label = Strings::format("{} {}", name, native.label);
+        auto nativeExecutor = Executor {kernel};
+        useNative(nativeExecutor, native.function, label);
+
+        auto nativeTime =
+            timeRuns(noPreparation, [&] { interpret(nativeExecutor, bindings); });
+
+        printRow(label.c_str(),
+                 size.items,
+                 nativeTime,
+                 handTime,
+                 executor.plan().footprintBytes(),
+                 Match {}(label.c_str(), interpreted, handWritten));
+    }
 }
 
 RowSize elements(int count)
@@ -1185,32 +1259,14 @@ constexpr auto shortTrips = 4u;
 constexpr auto longTrips = 200u;
 constexpr auto oneInTwenty = 20u;
 
-struct UnevenLoopKernel final : ComputeKernel
+Vector<NamedNative> unevenLoopNatives()
 {
-    UnevenLoopKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        auto last = trips[i];
-        auto value = var(input[i]);
-        auto step = var(0u);
-
-        loop(step.get() < last,
-             [&]
-             {
-                 value = value.get() * 0.99f + 0.01f;
-                 step += 1u;
-             });
-
-        write(output, i, value.get());
-    }
-
-    Uniform<InputBuffer> input;
-    Uniform<UIntInputBuffer> trips;
-    Uniform<OutputBuffer> output;
-    EACP_SHADER(input, trips, output)
-};
+#if EACP_GENERATED_KERNELS
+    return {NamedNative {"generated"}};
+#else
+    return {};
+#endif
+}
 
 void benchUnevenLoop()
 {
@@ -1244,7 +1300,8 @@ void benchUnevenLoop()
 
                 output[i] = value;
             }
-        });
+        },
+        unevenLoopNatives());
 }
 
 struct GroupSumKernel final : ComputeKernel
@@ -1863,7 +1920,7 @@ void benchScene(const char* name, const Scene& scene)
     kernel.entryCapacity = (std::uint32_t) scene.entries;
     kernel.pathCount = scene.paths;
 
-    auto executor = Executor {kernel};
+    auto executor = InterpretedExecutor {kernel};
 
     if (!executor.isValid())
     {
@@ -1902,7 +1959,49 @@ void benchScene(const char* name, const Scene& scene)
     printRow(
         label.c_str(), segments, countInterpreted, countHand, footprint, counted);
 
+    auto nativeExecutor = Executor {kernel};
+    nativeExecutor.setNativeKernel(nativeBinCount);
+
+    auto native = BinArrays {scene};
+    auto nativeBindings = bindings;
+    nativeBindings.set(kernel.cells, native.cells);
+    nativeBindings.set(kernel.tileCounts, native.counts);
+    nativeBindings.set(kernel.tileOffsets, native.offsets);
+    nativeBindings.set(kernel.tileSegments, native.entries);
+
+    auto countNative =
+        timeRuns([&] { native.clearForCount(); },
+                 [&] { nativeExecutor.dispatch(nativeBindings, segments); });
+
+    auto nativeCounted = sameWords(name, native.cells, interpreted.cells)
+                         && sameWords(name, native.counts, interpreted.counts);
+
+    label = std::string(name) + " / native count";
+    printRow(
+        label.c_str(), segments, countNative, countHand, footprint, nativeCounted);
+
+#if EACP_GENERATED_KERNELS
+    auto generatedExecutor = Executor {kernel};
+    useNative(generatedExecutor, nullptr, "generated binning");
+
+    auto countGenerated =
+        timeRuns([&] { native.clearForCount(); },
+                 [&] { generatedExecutor.dispatch(nativeBindings, segments); });
+
+    auto generatedCounted = sameWords(name, native.cells, interpreted.cells)
+                            && sameWords(name, native.counts, interpreted.counts);
+
+    label = std::string(name) + " / generated count";
+    printRow(label.c_str(),
+             segments,
+             countGenerated,
+             countHand,
+             footprint,
+             generatedCounted);
+#endif
+
     interpreted.sumForFill();
+    native.sumForFill();
     hand.sumForFill();
 
     kernel.mode = fillMode;
@@ -1917,6 +2016,23 @@ void benchScene(const char* name, const Scene& scene)
 
     label = std::string(name) + " / fill";
     printRow(label.c_str(), segments, fillInterpreted, fillHand, footprint, filled);
+
+#if EACP_GENERATED_KERNELS
+    auto fillGenerated =
+        timeRuns([&] { native.clearForFill(); },
+                 [&] { generatedExecutor.dispatch(nativeBindings, segments); });
+
+    auto generatedFilled = sameWords(name, native.counts, interpreted.counts)
+                           && sameRuns(name, interpreted, native);
+
+    label = std::string(name) + " / generated fill";
+    printRow(label.c_str(),
+             segments,
+             fillGenerated,
+             fillHand,
+             footprint,
+             generatedFilled);
+#endif
 
     gSink += interpreted.counts.back() + hand.counts.back();
 }

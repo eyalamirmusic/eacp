@@ -255,6 +255,9 @@ public:
 
         // The first flat struct component a field write writes.
         int component = 0;
+
+        // The vector a Store writes one component of, or -1.
+        int record = -1;
     };
 
     struct BlockRange

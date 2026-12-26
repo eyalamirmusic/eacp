@@ -1,5 +1,9 @@
 #pragma once
 
+#include "InterpretedExecutor.h"
+
+#include <eacp/Core/Platform/Platform.h>
+#include <eacp/Core/Threads/Thread.h>
 #include <eacp/GPU/CpuCompute/CpuCompute.h>
 #include <eacp/GPUWidgets/GPUWidgets.h>
 #include <eacp/GPUWidgets/Path/BinKernels.h>
@@ -8,6 +12,7 @@
 #include <NanoTest/NanoTest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <source_location>
 #include <span>
@@ -31,7 +36,7 @@ inline UInts uintsOf(int count, std::uint32_t value)
     return values;
 }
 
-// A kernel's executor, checked valid with the plan's own reason: a construct
+// A kernel's interpreter, checked valid with the plan's own reason: a construct
 // the executor refuses fails the case with that sentence rather than a count.
 template <typename Kernel>
 bool dispatch(Kernel& kernel,
@@ -39,7 +44,7 @@ bool dispatch(Kernel& kernel,
               int count,
               const std::string& what)
 {
-    auto executor = GPU::CpuCompute::Executor {kernel};
+    auto executor = CpuComputeTests::InterpretedExecutor {kernel};
     nano::check(executor.isValid(), what + ": " + executor.reason());
 
     if (!executor.isValid())
@@ -48,6 +53,44 @@ bool dispatch(Kernel& kernel,
     auto ran = executor.dispatch(bindings, count);
     nano::check(ran, what + ": the cpu dispatch ran");
     return ran;
+}
+
+// One dispatch as `parts` ranges of groups, the last first, each on a thread of its
+// own where `onThreads` and the platform allow.
+inline bool dispatchInParts(GPU::CpuCompute::Executor& executor,
+                            const GPU::CpuCompute::Bindings& bindings,
+                            int count,
+                            int parts,
+                            bool onThreads)
+{
+    auto prepared = executor.prepareDispatch(bindings, count);
+    auto groups = prepared.groupCount();
+    auto failures = std::atomic<int> {0};
+    auto threads = Vector<Threads::Thread> {};
+
+    for (auto part = parts - 1; part >= 0; --part)
+    {
+        auto first = groups * part / parts;
+        auto end = groups * (part + 1) / parts;
+
+        auto runPart = [&, first, end]
+        {
+            auto workspace = GPU::CpuCompute::Workspace {executor.plan()};
+
+            if (!executor.dispatchGroups(prepared, first, end - first, workspace))
+                failures.fetch_add(1);
+        };
+
+        if (onThreads && Platform::hasThreads())
+            threads.create(runPart);
+        else
+            runPart();
+    }
+
+    for (auto& thread: threads)
+        thread.join();
+
+    return failures.load() == 0;
 }
 
 inline int scanGroupsFor(int count)

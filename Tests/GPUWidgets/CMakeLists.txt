@@ -1,5 +1,6 @@
 set(gpu_widgets_test_sources
         CoverageBatchTests.cpp
+        NativeBinCountTests.cpp
         PathKernelCpuTests.cpp
         PathTests.cpp
         PathRasterizerTests.cpp
@@ -13,7 +14,11 @@ set(gpu_widgets_test_sources
 nano_add_executable(GPUWidgetsTests
         SOURCES
             ${gpu_widgets_test_sources}
-        TARGETS eacp-gpuwidgets eacp-cpu-compute)
+        TARGETS eacp-gpuwidgets eacp-cpu-compute CpuComputeNativeKernels)
+
+if (TARGET CpuComputeGenerateKernels)
+    target_sources(GPUWidgetsTests PRIVATE NativeBinFillTests.cpp)
+endif ()
 
 # The prefix sum under D3D12 GPU-based validation, which must be switched on
 # before the device is created - so a binary of its own, with its own main,

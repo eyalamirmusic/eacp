@@ -1,4 +1,5 @@
 #include "Helpers.h"
+#include "Lanes.h"
 #include "SimdMath.h"
 
 #include <bit>
@@ -133,13 +134,13 @@ float helperSignedNibble(std::uint32_t nibble)
 
 std::uint32_t helperUnorm(float value, float scale)
 {
-    auto clamped = std::fmin(std::fmax(value, 0.0f), 1.0f);
+    auto clamped = Lanes::minimum(Lanes::maximum(value, 0.0f), 1.0f);
     return static_cast<std::uint32_t>(std::floor(0.5f + scale * clamped));
 }
 
 std::uint32_t helperSnorm(float value, float scale, std::uint32_t mask)
 {
-    auto clamped = std::fmin(std::fmax(value, -1.0f), 1.0f);
+    auto clamped = Lanes::minimum(Lanes::maximum(value, -1.0f), 1.0f);
     auto code = static_cast<std::int32_t>(std::floor(0.5f + scale * clamped));
     return static_cast<std::uint32_t>(code) & mask;
 }
@@ -151,7 +152,7 @@ float helperSignedHalfWord(std::uint32_t field)
 
 float helperSnormValue(float code, float scale)
 {
-    return std::fmax(code / scale, -1.0f);
+    return Lanes::maximum(code / scale, -1.0f);
 }
 
 struct HelperBitField

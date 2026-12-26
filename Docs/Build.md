@@ -291,7 +291,10 @@ change the version in its README.
   `eacp-spirv`. A configure prints `<app>: precompiled shaders (<backends>)`
   or why there are none. The helper and the blob names are in
   [Lib/eacp/GPU/README.md](../Lib/eacp/GPU/README.md), "Compiling shaders at
-  build time".
+  build time". The call's `CPU_KERNELS` flag also compiles generated C++ for
+  the CPU compute backend into the app, needing neither `eacp-gpu` nor a
+  shader backend; `OFF` and a cross-compile leave those kernels interpreted
+  (the same README, "Compiling kernels for the CPU at build time").
 
 - `EACP_PRECOMPILE_DXIL` (default `ON`) — wherever DXBC is precompiled, also
   precompiles DXIL with DXC for Shader Model 6.0 devices and embeds both; each

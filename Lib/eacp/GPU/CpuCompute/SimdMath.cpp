@@ -1,6 +1,7 @@
 #include "SimdMath.h"
 
 #include <ESIMD/ESIMD.h>
+#include <ESIMD/Vector.h>
 
 #include <algorithm>
 #include <array>
@@ -48,7 +49,67 @@ void zipThroughFloats(
         std::memcpy(out + first, left.data(), bytes);
     }
 }
+
+template <typename Function, typename... Rows>
+void combineRows(Word* out, int count, Function function, const Rows*... rows)
+{
+    using esimd::F32;
+    using esimd::U32;
+
+    auto combineRegister = [&](int lane)
+    {
+        U32::store(out + lane,
+                   function(F32::fromBits(U32::load(rows + lane))...).asUnsigned());
+    };
+
+    constexpr auto lanesPerStep = 4 * U32::lanes;
+    auto lane = 0;
+
+    for (; lane + lanesPerStep <= count; lane += lanesPerStep)
+    {
+        combineRegister(lane);
+        combineRegister(lane + U32::lanes);
+        combineRegister(lane + 2 * U32::lanes);
+        combineRegister(lane + 3 * U32::lanes);
+    }
+
+    for (; lane + U32::lanes <= count; lane += U32::lanes)
+        combineRegister(lane);
+
+    if (auto rest = count - lane; rest > 0)
+        esimd::storePartial(
+            out + lane,
+            function(F32::fromBits(esimd::loadPartial(rows + lane, rest))...)
+                .asUnsigned(),
+            rest);
+}
 } // namespace
+
+void minimum(Word* out, const Word* a, const Word* b, int count)
+{
+    using esimd::F32;
+    combineRows(out, count, [](F32 x, F32 y) { return F32::fmin(x, y); }, a, b);
+}
+
+void maximum(Word* out, const Word* a, const Word* b, int count)
+{
+    using esimd::F32;
+    combineRows(out, count, [](F32 x, F32 y) { return F32::fmax(x, y); }, a, b);
+}
+
+void clamp(Word* out, const Word* x, const Word* low, const Word* high, int count)
+{
+    using esimd::F32;
+
+    combineRows(
+        out,
+        count,
+        [](F32 value, F32 least, F32 most)
+        { return F32::fmin(F32::fmax(value, least), most); },
+        x,
+        low,
+        high);
+}
 
 void sin(Word* out, const Word* in, int count)
 {
