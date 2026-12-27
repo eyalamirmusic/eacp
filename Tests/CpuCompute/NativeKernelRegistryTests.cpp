@@ -1,8 +1,11 @@
+#include "BaselineExecutor.h"
 #include "Common.h"
 #include "CountingHeap.h"
 #include "InterpretedExecutor.h"
 #include "StreamKernels.h"
 
+#include <ESIMD/KernelTiers.h>
+#include <eacp/GPU/CpuCompute/LaneKernels.h>
 #include <eacp/GPU/CpuCompute/NativeKernelEmitter.h>
 #include <eacp/GPU/CpuCompute/NativeKernelRegistry.h>
 
@@ -220,7 +223,7 @@ auto tRemoval = test("NativeKernelRegistry/aRegistrationEndsWithItsObject") = []
     check(firstOutputOf(executor, kernel) == otherAnswer);
 
     second.reset();
-    check(findRegisteredNativeKernel(identity) == nullptr);
+    check(findRegisteredNativeKernel(identity).widest == nullptr);
     check(!findsNative(ScaleKernel {}));
     check(executor.usesNativeKernel());
 };
@@ -262,6 +265,16 @@ auto tGenerated = test("NativeKernelRegistry/aGeneratedKernelIsFound") = []
     check(hasRegisteredNativeKernels());
     check(findsNative(CrossfadeKernel {}));
     check(findsNative(SmoothKernel {}));
+};
+
+auto tTiers = test("NativeKernelRegistry/aGeneratedKernelHasTheTiersTheCpuRuns") = []
+{
+    auto tiers = findTiers(CrossfadeKernel {});
+    auto laneTiers = esimd::runnableKernels<LaneKernels>().size();
+
+    check(tiers.baseline != nullptr);
+    check(tiers.widest != nullptr);
+    check((tiers.baseline != tiers.widest) == (laneTiers > 1));
 };
 
 auto tNoAllocation =

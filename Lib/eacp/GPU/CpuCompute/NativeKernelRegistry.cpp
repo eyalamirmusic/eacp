@@ -24,8 +24,15 @@ NativeKernelRegistry& getNativeKernelRegistry()
 
 NativeKernelRegistration::NativeKernelRegistration(std::uint64_t identityToMatch,
                                                    NativeKernel functionToRun)
+    : NativeKernelRegistration(identityToMatch,
+                               NativeKernelTiers {functionToRun, functionToRun})
+{
+}
+
+NativeKernelRegistration::NativeKernelRegistration(std::uint64_t identityToMatch,
+                                                   NativeKernelTiers tiersToRun)
     : kernelIdentity(identityToMatch)
-    , kernelFunction(functionToRun)
+    , kernelTiers(tiersToRun)
 {
     auto& registry = getNativeKernelRegistry();
     auto lock = Threads::ScopedLock {registry.mutex};
@@ -47,12 +54,13 @@ bool hasRegisteredNativeKernels()
     return !registry.registrations.empty();
 }
 
-NativeKernel findRegisteredNativeKernel(std::uint64_t identity)
+NativeKernelTiers findRegisteredNativeKernel(std::uint64_t identity)
 {
     auto& registry = getNativeKernelRegistry();
     auto lock = Threads::ScopedLock {registry.mutex};
     auto found = std::ranges::find(
         registry.registrations, identity, &NativeKernelRegistration::identity);
-    return found != registry.registrations.end() ? (*found)->function() : nullptr;
+    return found != registry.registrations.end() ? (*found)->tiers()
+                                                 : NativeKernelTiers {};
 }
 } // namespace eacp::GPU::CpuCompute

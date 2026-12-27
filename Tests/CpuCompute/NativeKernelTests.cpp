@@ -1,3 +1,4 @@
+#include "BaselineExecutor.h"
 #include "Common.h"
 #include "InterpretedExecutor.h"
 #include "NativeCrossfade.h"
@@ -46,18 +47,20 @@ struct Comparison
         check(!interpreted.usesNativeKernel());
 #if EACP_GENERATED_KERNELS
         check(generated.usesNativeKernel());
+        check(baseline.usesNativeKernel());
 #endif
     }
 
     virtual ~Comparison() = default;
 
-    // Calls body(executor) for the hand-written kernel and the generated one.
+    // Calls body(executor) for the hand-written kernel and each generated tier.
     template <typename Body>
     void forEachNative(const Body& body)
     {
         body(handWritten);
 #if EACP_GENERATED_KERNELS
         body(generated);
+        body(baseline);
 #endif
     }
 
@@ -110,6 +113,7 @@ struct Comparison
     InterpretedExecutor interpreted {kernel};
     Executor handWritten {kernel};
     Executor generated {kernel};
+    BaselineExecutor baseline {kernel};
 };
 
 struct Crossfade final : Comparison<CrossfadeKernel>

@@ -51,8 +51,8 @@ if (NOT CMAKE_CROSSCOMPILING)
             COMMENT "Generating native kernels"
             VERBATIM)
 
-    target_sources(CpuComputeNativeKernels PRIVATE
-            ${generated_sources} "${generated_stamp}")
+    target_sources(CpuComputeNativeKernels PRIVATE "${generated_stamp}")
+    eacp_add_tiered_kernel_sources(CpuComputeNativeKernels ${generated_sources})
     target_compile_definitions(CpuComputeNativeKernels
             PUBLIC EACP_GENERATED_KERNELS=1)
 endif ()

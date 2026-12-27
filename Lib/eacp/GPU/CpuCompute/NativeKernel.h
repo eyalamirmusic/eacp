@@ -2,10 +2,8 @@
 
 #include "Word.h"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 
 namespace eacp::GPU::CpuCompute
 {
@@ -20,10 +18,10 @@ struct NativeSlot
 // member order, extents in threads. Valid only during the call.
 struct NativeDispatch
 {
-    std::span<const NativeSlot> slots;
-    std::span<const Word> uniforms;
-    std::array<Word, 3> extents {};
-    std::array<Word, 3> groupsPerAxis {};
+    const NativeSlot* slots = nullptr;
+    const Word* uniforms = nullptr;
+    Word extents[3] {};
+    Word groupsPerAxis[3] {};
 };
 
 // Groups [begin, end), numbered x fastest.

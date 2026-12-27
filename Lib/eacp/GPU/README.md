@@ -1793,6 +1793,14 @@ app's code does not change. A host tool, `MyApp-cpu-kernel-generator`, spreads
 the kernels over eight files in `<binary dir>/MyApp-CpuKernels`; editing one
 kernel recompiles only its own file.
 
+An x86-64 build compiles each kernel twice, at the target's own instruction set
+and for AVX2, and an executor runs the widest this CPU does, with the same
+results from both. Everywhere else, an Apple universal build included, there is
+one compile. The AVX2 one is registered by the baseline one
+(`CpuCompute/NativeKernelTiers.h`), so no AVX2 code runs before the CPU has been
+asked, and `findRegisteredNativeKernel(identity).baseline` is the function to
+hand `setNativeKernel` to run the narrower one.
+
 A kernel the generator refuses is interpreted as before and never fails the
 build, which prints `CPU kernels: 2 generated, 1 interpreted` and lists each
 refused kernel with its reason in `InterpretedKernels.txt` in that directory.

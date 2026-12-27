@@ -88,7 +88,7 @@ int registrationsIn(const Vector<std::string>& sources)
     auto count = 0;
 
     for (const auto& source: sources)
-        count += countOf(source, "NativeKernelRegistration {");
+        count += countOf(source, "EACP_REGISTER_NATIVE_KERNEL(");
 
     return count;
 }

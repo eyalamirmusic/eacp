@@ -40,6 +40,7 @@ std::optional<std::uint64_t> identifyNativeKernel(const ShaderGraph& graph,
                                                   const Plan& plan);
 
 // The same code named after its identity, and a NativeKernelRegistration of it.
-// Every name in the file is local to it.
+// Every name in the file is local to it, or to its target when the build compiles
+// it for more than one instruction set (NativeKernelTiers.h).
 NativeKernelSource emitRegisteredNativeKernel(const ShaderGraph& graph);
 } // namespace eacp::GPU::CpuCompute

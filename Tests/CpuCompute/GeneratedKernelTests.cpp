@@ -1,3 +1,4 @@
+#include "BaselineExecutor.h"
 #include "Common.h"
 #include "GeneratedKernels.h"
 #include "InterpretedExecutor.h"
@@ -79,6 +80,7 @@ struct Generated
     {
         check(!interpreted.usesNativeKernel());
         check(native.usesNativeKernel());
+        check(baseline.usesNativeKernel());
 
         for (auto a: interestingWords)
         {
@@ -104,13 +106,20 @@ struct Generated
     void checkMatches(int count, int outputLength)
     {
         auto expected = run(interpreted, count, outputLength);
-        auto actual = run(native, count, outputLength);
 
+        checkSame(run(native, count, outputLength), expected, "widest");
+        checkSame(run(baseline, count, outputLength), expected, "baseline");
+    }
+
+    void checkSame(const OutputWords& actual,
+                   const OutputWords& expected,
+                   std::string_view tier)
+    {
         for (auto which = std::size_t {0}; which < expected.outputs.size(); ++which)
         {
             auto& a = actual.outputs[which];
             auto& b = expected.outputs[which];
-            auto name = Strings::format("output {} ", which);
+            auto name = Strings::format("{} output {} ", tier, which);
 
             check(expected.isArithmetic[which] ? sameWordsOrNaNs(a, b, name)
                                                : sameWords(a, b, name));
@@ -138,6 +147,7 @@ struct Generated
     Kernel kernel;
     InterpretedExecutor interpreted {kernel};
     Executor native {kernel};
+    BaselineExecutor baseline {kernel};
 };
 
 template <typename Kernel, typename BindOutputs>

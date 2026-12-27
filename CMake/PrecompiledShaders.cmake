@@ -247,6 +247,20 @@ function(eacp_locate_precompile_dxc app out_var)
     set(${out_var} "${directory}" PARENT_SCOPE)
 endfunction()
 
+# Adds sources written by emitRegisteredNativeKernel to a target that links
+# ESIMD, compiled again for AVX2 where esimd_target_kernel_sources does so. Each
+# kernel then registers the widest compile the CPU runs.
+function(eacp_add_tiered_kernel_sources target)
+    esimd_target_kernel_sources(${target} ${ARGN})
+    esimd_target_supports_avx2(${target} is_tiered)
+
+    if (is_tiered)
+        string(MAKE_C_IDENTIFIER "${target}" kernel_set)
+        target_compile_definitions(${target} PRIVATE
+                EACP_TIERED_KERNEL_SET=${kernel_set})
+    endif ()
+endfunction()
+
 # Generates C++ for every compute kernel of an app's shader sets at build time
 # and compiles it into <app>, where each CpuCompute::Executor made for one of
 # those kernels runs it instead of interpreting (GPU/README.md, "Compiling

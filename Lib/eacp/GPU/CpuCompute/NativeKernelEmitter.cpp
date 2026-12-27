@@ -2345,11 +2345,9 @@ NativeSourceBlock NativeKernelEmitter::describeFunction() const
 NativeSourceBlock NativeKernelEmitter::describeRegistration() const
 {
     auto text = NativeSourceBlock {0};
-    auto identity = Strings::formatHex(*registeredIdentity);
-    text.declare(name.function + "Registration",
-                 {"NativeKernelRegistration",
-                  {Strings::format("0x{}ull", identity), name.function},
-                  true});
+    text.add(Strings::format("EACP_REGISTER_NATIVE_KERNEL(0x{}ull, {})",
+                             Strings::formatHex(*registeredIdentity),
+                             name.function));
     return text;
 }
 
@@ -2359,10 +2357,11 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
 
     file.add("// Generated from a compute kernel; do not edit.");
 
-    if (registeredIdentity)
-        file.add("#include <eacp/GPU/CpuCompute/NativeKernelRegistry.h>");
-
     file.add("#include <eacp/GPU/CpuCompute/NativeKernelSupport.h>");
+
+    if (registeredIdentity)
+        file.add("#include <eacp/GPU/CpuCompute/NativeKernelTiers.h>");
+
     file.separate();
     file.add(Strings::format("namespace {}", name.enclosingNamespace));
     file.add("{");
@@ -2379,8 +2378,6 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
     {
         file.separate();
         file.append(describeFunction());
-        file.separate();
-        file.append(describeRegistration());
         file.add("} // namespace");
     }
     else
@@ -2391,6 +2388,12 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
     }
 
     file.add(Strings::format("}} // namespace {}", name.enclosingNamespace));
+
+    if (registeredIdentity)
+    {
+        file.separate();
+        file.append(describeRegistration());
+    }
 
     return file;
 }
