@@ -355,7 +355,8 @@ become U+FFFD, one per maximal subpart) and none failing:
   callback trades fixed-size blocks with a worker thread: `exchange(input,
   parameters, output)` never allocates, locks or blocks, and answers a late
   result with `HandOffMiss` (`RepeatLast`, `Silence`, `Fallback`, which gets the
-  input and parameters of the block that is due);
+  input and parameters of the block that is due); `lastFreshFinished()` is when
+  the worker finished the last fresh result;
   `GPU::RealtimeCompute<Kernel, Parameters>` is one whose worker runs a compute
   kernel on the GPU; `cpuOnMiss` answers a miss with the same kernel on the CPU
 - `ThreadPool` / `ThreadPool::shared()` (`ThreadPool.h`) — worker threads,
@@ -491,6 +492,8 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
 - `isFullStress()` / `stressSize(quick, full)` (`Stress.h`) — a repeated race
   test's size: short on pushes, full under `EACP_TEST_FULL_STRESS=1` (nightly
   CI; [Build.md](Build.md), "nightly")
+- `threadCpuTime()` (`ThreadCpuTime.h`) — how long the calling thread has run on
+  a core; empty on Windows
 - `Pixels.h` (`EACP_HAS_DRAW`) — `isRed`/`isGreen`/`isBlue`/`isBlack`,
   `isOpaque`/`isClear`, `isNearColor`, `isOpaqueNear`, `isNearRgb8`,
   `texelsNear`, `countPixels`, `largestDifference`, `imagesNear`

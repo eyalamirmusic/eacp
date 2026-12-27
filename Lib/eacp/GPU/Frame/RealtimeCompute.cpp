@@ -187,8 +187,7 @@ bool RealtimeComputeDispatch::runPrepared(const Threads::HandOffBlock& block)
     if (!prepared->submit())
         return false;
 
-    while (!prepared->isComplete())
-        Threads::spinPause();
+    prepared->wait();
 
     if (prepared->failed())
         return false;

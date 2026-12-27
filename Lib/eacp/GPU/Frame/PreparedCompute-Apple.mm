@@ -136,7 +136,10 @@ bool PreparedCompute::failed() const
 
 void PreparedCompute::waitNative()
 {
-    [impl->lastSubmission() waitUntilCompleted];
+    @autoreleasepool
+    {
+        [impl->lastSubmission() waitUntilCompleted];
+    }
 }
 
 Span<std::uint8_t> PreparedCompute::nativeBytes(int slot) const

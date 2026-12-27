@@ -58,7 +58,7 @@ std::string_view binaryOpName(char op)
 std::string_view unaryCallName(std::string_view call)
 {
     if (call == "exp" || call == "tanh" || call == "sqrt" || call == "abs"
-        || call == "floor")
+        || call == "floor" || call == "sin" || call == "cos")
         return call;
 
     if (call == "eacpErf")

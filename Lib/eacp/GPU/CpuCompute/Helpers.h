@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 
 // The C++ twins of the eacp* shader helpers, in float32 with no contraction.
 // Where the dialects disagree they follow Metal; shift amounts are modulo 32.
@@ -12,6 +13,36 @@ using HelperFloat2 = std::array<float, 2>;
 using HelperFloat4 = std::array<float, 4>;
 using HelperInt4 = std::array<std::int32_t, 4>;
 using HelperUInt4 = std::array<std::uint32_t, 4>;
+
+// Integer division truncates towards zero. A divisor of zero gives zero, and the
+// least Int over -1 is itself, with no remainder.
+constexpr std::uint32_t divideUnsigned(std::uint32_t a, std::uint32_t b)
+{
+    return b != 0u ? a / b : 0u;
+}
+
+constexpr std::uint32_t remainderUnsigned(std::uint32_t a, std::uint32_t b)
+{
+    return b != 0u ? a % b : 0u;
+}
+
+constexpr bool overflowsDivision(std::int32_t a, std::int32_t b)
+{
+    return a == std::numeric_limits<std::int32_t>::min() && b == -1;
+}
+
+constexpr std::int32_t divideSigned(std::int32_t a, std::int32_t b)
+{
+    if (b == 0)
+        return 0;
+
+    return overflowsDivision(a, b) ? a : a / b;
+}
+
+constexpr std::int32_t remainderSigned(std::int32_t a, std::int32_t b)
+{
+    return b == 0 || overflowsDivision(a, b) ? 0 : a % b;
+}
 
 // Narrowing rounds to nearest even, subnormals and ties included, overflowing
 // to infinity; a NaN stays a quiet NaN of its sign.

@@ -70,6 +70,9 @@ public:
     bool isEmpty() const { return lines.empty(); }
     int size() const { return lines.size(); }
     bool fitsColumns() const;
+
+    // Whether a line has the identifier.
+    bool names(std::string_view identifier) const;
     std::string text() const;
 
 private:

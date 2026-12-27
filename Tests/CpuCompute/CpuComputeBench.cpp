@@ -1522,7 +1522,7 @@ constexpr auto shortTrips = 4u;
 constexpr auto longTrips = 200u;
 constexpr auto oneInTwenty = 20u;
 
-Vector<NamedNative> unevenLoopNatives()
+Vector<NamedNative> generatedOnly()
 {
 #if EACP_GENERATED_KERNELS
     return {NamedNative {"generated"}};
@@ -1564,7 +1564,209 @@ void benchUnevenLoop()
                 output[i] = value;
             }
         },
-        unevenLoopNatives());
+        generatedOnly());
+}
+
+constexpr auto audioBlockLength = 512;
+
+// `hand(output)` writes the first `count` elements. Small counts are dispatched
+// many times a run, which the clock could not time alone.
+// `prepare` runs before each dispatch, inside the timing.
+template <typename Kernel, typename Bind, typename Hand, typename Prepare>
+void benchTranscendentalStream(std::string_view name,
+                               int count,
+                               Kernel& kernel,
+                               Bind&& bind,
+                               Hand&& hand,
+                               Prepare&& prepare)
+{
+    auto repeats = count == audioBlockLength ? 200 : 1;
+
+    benchOperation<float, TranscendentalMatch>(
+        Strings::format("{}/{}", name, count).c_str(),
+        {count, (long long) count * repeats},
+        kernel,
+        bind,
+        [&](Executor& executor, const Bindings& bindings)
+        {
+            for (auto k = 0; k < repeats; ++k)
+            {
+                prepare();
+                executor.dispatch(bindings, count);
+            }
+        },
+        [&](Floats& output)
+        {
+            for (auto k = 0; k < repeats; ++k)
+                hand(output);
+        },
+        generatedOnly());
+}
+
+void benchOscillator(int count)
+{
+    auto phases = randomFloats(count, 0.1f, 3.f, 21);
+    auto kernel = OscillatorKernel {};
+    kernel.gain = 0.8f;
+
+    benchTranscendentalStream(
+        "Stream/Oscillator",
+        count,
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.phases, phases);
+            bindings.set(kernel.output, output);
+        },
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < count; ++i)
+                output[i] = std::sin(phases[i]) * 0.8f;
+        },
+        noPreparation);
+}
+
+void benchSubharmonics(int count)
+{
+    auto phases = randomFloats(count, 0.1f, 3.f, 23);
+    auto kernel = SubharmonicsKernel {};
+    kernel.gain = 0.25f;
+
+    benchTranscendentalStream(
+        "Stream/Subharmonics",
+        count,
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.phases, phases);
+            bindings.set(kernel.output, output);
+        },
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < count; ++i)
+            {
+                auto phase = phases[i];
+                auto total = 0.f;
+
+                for (auto octave = 0; octave < 4; ++octave)
+                {
+                    total += std::sin(phase);
+                    phase *= 0.5f;
+                }
+
+                output[i] = total * 0.25f;
+            }
+        },
+        noPreparation);
+}
+
+float saturatedByHand(float dry)
+{
+    auto curved = dry + dry * dry * dry * 0.25f;
+    auto wet = std::tanh(curved * 2.5f);
+    auto limited = wet / (std::abs(wet) * 0.1f + 1.f);
+    return (dry + (limited - dry) * 0.7f) * 0.8f;
+}
+
+void benchSaturator(int count)
+{
+    auto input = randomFloats(count, -1.f, 1.f, 22);
+    auto kernel = SaturatorKernel {};
+    kernel.drive = 2.5f;
+    kernel.wetness = 0.7f;
+    kernel.gain = 0.8f;
+
+    benchTranscendentalStream(
+        "Stream/Saturator",
+        count,
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < count; ++i)
+                output[i] = saturatedByHand(input[i]);
+        },
+        noPreparation);
+}
+
+void benchInPlaceSaturator(int count)
+{
+    auto input = randomFloats(count, -1.f, 1.f, 22);
+    auto kernel = InPlaceSaturatorKernel {};
+    kernel.drive = 2.5f;
+    kernel.wetness = 0.7f;
+    kernel.gain = 0.8f;
+
+    Floats* bound = nullptr;
+    auto refill = [&](Floats& samples)
+    { std::copy(input.begin(), input.end(), samples.begin()); };
+
+    benchTranscendentalStream(
+        "Stream/InPlaceSaturator",
+        count,
+        kernel,
+        [&](Bindings& bindings, Floats& samples)
+        {
+            bindings.set(kernel.samples, samples);
+            bound = &samples;
+        },
+        [&](Floats& samples)
+        {
+            refill(samples);
+
+            for (auto& sample: samples)
+                sample = saturatedByHand(sample);
+        },
+        [&] { refill(*bound); });
+}
+
+void benchStagedSaturator(int count)
+{
+    constexpr auto stageCount = 8u;
+
+    auto input = randomFloats(count, -1.f, 1.f, 24);
+    auto kernel = StagedSaturatorKernel {};
+    kernel.drive = 1.5f;
+    kernel.stages = stageCount;
+
+    benchTranscendentalStream(
+        "Stream/StagedSaturator",
+        count,
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < count; ++i)
+            {
+                auto shaped = input[i];
+
+                for (auto stage = 0u; stage < stageCount; ++stage)
+                    shaped = std::tanh(input[i] * 1.5f + std::sin(shaped) * 0.5f);
+
+                output[i] = shaped;
+            }
+        },
+        noPreparation);
+}
+
+void benchTranscendentalStreams()
+{
+    for (auto count: {audioBlockLength, streamCount})
+    {
+        benchOscillator(count);
+        benchSaturator(count);
+        benchInPlaceSaturator(count);
+        benchSubharmonics(count);
+        benchStagedSaturator(count);
+    }
 }
 
 struct GroupSumKernel final : ComputeKernel
@@ -1773,6 +1975,7 @@ void benchOperations()
     benchPackedHalf();
     benchMaskedAssign();
     benchUnevenLoop();
+    benchTranscendentalStreams();
     benchGroupSum();
     benchSimdMatrix();
     benchSmallDispatch();

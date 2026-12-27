@@ -183,6 +183,36 @@ auto tFailedBlock = test("RealtimeHandOff/failedBlockIsAMiss") = []
     check(isFresh(trade(handOff, 5), 4));
 };
 
+auto tFreshFinished = test("RealtimeHandOff/tellsWhenAFreshResultWasFinished") = []
+{
+    auto gate = Gate {};
+    auto handOff = RealtimeHandOff {oneIntBlocks(), multiplier(gate)};
+    check(waitUntilSettled(handOff));
+
+    const auto sent = Time::Instant::now();
+    trade(handOff, 7);
+    check(!handOff.lastFreshFinished());
+    check(waitUntilSettled(handOff));
+    const auto settled = Time::Instant::now();
+    Time::sleepMS(5);
+
+    check(isFresh(trade(handOff, failingInput), 7));
+    const auto finished = handOff.lastFreshFinished();
+    check(finished && *finished >= sent && *finished <= settled);
+
+    check(waitUntilSettled(handOff));
+    check(isMiss(trade(handOff, heldInput), 7));
+    check(handOff.lastFreshFinished() == finished);
+
+    check(isMiss(trade(handOff, 8), 7));
+    check(handOff.lastFreshFinished() == finished);
+
+    gate.open();
+    check(waitUntilSettled(handOff));
+    check(isFresh(trade(handOff, 9), 8));
+    check(handOff.lastFreshFinished() > finished);
+};
+
 auto tPastDeadline = test("RealtimeHandOff/deadlinePasses") = []
 {
     auto gate = Gate {};

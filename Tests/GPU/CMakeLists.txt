@@ -433,7 +433,7 @@ endif ()
 # thread of its own.
 if (EACP_HAS_THREADS)
     add_executable(GPUComputeLatencyBench GPUComputeLatencyBench.cpp)
-    target_link_libraries(GPUComputeLatencyBench PRIVATE eacp-gpu)
+    target_link_libraries(GPUComputeLatencyBench PRIVATE eacp-gpu eacp-test-support)
 endif ()
 
 # The present cases open a window each, and on the X11 lane they share the

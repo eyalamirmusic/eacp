@@ -3,7 +3,10 @@
 #include "BlockRing.h"
 #include "Thread.h"
 
+#include "../Utils/Instant.h"
+
 #include <chrono>
+#include <optional>
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -99,6 +102,10 @@ public:
                            Span<const std::uint8_t> parameters,
                            Span<std::uint8_t> output);
 
+    // The thread that calls exchange(). When the worker finished the output of
+    // the last Fresh result; empty before the first.
+    [[nodiscard]] std::optional<Time::Instant> lastFreshFinished() const noexcept;
+
     // Any thread. Blocks passed in while ready whose result was missing or had
     // failed when it was due. Blocks passed in before that are not counted.
     [[nodiscard]] std::uint64_t missedBlocks() const noexcept;
@@ -155,6 +162,7 @@ private:
     std::uint64_t sequence = 0;
     Vector<Submission> submissions;
     Vector<std::uint8_t> lastFresh;
+    std::optional<Time::Instant> freshFinished;
 
     std::atomic<std::uint64_t> missed {0};
     std::atomic<std::uint64_t> dropped {0};

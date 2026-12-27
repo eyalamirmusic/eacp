@@ -1,7 +1,6 @@
 #include "Interpreter.h"
 
 #include <algorithm>
-#include <climits>
 
 namespace eacp::GPU::CpuCompute
 {
@@ -92,22 +91,6 @@ void evaluateZipSigned(const Context& context,
                   context.operand(node, 1, component),
                   context.computedLanes,
                   function);
-}
-
-std::int32_t divideSigned(std::int32_t a, std::int32_t b)
-{
-    if (b == 0)
-        return 0;
-
-    return a == INT_MIN && b == -1 ? INT_MIN : a / b;
-}
-
-std::int32_t remainderSigned(std::int32_t a, std::int32_t b)
-{
-    if (b == 0)
-        return 0;
-
-    return a == INT_MIN && b == -1 ? 0 : a % b;
 }
 
 // a / d through d's reciprocal in double, exact for every 32-bit a.

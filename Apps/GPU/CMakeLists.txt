@@ -222,6 +222,59 @@ if (EACP_HAS_TEXT)
             SOURCES ShaderWarmUp/Main.cpp
             LINKS eacp-ui eacp-gpu-dxc
             DESCRIPTION "Shaders compiled on a worker behind a progress screen, then drawn.")
+
+    # One set of kernels under a realtime callback, switched at run time between
+    # GPU::RealtimeCompute, CpuCompute::Executor, generated or interpreted, and
+    # ML::Model where there is Core ML. --check measures every kernel on every
+    # backend and prints it, no window.
+    set(compute_backends_sleeper ComputeBackends/PreciseSleeper-Default.cpp)
+
+    if (APPLE)
+        set(compute_backends_sleeper ComputeBackends/PreciseSleeper-Apple.cpp)
+    elseif (WIN32)
+        set(compute_backends_sleeper ComputeBackends/PreciseSleeper-Windows.cpp)
+    endif ()
+
+    set(compute_backends_heap ComputeBackends/AllocationWatch-Default.cpp)
+
+    if (APPLE)
+        set(compute_backends_heap ComputeBackends/AllocationWatch-Apple.cpp)
+    elseif (WIN32)
+        set(compute_backends_heap ComputeBackends/AllocationWatch-Windows.cpp)
+    endif ()
+
+    set(compute_backends_coreml ComputeBackends/CoreMLBackend-Default.cpp)
+    set(compute_backends_coreml_links "")
+
+    if (EACP_HAS_COREML)
+        set(compute_backends_coreml ComputeBackends/CoreMLBackend.cpp)
+        set(compute_backends_coreml_links eacp-ml)
+    endif ()
+
+    eacp_add_demo(ComputeBackends
+            SOURCES ComputeBackends/Agreement.cpp
+                    ComputeBackends/Agreement.h
+                    ComputeBackends/AllocationWatch.cpp
+                    ComputeBackends/AllocationWatch.h
+                    ${compute_backends_heap}
+                    ComputeBackends/Backends.cpp
+                    ComputeBackends/Backends.h
+                    ComputeBackends/BlockStatistics.cpp
+                    ComputeBackends/BlockStatistics.h
+                    ComputeBackends/CallbackEngine.cpp
+                    ComputeBackends/CallbackEngine.h
+                    ComputeBackends/CoreMLBackend.h
+                    ${compute_backends_coreml}
+                    ComputeBackends/HistoryGraph.cpp
+                    ComputeBackends/HistoryGraph.h
+                    ComputeBackends/Kernels.h
+                    ComputeBackends/Main.cpp
+                    ComputeBackends/PreciseSleeper.h
+                    ${compute_backends_sleeper}
+            SHADERS ComputeBackends/Shaders.cpp CPU_KERNELS
+            LINKS eacp-ui eacp-gpu eacp-cpu-compute ${compute_backends_coreml_links}
+            DISPLAY_NAME "Compute Backends"
+            DESCRIPTION "The same kernels on the GPU, the CPU and Core ML, under a realtime callback.")
 endif ()
 
 if (APPLE)

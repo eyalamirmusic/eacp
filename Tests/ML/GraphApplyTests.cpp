@@ -75,12 +75,12 @@ auto tApplyCalls = test("MLGraphApply/everyLoweredCall") = []
     auto unary = [](const Float& x)
     {
         return exp(x) + log(x) + tanh(x) + sqrt(x) + rsqrt(x) + abs(x) + floor(x)
-               + erf(x);
+               + erf(x) + sin(x) + cos(x);
     };
 
     auto text = appliedText(unary);
 
-    for (auto op: {"exp", "tanh", "sqrt", "abs", "floor", "erf"})
+    for (auto op: {"exp", "tanh", "sqrt", "abs", "floor", "erf", "sin", "cos"})
         check(Strings::contains(text, std::string {" = "} + op + "(x = x);"));
 
     check(Strings::contains(text, "log_2 = log(x = x, epsilon = log_2_epsilon);"));
@@ -193,11 +193,11 @@ auto tApplyRefusedCall = test("MLGraphApply/refusesACallWithNoLowering") = []
 {
     auto graph = Graph {};
     auto x = graph.input("x", {4}, DType::float16);
-    auto sine = [](const Float& value) { return sin(value); };
-    auto y = graph.apply(x, sine);
+    auto fraction = [](const Float& value) { return fract(value); };
+    auto y = graph.apply(x, fraction);
 
     check(!y.isValid());
-    check(failedWith(graph, "apply: Call 'sin' has no MIL lowering"));
+    check(failedWith(graph, "apply: Call 'fract' has no MIL lowering"));
 };
 
 auto tApplyRefusedKind = test("MLGraphApply/refusesVectorsAndSwizzles") = []
