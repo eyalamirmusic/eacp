@@ -132,6 +132,148 @@ struct RoundingKernel final : ComputeKernel
         first, second, bounded, greatest, rounded, combined, negated, foldable)
 };
 
+struct TrigonometryKernel final : ComputeKernel
+{
+    TrigonometryKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto a = first[i];
+
+        write(sines, i, sin(a));
+        write(cosines, i, cos(a));
+        write(tangents, i, tan(a));
+        write(arctangents, i, atan(a));
+        write(angles, i, atan2(a, second[i]));
+        write(hyperbolicTangents, i, tanh(a));
+    }
+
+    Uniform<InputBuffer> first;
+    Uniform<InputBuffer> second;
+    Uniform<OutputBuffer> sines;
+    Uniform<OutputBuffer> cosines;
+    Uniform<OutputBuffer> tangents;
+    Uniform<OutputBuffer> arctangents;
+    Uniform<OutputBuffer> angles;
+    Uniform<OutputBuffer> hyperbolicTangents;
+    EACP_SHADER(first,
+                second,
+                sines,
+                cosines,
+                tangents,
+                arctangents,
+                angles,
+                hyperbolicTangents)
+};
+
+struct ExponentialKernel final : ComputeKernel
+{
+    ExponentialKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto a = first[i];
+
+        write(exponentials, i, exp(a));
+        write(powersOfTwo, i, exp2(a));
+        write(naturalLogs, i, log(a));
+        write(binaryLogs, i, log2(a));
+        write(decimalLogs, i, log10(a));
+        write(powers, i, pow(a, second[i]));
+    }
+
+    Uniform<InputBuffer> first;
+    Uniform<InputBuffer> second;
+    Uniform<OutputBuffer> exponentials;
+    Uniform<OutputBuffer> powersOfTwo;
+    Uniform<OutputBuffer> naturalLogs;
+    Uniform<OutputBuffer> binaryLogs;
+    Uniform<OutputBuffer> decimalLogs;
+    Uniform<OutputBuffer> powers;
+    EACP_SHADER(first,
+                second,
+                exponentials,
+                powersOfTwo,
+                naturalLogs,
+                binaryLogs,
+                decimalLogs,
+                powers)
+};
+
+// A uniform has the name of a function the generated code calls.
+struct ShapingKernel final : ComputeKernel
+{
+    ShapingKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto a = first[i];
+        auto b = second[i];
+
+        write(clamped, i, eacp::GPU::clamp(a, b, clamp));
+        write(fractions, i, fract(a));
+        write(signs, i, sign(a));
+        write(steps, i, step(a, b));
+        write(truncated, i, trunc(a));
+        write(rounded, i, round(a));
+    }
+
+    Uniform<InputBuffer> first;
+    Uniform<InputBuffer> second;
+    Uniform<OutputBuffer> clamped;
+    Uniform<OutputBuffer> fractions;
+    Uniform<OutputBuffer> signs;
+    Uniform<OutputBuffer> steps;
+    Uniform<OutputBuffer> truncated;
+    Uniform<OutputBuffer> rounded;
+    Uniform<Float> clamp;
+    EACP_SHADER(
+        first, second, clamped, fractions, signs, steps, truncated, rounded, clamp)
+};
+
+// smoothed's edges are the same in every lane, and few of the lanes store to
+// someLogs.
+struct CompositeKernel final : ComputeKernel
+{
+    CompositeKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto a = first[i];
+        auto b = second[i];
+
+        write(roots, i, sqrt(a));
+        write(inverseRoots, i, rsqrt(a));
+        write(saturated, i, saturatingTanh(a));
+        write(smoothed, i, smoothstep(sin(amount), exp(amount), a));
+        write(fused, i, fma(a, b, amount));
+        ifThen(a < b, [&] { write(someLogs, i, log(abs(a)) * cos(b)); });
+    }
+
+    Uniform<InputBuffer> first;
+    Uniform<InputBuffer> second;
+    Uniform<OutputBuffer> roots;
+    Uniform<OutputBuffer> inverseRoots;
+    Uniform<OutputBuffer> saturated;
+    Uniform<OutputBuffer> smoothed;
+    Uniform<OutputBuffer> fused;
+    Uniform<OutputBuffer> someLogs;
+    Uniform<Float> amount;
+    EACP_SHADER(first,
+                second,
+                roots,
+                inverseRoots,
+                saturated,
+                smoothed,
+                fused,
+                someLogs,
+                amount)
+};
+
 struct ConversionKernel final : ComputeKernel
 {
     ConversionKernel() { compile(); }

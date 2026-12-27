@@ -1,8 +1,10 @@
 #pragma once
 
+#include "LaneMath.h"
 #include "NativeKernel.h"
 
 #include <ESIMD/Vector.h>
+#include <ESIMD/VectorMath.h>
 
 #include <algorithm>
 #include <array>
@@ -19,6 +21,19 @@ using esimd::Mask;
 using esimd::select;
 using esimd::U32;
 using esimd::UniformDivisor;
+
+using LaneMath::clamp;
+using LaneMath::faceForward;
+using LaneMath::fract;
+using LaneMath::fusedMultiplyAdd;
+using LaneMath::inverseSqrt;
+using LaneMath::reflect;
+using LaneMath::refract;
+using LaneMath::roundHalfAway;
+using LaneMath::sign;
+using LaneMath::smoothstep;
+using LaneMath::squaredDifference;
+using LaneMath::step;
 
 inline constexpr auto laneCount = static_cast<Word>(F32::lanes);
 
@@ -214,41 +229,63 @@ Vector gatherActive(NativeSlot slot, U32 elements, Mask active)
         esimd::gather(floatsOf(slot), elements, active & isInSlot));
 }
 
-struct Float2Lanes
+template <typename Component>
+struct Vector2Lanes
 {
-    F32 x;
-    F32 y;
+    Component x;
+    Component y;
 };
 
-struct Float3Lanes
+template <typename Component>
+struct Vector3Lanes
 {
-    F32 x;
-    F32 y;
-    F32 z;
+    Component x;
+    Component y;
+    Component z;
 };
 
-struct Float4Lanes
+template <typename Component>
+struct Vector4Lanes
 {
-    F32 x;
-    F32 y;
-    F32 z;
-    F32 w;
+    Component x;
+    Component y;
+    Component z;
+    Component w;
 };
 
-inline void assign(Float2Lanes& variable, const Float2Lanes& value, Mask active)
+using Float2Lanes = Vector2Lanes<F32>;
+using Float3Lanes = Vector3Lanes<F32>;
+using Float4Lanes = Vector4Lanes<F32>;
+using Int2Lanes = Vector2Lanes<I32>;
+using Int3Lanes = Vector3Lanes<I32>;
+using Int4Lanes = Vector4Lanes<I32>;
+using UInt2Lanes = Vector2Lanes<U32>;
+using UInt3Lanes = Vector3Lanes<U32>;
+using UInt4Lanes = Vector4Lanes<U32>;
+
+template <typename Component>
+void assign(Vector2Lanes<Component>& variable,
+            const Vector2Lanes<Component>& value,
+            Mask active)
 {
     assign(variable.x, value.x, active);
     assign(variable.y, value.y, active);
 }
 
-inline void assign(Float3Lanes& variable, const Float3Lanes& value, Mask active)
+template <typename Component>
+void assign(Vector3Lanes<Component>& variable,
+            const Vector3Lanes<Component>& value,
+            Mask active)
 {
     assign(variable.x, value.x, active);
     assign(variable.y, value.y, active);
     assign(variable.z, value.z, active);
 }
 
-inline void assign(Float4Lanes& variable, const Float4Lanes& value, Mask active)
+template <typename Component>
+void assign(Vector4Lanes<Component>& variable,
+            const Vector4Lanes<Component>& value,
+            Mask active)
 {
     assign(variable.x, value.x, active);
     assign(variable.y, value.y, active);

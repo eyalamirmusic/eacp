@@ -57,10 +57,11 @@ auto tExecutableKernels =
 {
     checkAgainstInterpreter(ScaleKernel {}, true);
     checkAgainstInterpreter(SoftClipKernel {}, true);
+    checkAgainstInterpreter(SineKernel {}, true);
 };
 
 auto tRefusedKernel = test("PrecompiledKernels/aRefusedKernelInterprets") = []
-{ checkAgainstInterpreter(SineKernel {}, false); };
+{ checkAgainstInterpreter(ArcsineKernel {}, false); };
 
 auto tLibraryKernel =
     test("PrecompiledKernels/anExecutableRunsTheKernelsOfALibraryItLinks") = []

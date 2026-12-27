@@ -57,14 +57,14 @@ struct SameCodeKernel final : ComputeKernel
     EACP_SHADER(input, output)
 };
 
-struct SineKernel final : ComputeKernel
+struct ArcsineKernel final : ComputeKernel
 {
-    SineKernel() { compile(); }
+    ArcsineKernel() { compile(); }
 
     void define() override
     {
         auto i = threadId();
-        write(output, i, sin(input[i]));
+        write(output, i, asin(input[i]));
     }
 
     Uniform<InputBuffer> input;
@@ -180,21 +180,21 @@ auto tShardRefusals =
     test("NativeKernelShards/aRefusedKernelIsListedOnceWithItsReason") = []
 {
     auto shards = NativeKernelShards {};
-    shards.add(SineKernel {}.graph());
-    shards.add(SineKernel {}.graph());
+    shards.add(ArcsineKernel {}.graph());
+    shards.add(ArcsineKernel {}.graph());
 
     check(shards.generatedCount() == 0);
     check(shards.refused().size() == 1);
 
     const auto& refusal = shards.refused().front();
-    check(refusal.name.ends_with("SineKernel"), refusal.name);
-    check(refusal.reason.find("sin") != std::string::npos, refusal.reason);
+    check(refusal.name.ends_with("ArcsineKernel"), refusal.name);
+    check(refusal.reason.find("asin") != std::string::npos, refusal.reason);
 };
 
 auto tShardUnnamed =
     test("NativeKernelShards/aRefusedKernelWithNoTypeIsNamedAfterItsSlots") = []
 {
-    auto graph = SineKernel {}.graph();
+    auto graph = ArcsineKernel {}.graph();
     graph.setShaderName({});
 
     auto shards = NativeKernelShards {};

@@ -95,7 +95,7 @@ struct UnsupportedKernel final : ComputeKernel
     void define() override
     {
         auto i = threadId();
-        write(output, i, sin(input[i]));
+        write(output, i, asin(input[i]));
     }
 
     Uniform<InputBuffer> input;

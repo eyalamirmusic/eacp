@@ -24,8 +24,12 @@ if (NOT CMAKE_CROSSCOMPILING)
 
     # As in forEachGeneratedKernel.
     set(generated_kernels Crossfade Smooth Unsigned Signed Selection Rounding
-            Conversion Naming Branching Looping Jumping UniformJumps Remembering
-            Repeating Reading UnevenLoop Atomic AtomicLoad Vector Scatter)
+            Trigonometry Exponential Shaping Composite Conversion Naming Branching
+            Looping Jumping UniformJumps Remembering Repeating Reading UnevenLoop
+            Atomic AtomicLoad Vector Scatter VectorArithmetic2 VectorArithmetic3
+            VectorArithmetic4 VectorMath2 VectorMath3 VectorMath4 VectorInteger2
+            VectorInteger3 VectorInteger4 VectorLocals VectorGeometry2
+            VectorGeometry3 VectorGeometry4 DotNormalize Pow SineExp)
 
     if (TARGET eacp-gpuwidgets)
         list(APPEND generated_kernels Binning)

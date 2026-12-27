@@ -331,6 +331,48 @@ float smoothstepOf(float edge0, float edge1, float x)
     return t * t * (3.f - 2.f * t);
 }
 
+float refractOf(float cosine, float incident, float normal, float eta)
+{
+    auto k = 1.f - eta * eta * (1.f - cosine * cosine);
+
+    if (k < 0.f)
+        return 0.f;
+
+    return eta * incident - (eta * cosine + std::sqrt(k)) * normal;
+}
+
+void checkRefract(float eta)
+{
+    const auto triples = Triples {};
+    const auto& [cosines, incidents, normals] = triples;
+    const auto etas = makeUInts(cosines.size(), bitsOf(eta));
+
+    for (const auto& kernels: esimd::runnableKernels<LaneKernels>())
+        forEachCount(cosines.size(),
+                     [&](int count)
+                     {
+                         checkRow<FloatBits>(
+                             "refract",
+                             count,
+                             [&](Word* out, int lanes)
+                             {
+                                 std::copy_n(cosines.data(), lanes, out);
+                                 kernels.refract(out,
+                                                 incidents.data(),
+                                                 normals.data(),
+                                                 etas.data(),
+                                                 lanes);
+                             },
+                             [&](int lane)
+                             {
+                                 return bitsOf(refractOf(asFloat(cosines[lane]),
+                                                         asFloat(incidents[lane]),
+                                                         asFloat(normals[lane]),
+                                                         eta));
+                             });
+                     });
+}
+
 std::int32_t intOf(float x)
 {
     if (x != x)
@@ -457,6 +499,21 @@ auto tThreeFloats = test("LaneKernels/threeFloats") = []
                            &LaneKernels::addSquaredDifference,
                            onFloats([](float sum, float a, float b)
                                     { return sum + (a - b) * (a - b); }));
+};
+
+auto tGeometric = test("LaneKernels/geometricFunctions") = []
+{
+    checkUpdate<FloatBits>("reflect",
+                           &LaneKernels::reflect,
+                           onFloats([](float cosine, float incident, float normal)
+                                    { return incident - 2.f * cosine * normal; }));
+    checkZip("faceForward",
+             &LaneKernels::faceForward,
+             onFloats([](float cosine, float normal)
+                      { return cosine < 0.f ? normal : -normal; }));
+
+    for (auto eta: {0.f, 0.75f, 1.5f, -1.f, infinity})
+        checkRefract(eta);
 };
 
 auto tIntegers = test("LaneKernels/integers") = []

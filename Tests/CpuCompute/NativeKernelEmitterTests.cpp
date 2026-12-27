@@ -70,6 +70,12 @@ bool isRefusedFor(const BodyKernel::Body& body, std::string_view construct)
 
     return !source.isValid() && source.text.empty() && isNamed;
 }
+
+bool hasOnce(const NativeKernelSource& source, std::string_view text)
+{
+    auto at = source.text.find(text);
+    return at != std::string::npos && at == source.text.rfind(text);
+}
 } // namespace
 
 auto tSwitch = test("NativeKernelEmitter/refusesASwitch") = []
@@ -90,7 +96,7 @@ auto tLocals = test("NativeKernelEmitter/refusesLocalsOfOtherTypes") = []
         [](BodyKernel& kernel)
         {
             auto i = kernel.threadId();
-            auto pair = kernel.var(uint2(i, i));
+            auto pair = kernel.var(toHalf(kernel.input.read2(i)));
             kernel.write(kernel.output, i, toFloat(pair.get().x()));
         },
         "a local variable of type"));
@@ -183,9 +189,21 @@ auto tExpressions = test("NativeKernelEmitter/refusesWhatItHasNoOperationFor") =
         };
     };
 
-    check(isRefusedFor(storing([](BodyKernel& kernel, const UInt& i)
-                               { return sin(kernel.input[i]); }),
-                       "the function sin"));
+    auto checkRefused = [&](auto function, std::string_view functionName)
+    {
+        check(isRefusedFor(storing([function](BodyKernel& kernel, const UInt& i)
+                                   { return function(kernel.input[i]); }),
+                           Strings::format("the function {}", functionName)));
+    };
+
+    checkRefused([](const Float& x) { return asin(x); }, "asin");
+    checkRefused([](const Float& x) { return acos(x); }, "acos");
+    checkRefused([](const Float& x) { return sinh(x); }, "sinh");
+    checkRefused([](const Float& x) { return cosh(x); }, "cosh");
+    checkRefused([](const Float& x) { return asinh(x); }, "asinh");
+    checkRefused([](const Float& x) { return acosh(x); }, "acosh");
+    checkRefused([](const Float& x) { return atanh(x); }, "atanh");
+    checkRefused([](const Float& x) { return erf(x); }, "eacpErf");
 
     check(isRefusedFor(storing([](BodyKernel& kernel, const UInt& i)
                                { return kernel.input[i / (i + 1u)]; }),
@@ -195,18 +213,71 @@ auto tExpressions = test("NativeKernelEmitter/refusesWhatItHasNoOperationFor") =
                                { return toFloat(toInt(i) / 3); }),
                        "the operator /"));
 
+    check(isRefusedFor(storing([](BodyKernel& kernel, const UInt& i)
+                               { return asin(kernel.input.read4(i)).x(); }),
+                       "the function asin"));
+
     check(isRefusedFor(storing(
                            [](BodyKernel& kernel, const UInt& i)
                            {
-                               auto pair = float2(kernel.input[i], kernel.gain);
-                               return dot(pair, pair);
+                               auto pair = uint2(i, i);
+                               return kernel.input[(pair / uint2(i, 5u)).x()];
                            }),
-                       "the function dot"));
+                       "an integer division"));
+};
 
-    check(
-        isRefusedFor(storing([](BodyKernel& kernel, const UInt& i)
-                             { return (kernel.input.read4(i) * kernel.gain).x(); }),
-                     "a computed value of type"));
+auto tVectorOperation =
+    test("NativeKernelEmitter/writesAVectorOperationAsOneForEachComponent") = []
+{
+    auto source = emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto scaled = kernel.input.read3(i) * sin(kernel.input[i]);
+            kernel.write(kernel.output, i, scaled);
+        });
+
+    check(hasOnce(source, "esimd::fastSin("), source.text);
+    check(hasOnce(source, "inputValue.x * sine"), source.text);
+    check(hasOnce(source, "inputValue.y * sine"), source.text);
+    check(hasOnce(source, "inputValue.z * sine"), source.text);
+    check(hasOnce(source, "Float3Lanes {"), source.text);
+};
+
+auto tGeometricFunction = test(
+    "NativeKernelEmitter/computesOnceWhatAGeometricFunctionsComponentsShare") = []
+{
+    auto source = emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto direction = kernel.input.read3(i);
+            auto unit = normalize(direction);
+            auto turned = reflect(unit, direction) + unit * length(direction);
+            kernel.write(kernel.output, i, turned);
+        });
+
+    check(source.isValid(), source.reason);
+    check(hasOnce(source, "inputValue.x * inputValue.x"), source.text);
+    check(hasOnce(source, "inverseSqrt("), source.text);
+    check(hasOnce(source, "F32::sqrt("), source.text);
+    check(hasOnce(source, "auto cosine"), source.text);
+};
+
+auto tMaskedVectorStore =
+    test("NativeKernelEmitter/givesAVectorStoreInABranchOneIndex") = []
+{
+    auto source = emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto value = kernel.input.read3(i);
+            kernel.ifThen(i % 3u == 0u,
+                          [&] { kernel.write(kernel.output, i * 5u + 2u, value); });
+        });
+
+    check(source.isValid(), source.reason);
+    check(hasOnce(source, "auto sum"), source.text);
 };
 
 auto tLongFunction =

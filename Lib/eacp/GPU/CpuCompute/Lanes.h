@@ -106,44 +106,6 @@ void mapFloats(Word* out, const Word* a, int count, Function function)
         out[lane] = toWord(function(toFloat(a[lane])));
 }
 
-// The update forms' values row must not overlap an operand row.
-template <typename Function>
-void updateFloats(Word* __restrict values,
-                  const Word* __restrict a,
-                  int count,
-                  Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        values[lane] = toWord(function(toFloat(values[lane]), toFloat(a[lane])));
-}
-
-template <typename Function>
-void updateFloats(Word* __restrict values,
-                  const Word* __restrict a,
-                  const Word* __restrict b,
-                  int count,
-                  Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        values[lane] = toWord(
-            function(toFloat(values[lane]), toFloat(a[lane]), toFloat(b[lane])));
-}
-
-template <typename Function>
-void updateFloats(Word* __restrict values,
-                  const Word* __restrict a,
-                  const Word* __restrict b,
-                  const Word* __restrict c,
-                  int count,
-                  Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        values[lane] = toWord(function(toFloat(values[lane]),
-                                       toFloat(a[lane]),
-                                       toFloat(b[lane]),
-                                       toFloat(c[lane])));
-}
-
 // Term 0 overwrites the sum, later terms add to it.
 inline void
     accumulateProduct(Word* sum, const Word* a, const Word* b, int term, int count)

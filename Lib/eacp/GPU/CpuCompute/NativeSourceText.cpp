@@ -145,6 +145,18 @@ void NativeSourceBlock::addStatement(const NativeExpression& value)
     addWrapped(value, indentation);
 }
 
+bool NativeSourceBlock::canWrap(const NativeExpression& value) const
+{
+    constexpr auto closing = std::string_view {"};"};
+
+    return std::ranges::all_of(value.parts,
+                               [&](const std::string& part)
+                               {
+                                   return fitsAt(indentation + 2 * indentWidth,
+                                                 Strings::concat(part, closing));
+                               });
+}
+
 bool NativeSourceBlock::fitsColumns() const
 {
     return std::ranges::all_of(

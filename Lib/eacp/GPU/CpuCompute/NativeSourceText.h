@@ -67,6 +67,9 @@ public:
     // if (condition) statement
     void addGuarded(std::string_view condition, std::string_view statement);
 
+    // Whether each part fits a line of its own when `value` is wrapped.
+    bool canWrap(const NativeExpression& value) const;
+
     bool isEmpty() const { return lines.empty(); }
     int size() const { return lines.size(); }
     bool fitsColumns() const;

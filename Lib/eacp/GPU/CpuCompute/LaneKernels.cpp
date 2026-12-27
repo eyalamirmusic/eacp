@@ -2,6 +2,7 @@
 // outside ESIMD would be shared between them: everything here has internal
 // linkage.
 #include "LaneKernels.h"
+#include "LaneMath.h"
 
 #include <ESIMD/KernelTiers.h>
 #include <ESIMD/Vector.h>
@@ -133,6 +134,22 @@ Zip update(Operation)
     };
 }
 
+template <typename Operation>
+Zip3 update3(Operation)
+{
+    return [](Word* out,
+              const Word* a,
+              const Word* b,
+              const Word* c,
+              int count) noexcept
+    {
+        fillRow(out,
+                count,
+                [out, a, b, c](auto load)
+                { return Operation {}(load(out), load(a), load(b), load(c)); });
+    };
+}
+
 template <typename Vector>
 void setRelations(Zip (&compare)[LaneKernels::relations])
 {
@@ -144,80 +161,6 @@ void setRelations(Zip (&compare)[LaneKernels::relations])
     compare[5] = zip([](Vector a, Vector b) { return a != b; });
 }
 
-#if defined(ESIMD_VECTOR_AVX2) || defined(ESIMD_VECTOR_AVX512)                      \
-    || defined(ESIMD_VECTOR_NEON)
-constexpr auto fusesMultiplyAdd = true;
-#else
-constexpr auto fusesMultiplyAdd = false;
-#endif
-
-F32 clampLanes(F32 x, F32 low, F32 high)
-{
-    return F32::fmin(F32::fmax(x, low), high);
-}
-
-F32 fusedLanes(F32 a, F32 b, F32 c)
-{
-    if constexpr (fusesMultiplyAdd)
-    {
-        return c.fma(a, b);
-    }
-    else
-    {
-        float lanes[3][F32::lanes];
-        F32::store(lanes[0], a);
-        F32::store(lanes[1], b);
-        F32::store(lanes[2], c);
-
-        for (auto lane = 0; lane < F32::lanes; ++lane)
-            lanes[0][lane] = ::fmaf(lanes[0][lane], lanes[1][lane], lanes[2][lane]);
-
-        return F32::load(lanes[0]);
-    }
-}
-
-// Halves away from zero.
-F32 roundLanes(F32 x)
-{
-#if defined(ESIMD_VECTOR_NEON)
-    return {vrndaq_f32(x.v)};
-#else
-    auto whole = F32::trunc(x);
-    auto signBit = x.asUnsigned() & U32::broadcast(0x80000000u);
-    auto awayFromZero = F32::fromBits(signBit | F32::broadcast(1.f).asUnsigned());
-
-    return esimd::select(
-        F32::abs(x - whole) >= F32::broadcast(0.5f), whole + awayFromZero, whole);
-#endif
-}
-
-F32 fractLanes(F32 x)
-{
-    auto result = x - F32::floor(x);
-    return esimd::select(
-        result >= F32::broadcast(1.f), F32::broadcast(0x1.fffffep-1f), result);
-}
-
-F32 signLanes(F32 x)
-{
-    auto zeroOrNaN = esimd::select(x == x, x, F32::zero());
-    auto notPositive =
-        esimd::select(x < F32::zero(), F32::broadcast(-1.f), zeroOrNaN);
-    return esimd::select(x > F32::zero(), F32::broadcast(1.f), notPositive);
-}
-
-F32 smoothstepLanes(F32 edge0, F32 edge1, F32 x)
-{
-    auto t =
-        clampLanes((x - edge0) / (edge1 - edge0), F32::zero(), F32::broadcast(1.f));
-    return t * t * (F32::broadcast(3.f) - F32::broadcast(2.f) * t);
-}
-
-F32 stepLanes(F32 edge, F32 x)
-{
-    return esimd::select(x < edge, F32::zero(), F32::broadcast(1.f));
-}
-
 U32 pickBits(U32 mask, U32 whenSet, U32 whenClear)
 {
     return (whenSet & mask) | (whenClear & ~mask);
@@ -227,15 +170,14 @@ void setFloatRows(LaneKernels& kernels)
 {
     kernels.negateF = map([](F32 a) { return -a; });
     kernels.absF = map([](F32 a) { return F32::abs(a); });
-    kernels.signF = map([](F32 a) { return signLanes(a); });
+    kernels.signF = map([](F32 a) { return LaneMath::sign(a); });
     kernels.sqrt = map([](F32 a) { return F32::sqrt(a); });
-    kernels.reciprocalSqrt =
-        map([](F32 a) { return F32::broadcast(1.f) / F32::sqrt(a); });
+    kernels.reciprocalSqrt = map([](F32 a) { return LaneMath::inverseSqrt(a); });
     kernels.floor = map([](F32 a) { return F32::floor(a); });
     kernels.ceil = map([](F32 a) { return F32::ceil(a); });
     kernels.trunc = map([](F32 a) { return F32::trunc(a); });
-    kernels.round = map([](F32 a) { return roundLanes(a); });
-    kernels.fract = map([](F32 a) { return fractLanes(a); });
+    kernels.round = map([](F32 a) { return LaneMath::roundHalfAway(a); });
+    kernels.fract = map([](F32 a) { return LaneMath::fract(a); });
 
     kernels.addF = zip([](F32 a, F32 b) { return a + b; });
     kernels.subtractF = zip([](F32 a, F32 b) { return a - b; });
@@ -243,21 +185,31 @@ void setFloatRows(LaneKernels& kernels)
     kernels.divideF = zip([](F32 a, F32 b) { return a / b; });
     kernels.minF = zip([](F32 a, F32 b) { return F32::fmin(a, b); });
     kernels.maxF = zip([](F32 a, F32 b) { return F32::fmax(a, b); });
-    kernels.step = zip([](F32 edge, F32 x) { return stepLanes(edge, x); });
+    kernels.step = zip([](F32 edge, F32 x) { return LaneMath::step(edge, x); });
 
     kernels.clamp =
-        zip3([](F32 x, F32 low, F32 high) { return clampLanes(x, low, high); });
+        zip3([](F32 x, F32 low, F32 high) { return LaneMath::clamp(x, low, high); });
     kernels.mix = zip3([](F32 a, F32 b, F32 t) { return a + (b - a) * t; });
     kernels.smoothstep = zip3([](F32 edge0, F32 edge1, F32 x)
-                              { return smoothstepLanes(edge0, edge1, x); });
-    kernels.fusedMultiplyAdd =
-        zip3([](F32 a, F32 b, F32 c) { return fusedLanes(a, b, c); });
+                              { return LaneMath::smoothstep(edge0, edge1, x); });
+    kernels.fusedMultiplyAdd = zip3([](F32 a, F32 b, F32 c)
+                                    { return LaneMath::fusedMultiplyAdd(a, b, c); });
 
     kernels.addProduct = update([](F32 sum, F32 a, F32 b) { return sum + a * b; });
     kernels.subtractProduct =
         update([](F32 sum, F32 a, F32 b) { return sum - a * b; });
     kernels.addSquaredDifference =
-        update([](F32 sum, F32 a, F32 b) { return sum + (a - b) * (a - b); });
+        update([](F32 sum, F32 a, F32 b)
+               { return sum + LaneMath::squaredDifference(a, b); });
+
+    kernels.reflect =
+        update([](F32 cosine, F32 incident, F32 normal)
+               { return LaneMath::reflect(cosine, incident, normal); });
+    kernels.refract =
+        update3([](F32 cosine, F32 incident, F32 normal, F32 eta)
+                { return LaneMath::refract(cosine, incident, normal, eta); });
+    kernels.faceForward = zip([](F32 cosine, F32 normal)
+                              { return LaneMath::faceForward(cosine, normal); });
 }
 
 void setIntegerRows(LaneKernels& kernels)

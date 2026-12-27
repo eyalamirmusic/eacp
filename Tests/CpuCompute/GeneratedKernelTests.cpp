@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 
 using namespace nano;
 using namespace eacp;
@@ -24,16 +25,21 @@ namespace
 constexpr auto sentinelWord = std::uint32_t {0xdeadbeef};
 
 // One of each range the operations treat apart: zeros, small and large
-// integers, the ends of the integer ranges as floats, subnormals, infinities
-// and quiet NaNs.
-constexpr auto interestingWords = std::array<std::uint32_t, 40> {
+// integers, the ends of the integer ranges as floats, subnormals, infinities,
+// quiet NaNs, multiples of pi, the ends of exp's and exp2's ranges, and small
+// fractions and whole numbers of both signs.
+constexpr auto interestingWords = std::array<std::uint32_t, 64> {
     0u,          1u,          2u,          7u,          31u,         32u,
     33u,         100u,        0x7fffffffu, 0x80000000u, 0x80000001u, 0xffffffffu,
     0xfffffffeu, 0x00400000u, 0x007fffffu, 0x00800000u, 0x3effffffu, 0x3f000000u,
     0x3f7fffffu, 0x3f800000u, 0xbf800000u, 0x3fc00000u, 0xbfc00000u, 0x40200000u,
     0xc0200000u, 0x4b000001u, 0xcb000001u, 0x4effffffu, 0x4f000000u, 0xcf000000u,
     0xcf000001u, 0x4f7fffffu, 0x4f800000u, 0x7f7fffffu, 0xff7fffffu, 0x7f800000u,
-    0xff800000u, 0x7fc00000u, 0xffc00000u, 0x7fc12345u};
+    0xff800000u, 0x7fc00000u, 0xffc00000u, 0x7fc12345u, 0x3fc90fdbu, 0xbfc90fdbu,
+    0x40490fdbu, 0xc0490fdbu, 0x40c90fdbu, 0x47800000u, 0x7149f2cau, 0x42b17217u,
+    0x42b17218u, 0xc2aeac50u, 0xc2b00000u, 0xc2cff1b5u, 0x42ffffffu, 0x43000000u,
+    0xc2fc0000u, 0xc2fe0000u, 0x33800000u, 0xb3800000u, 0x3e99999au, 0xbe99999au,
+    0x40000000u, 0xc0000000u, 0x40400000u, 0xc0400000u};
 
 constexpr auto interestingCount = (int) interestingWords.size();
 constexpr auto pairCount = interestingCount * interestingCount;
@@ -86,7 +92,7 @@ struct Generated
 
     OutputWords run(Executor& executor, int count, int outputLength)
     {
-        auto words = OutputWords {outputLength};
+        auto words = OutputWords {outputLength * wordsPerThread};
         auto bindings = Bindings {};
         bindings.set(kernel.first, first);
         bindings.set(kernel.second, second);
@@ -122,6 +128,9 @@ struct Generated
         checkMatches(pairCount, pairCount - 3);
         checkMatches(pairCount + tail, pairCount + tail);
     }
+
+    // The most a thread stores to one output.
+    int wordsPerThread = 1;
 
     BindOutputs bindOutputs;
     Vector<float> first;
@@ -201,6 +210,79 @@ auto tRounding = test("GeneratedKernel/minimaAndRoundingMatch") = []
     };
 
     makeGenerated<RoundingKernel>(bind).checkAllSizes();
+};
+
+auto tTrigonometry = test("GeneratedKernel/trigonometryMatches") = []
+{
+    auto bind =
+        [](Bindings& bindings, TrigonometryKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.sines, words.as<float>(0));
+        bindings.set(kernel.cosines, words.as<float>(1));
+        bindings.set(kernel.tangents, words.as<float>(2));
+        bindings.set(kernel.arctangents, words.as<float>(3));
+        bindings.set(kernel.angles, words.as<float>(4));
+        bindings.set(kernel.hyperbolicTangents, words.as<float>(5));
+    };
+
+    makeGenerated<TrigonometryKernel>(bind).checkAllSizes();
+};
+
+auto tExponential = test("GeneratedKernel/exponentialsAndLogarithmsMatch") = []
+{
+    auto bind = [](Bindings& bindings, ExponentialKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.exponentials, words.as<float>(0));
+        bindings.set(kernel.powersOfTwo, words.as<float>(1));
+        bindings.set(kernel.naturalLogs, words.as<float>(2));
+        bindings.set(kernel.binaryLogs, words.as<float>(3));
+        bindings.set(kernel.decimalLogs, words.as<float>(4));
+        bindings.set(kernel.powers, words.as<float>(5));
+    };
+
+    makeGenerated<ExponentialKernel>(bind).checkAllSizes();
+};
+
+auto tShaping = test("GeneratedKernel/clampsSignsAndFractionsMatch") = []
+{
+    auto bind = [](Bindings& bindings, ShapingKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.clamped, words.asArithmetic(0));
+        bindings.set(kernel.fractions, words.asArithmetic(1));
+        bindings.set(kernel.signs, words.as<float>(2));
+        bindings.set(kernel.steps, words.as<float>(3));
+        bindings.set(kernel.truncated, words.as<float>(4));
+        bindings.set(kernel.rounded, words.as<float>(5));
+    };
+
+    auto generated = makeGenerated<ShapingKernel>(bind);
+
+    for (auto high: {1.0f, -0.0f, std::numeric_limits<float>::quiet_NaN()})
+    {
+        generated.kernel.clamp = high;
+        generated.checkAllSizes();
+    }
+};
+
+auto tComposite = test("GeneratedKernel/rootsAndCompositeFunctionsMatch") = []
+{
+    auto bind = [](Bindings& bindings, CompositeKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.roots, words.as<float>(0));
+        bindings.set(kernel.inverseRoots, words.as<float>(1));
+        bindings.set(kernel.saturated, words.as<float>(2));
+        bindings.set(kernel.smoothed, words.asArithmetic(3));
+        bindings.set(kernel.fused, words.asArithmetic(4));
+        bindings.set(kernel.someLogs, words.asArithmetic(5));
+    };
+
+    auto generated = makeGenerated<CompositeKernel>(bind);
+
+    for (auto amount: {0.3f, -2.5f, 0.0f, std::numeric_limits<float>::infinity()})
+    {
+        generated.kernel.amount = amount;
+        generated.checkAllSizes();
+    }
 };
 
 auto tConversion = test("GeneratedKernel/conversionsMatch") = []
@@ -415,5 +497,133 @@ auto tScatter = test("GeneratedKernel/scatteredStoresAndTheirReadsMatch") = []
     };
 
     makeGenerated<ScatterKernel>(bind).checkAllSizes();
+};
+
+template <int Width>
+void checkVectorArithmetic()
+{
+    using Kernel = VectorArithmeticKernel<Width>;
+
+    auto bind = [](Bindings& bindings, Kernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.arithmetic, words.asArithmetic(0));
+        bindings.set(kernel.exact, words.as<float>(1));
+    };
+
+    auto generated = makeGenerated<Kernel>(bind);
+    generated.wordsPerThread = Kernel::results * Width;
+
+    for (auto gain: {0.3f, -0.0f, std::numeric_limits<float>::infinity()})
+    {
+        generated.kernel.gain = gain;
+        generated.checkAllSizes();
+    }
+}
+
+auto tVectorArithmetic =
+    test("GeneratedKernel/arithmeticOnVectorsAndWithScalarsMatches") = []
+{
+    checkVectorArithmetic<2>();
+    checkVectorArithmetic<3>();
+    checkVectorArithmetic<4>();
+};
+
+template <int Width>
+void checkVectorMath()
+{
+    using Kernel = VectorMathKernel<Width>;
+
+    auto bind = [](Bindings& bindings, Kernel& kernel, OutputWords& words)
+    { bindings.set(kernel.output, words.as<float>(0)); };
+
+    auto generated = makeGenerated<Kernel>(bind);
+    generated.wordsPerThread = Kernel::results * Width;
+    generated.checkAllSizes();
+}
+
+auto tVectorMath = test("GeneratedKernel/mathFunctionsOfVectorsMatch") = []
+{
+    checkVectorMath<2>();
+    checkVectorMath<3>();
+    checkVectorMath<4>();
+};
+
+template <int Width>
+void checkVectorGeometry()
+{
+    using Kernel = VectorGeometryKernel<Width>;
+
+    auto bind = [](Bindings& bindings, Kernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.scalars, words.asArithmetic(0));
+        bindings.set(kernel.vectors, words.asArithmetic(1));
+        bindings.set(kernel.exact, words.as<float>(2));
+    };
+
+    auto generated = makeGenerated<Kernel>(bind);
+    generated.wordsPerThread = Kernel::results * Width;
+
+    for (auto gain: {0.3f, 1.5f, -0.0f, std::numeric_limits<float>::infinity()})
+    {
+        generated.kernel.gain = gain;
+        generated.checkAllSizes();
+    }
+}
+
+auto tVectorGeometry = test("GeneratedKernel/geometricFunctionsMatch") = []
+{
+    checkVectorGeometry<2>();
+    checkVectorGeometry<3>();
+    checkVectorGeometry<4>();
+};
+
+template <int Width>
+void checkVectorIntegers()
+{
+    using Kernel = VectorIntegerKernel<Width>;
+
+    auto bind = [](Bindings& bindings, Kernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.integers, words.as<std::int32_t>(0));
+        bindings.set(kernel.floats, words.as<float>(1));
+    };
+
+    auto generated = makeGenerated<Kernel>(bind);
+    generated.wordsPerThread = Kernel::results * Width;
+
+    for (auto divisor: {0u, 7u, 0x80000001u})
+    {
+        generated.kernel.divisor = divisor;
+        generated.checkAllSizes();
+    }
+}
+
+auto tVectorIntegers =
+    test("GeneratedKernel/integerVectorsAndTheirConversionsMatch") = []
+{
+    checkVectorIntegers<2>();
+    checkVectorIntegers<3>();
+    checkVectorIntegers<4>();
+};
+
+auto tVectorLocals =
+    test("GeneratedKernel/arithmeticOnAssignedVectorLocalsMatches") = []
+{
+    auto bind =
+        [](Bindings& bindings, VectorLocalsKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.positions, words.asArithmetic(0));
+        bindings.set(kernel.velocities, words.asArithmetic(1));
+        bindings.set(kernel.integers, words.as<std::int32_t>(2));
+        bindings.set(kernel.smoothed, words.asArithmetic(3));
+        bindings.set(kernel.some, words.asArithmetic(4));
+    };
+
+    auto generated = makeGenerated<VectorLocalsKernel>(bind);
+    generated.wordsPerThread = 3;
+    generated.kernel.gain = 0.75f;
+    generated.kernel.theLowerEdgeOfTheSmoothedPartOfARange = -0.5f;
+    generated.kernel.theUpperEdgeOfTheSmoothedPartOfARange = 2.5f;
+    generated.checkAllSizes();
 };
 } // namespace GeneratedKernelTests

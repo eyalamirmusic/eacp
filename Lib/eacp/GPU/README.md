@@ -1800,9 +1800,10 @@ It refuses:
 
 - a dispatch or group of more than one dimension, a barrier, threadgroup
   memory, group reductions, and the group and local ids;
-- math functions other than `abs`, `floor`, `ceil`, `min`, `max` and `mix`: no
-  `sin`, `sqrt`, `pow` or `clamp`;
-- arithmetic on vectors, which can only be read, built, swizzled and stored;
+- the math functions `asin`, `acos`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh`,
+  `erf`, `erfc` and `quantizeToF16`, and the bit-counting and packing helpers;
+- vector uniforms, vectors of `Bool` or `Half`, and reading or storing an
+  integer vector with `read2` to `read4` or `write2` to `write4`;
 - signed integer division and remainder, and unsigned by anything but a uniform
   or a constant;
 - `switch`, functions, private and constant arrays, structs, matrices and

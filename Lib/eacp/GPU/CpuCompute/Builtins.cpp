@@ -295,12 +295,10 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
             builtinCopyFirstRow(out, width, count);
 
             for (auto component = 0; component < width; ++component)
-                Lanes::updateFloats(out.component[component],
-                                    a.component[component],
-                                    normal.component[component],
-                                    count,
-                                    [](float cosine, float incident, float n)
-                                    { return incident - 2.f * cosine * n; });
+                context.kernels.reflect(out.component[component],
+                                        a.component[component],
+                                        normal.component[component],
+                                        count);
 
             return;
         }
@@ -313,20 +311,12 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
             builtinDot(out.component[0], normal, a, width, count);
             builtinCopyFirstRow(out, width, count);
 
-            auto refract = [](float cosine, float incident, float n, float eta)
-            {
-                auto k = 1.f - eta * eta * (1.f - cosine * cosine);
-                auto refracted = eta * incident - (eta * cosine + std::sqrt(k)) * n;
-                return toFloat(toWord(refracted) & ~Lanes::maskOf(k < 0.f));
-            };
-
             for (auto component = 0; component < width; ++component)
-                Lanes::updateFloats(out.component[component],
-                                    a.component[component],
-                                    normal.component[component],
-                                    etas,
-                                    count,
-                                    refract);
+                context.kernels.refract(out.component[component],
+                                        a.component[component],
+                                        normal.component[component],
+                                        etas,
+                                        count);
 
             return;
         }
@@ -340,11 +330,10 @@ void builtinGeometric(const Context& context, const Plan::Node& node)
             builtinCopyFirstRow(out, width, count);
 
             for (auto component = 0; component < width; ++component)
-                Lanes::updateFloats(out.component[component],
-                                    a.component[component],
-                                    count,
-                                    [](float cosine, float n)
-                                    { return cosine < 0.f ? n : -n; });
+                context.kernels.faceForward(out.component[component],
+                                            out.component[component],
+                                            a.component[component],
+                                            count);
 
             return;
         }
