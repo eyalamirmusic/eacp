@@ -597,10 +597,71 @@ jobs:
           cmake -DDIR=build -DFAIL_OVER_LIMIT=${{ env.FAIL_SLOW_TESTS }}
           -P Scripts/SlowTests.cmake
 
+  # Every target for the iOS simulator, with Ninja and ccache like the build
+  # matrix; it builds only. build-ios-xcode covers the Xcode generator and runs
+  # the Video suite.
   build-ios:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: iOS Simulator
+    runs-on: macos-latest
+
+    permissions:
+      contents: read
+      actions: write
+
+    env:
+      CCACHE_DEPEND: '1'
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up the compiler cache
+        uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        with:
+          key: ios-simulator-arm64
+          max-size: 1G
+          evict-old-files: job
+          install: detect
+          save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+
+      # The build matrix's prune, for this lane's own prefix.
+      - name: Prune this lane's older compiler caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PREFIX: ccache-ios-simulator-arm64-
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key "$CACHE_PREFIX" \
+            --ref refs/heads/develop --sort created_at --order desc --limit 100 \
+            --json id,key \
+            --jq '.[] | select(.key | test("^" + env.CACHE_PREFIX + "[0-9]{4}-")) | .id' \
+            | tail -n +2 | while read -r id; do
+              gh cache delete --repo "$GITHUB_REPOSITORY" "$id"
+            done
+
+      - name: Configure
+        run: >
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_SYSROOT=iphonesimulator
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DEACP_CI_BUILD=ON
+          -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+          -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build
+
+  # The Xcode generator's build, several times slower than the Ninja one, on
+  # the nightly schedule and a manual run only. Nothing reads its dSYMs, so
+  # the debug information stays in the objects.
+  build-ios-xcode:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    name: iOS Simulator (Xcode)
     runs-on: macos-latest
 
     steps:
@@ -613,6 +674,7 @@ jobs:
           -DCMAKE_OSX_SYSROOT=iphonesimulator
           -DCMAKE_OSX_ARCHITECTURES=arm64
           -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          -DCMAKE_XCODE_ATTRIBUTE_DEBUG_INFORMATION_FORMAT=dwarf
           -DEACP_CI_BUILD=ON
           -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
@@ -624,9 +686,7 @@ jobs:
       # CoreSimulator, and Configure went from under 2 minutes to 7-9.
       # simctl launch does not relay the app's exit code, so the step reads
       # NanoTest's summary line; a run that never exits hits the timeout.
-      # It runs on the nightly schedule and a manual run only.
       - name: Test Video in the simulator
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         timeout-minutes: 20
         run: |
           SIMULATOR_UDID=$(xcrun simctl list devices available --json | jq -r \

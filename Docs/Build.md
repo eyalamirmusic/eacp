@@ -937,9 +937,8 @@ without it stops at configure time and says so.
 and a Clang lane that runs the graphics backend on lavapipe under a headless
 Weston and then under an Xvfb — all three build it and the WebKitGTK
 WebView, one has a device, a compositor and an X server to run them on — plus
-a fourth Linux lane for the WPE WebView, below), builds iOS for the simulator
-and runs `VideoTests` in one (`xcrun simctl launch --console-pty`, which does
-not relay the exit code, so the step reads the summary line), and builds
+a fourth Linux lane for the WPE WebView, below), builds every iOS target for
+the arm64 simulator with Ninja, and builds
 Android: an Ubuntu lane installs a pinned NDK with `sdkmanager`, configures
 against it with `-DCMAKE_SYSTEM_NAME=Android` and builds `HelloGPU` and
 `HelloNetwork` for `arm64-v8a`, which is every module an Android app links,
@@ -980,11 +979,26 @@ tripled the macOS and MSVC build steps for a few seconds of test time. The
 `NDEBUG`-only paths — the D3D12 debug layer, `Device::assertOwningThread`, the
 Android JNI local-reference check — are exercised by a local Debug build, not by CI.
 
+The Xcode generator's iOS build, `iOS Simulator (Xcode)`, runs on the nightly
+schedule and a manual run of the workflow only, beside the Ninja one. It builds
+every target without dSYMs and runs `VideoTests` in a simulator (`xcrun simctl
+launch --console-pty`, which does not relay the exit code, so the step reads
+the summary line). To run it for a branch: `gh workflow run build.yml --ref
+<branch>`. The Ninja lane is the one to reproduce locally:
+
+```bash
+cmake -G Ninja -B build-ios -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 -DEACP_CI_BUILD=ON \
+    -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+cmake --build build-ios
+```
+
 `.github/workflows/pages.yml` builds `web-gallery` `Release` with the web
 lane's emsdk on a push to `main` or a manual run, and deploys `<build>/web/`
 to GitHub Pages from `main` only.
 
-Every lane of the build matrix, and the web lane, compiles through
+Every lane of the build matrix, the web lane and the Ninja iOS lane compile through
 [ccache](https://ccache.dev) (`hendrikmuhs/ccache-action`, which installs it
 and keeps its directory in the Actions cache under one key per compiler and
 architecture; the two Linux Clang lanes compile identical objects and share
@@ -997,7 +1011,7 @@ any file in it changed. It runs in depend mode (`CCACHE_DEPEND`), hashing the
 include files the compiler's own dependency output names rather than running
 the preprocessor a second time, so a miss costs the compile and nothing more.
 Each lane's cache is capped at 1 GB and trimmed after
-the build to what that build touched, so the nine stay inside the repository's
+the build to what that build touched, so the ten stay inside the repository's
 10 GB. The web lane also caches what a build adds to Emscripten's own cache,
 the `emdawnwebgpu` port's sources and its library, about 3 MB keyed on the
 release; the rest of that cache is the sysroot the release ships prebuilt.
