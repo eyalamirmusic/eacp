@@ -5433,6 +5433,8 @@ assignments are masked.
 | the SIMD-group matrix | a dense 8×8 per SIMD group; the product is the accumulator plus the terms in ascending `k`, unfused; packed half and bf16 loads widen as they load |
 | `eacpErf`, the packed reads, … | the public C++ twins in `CpuCompute/Helpers.h` (`errorFunction`, `readHalf`, `packHalf2`, …), which the tests' references use too |
 | `sin`, `cos`, `tan`, `atan`, `atan2`, `tanh`, `saturatingTanh`, `exp`, `exp2`, `log`, `log2`, `log10`, `pow` | [ESIMD](https://github.com/eyalamirmusic/ESIMD)'s vector kernels, accurate to the bounds below, the same bits on every CPU and in every lane |
+| half buffers, `Half` arithmetic's rounding, `readHalf`, `unpackHalf2`, `packHalf2`, `quantizeToF16` | ESIMD's half-float conversions over the whole row, the bits the `CpuCompute/Helpers.h` twins give |
+| arithmetic, comparisons, `select`, conversions, rounding, `min`, `max`, `clamp`, `mix`, `sqrt` and the vector and matrix products | a vector kernel over the whole row (`CpuCompute/LaneKernels.h`), compiled at the target's own instruction set and, in an x86-64 build, for AVX2 too, the widest this CPU runs chosen at run time; the bits the `std::` function or the operator gives per lane, never contracted, with zeros and NaNs in `min`, `max` and `clamp` as in the table of differences below |
 | the rest of the math set, `erf` and `erfc` | the `std::` function per lane, IEEE single precision, never contracted |
 
 The vectorised functions differ from the correctly rounded result by at most:

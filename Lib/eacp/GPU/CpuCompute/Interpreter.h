@@ -211,6 +211,7 @@ struct Context
     int computedLanes = 0;
 
     std::array<SlotView, Plan::maxSlots> slots {};
+    const LaneKernels& kernels = laneKernels();
 
     constexpr Word* lanes(std::uint32_t offset) const { return words + offset; }
 
@@ -382,7 +383,16 @@ constexpr MaskState buildMask(const Context& context, Word* out, LaneMask laneMa
     return summary.state();
 }
 
-void evaluateRange(const Context& context, int begin, int end);
+void evaluateNodes(const Context& context, int begin, int end);
+
+// Many steps have an empty range, which costs nothing when tested here:
+// evaluateNodes saves registers before it can look.
+inline void evaluateRange(const Context& context, int begin, int end)
+{
+    if (begin < end)
+        evaluateNodes(context, begin, end);
+}
+
 void evaluateCall(const Context& context, const Plan::Node& node);
 
 // A SIMD group with any active lane acts whole, on its first active lane's

@@ -97,20 +97,6 @@ void maximum(Word* out, const Word* a, const Word* b, int count)
     combineRows(out, count, [](F32 x, F32 y) { return F32::fmax(x, y); }, a, b);
 }
 
-void clamp(Word* out, const Word* x, const Word* low, const Word* high, int count)
-{
-    using esimd::F32;
-
-    combineRows(
-        out,
-        count,
-        [](F32 value, F32 least, F32 most)
-        { return F32::fmin(F32::fmax(value, least), most); },
-        x,
-        low,
-        high);
-}
-
 void sin(Word* out, const Word* in, int count)
 {
     mapThroughFloats(out, in, count, esimd::fastSin);

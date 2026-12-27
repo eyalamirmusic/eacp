@@ -10,6 +10,7 @@ target_sources(eacp-cpu-compute PRIVATE
         Evaluate.cpp
         Executor.cpp
         Helpers.cpp
+        LaneDispatch.cpp
         NativeKernelEmitter.cpp
         NativeKernelRegistry.cpp
         NativeKernelShards.cpp
@@ -26,6 +27,9 @@ target_sources(eacp-cpu-compute PRIVATE
         Workspace.cpp)
 
 target_link_libraries(eacp-cpu-compute PUBLIC eacp-gpu-codegen PRIVATE ESIMD)
+
+# Compiled again for AVX2 in an x86-64 build, and chosen at run time.
+esimd_target_kernel_sources(eacp-cpu-compute LaneKernels.cpp)
 
 set_default_target_setting(eacp-cpu-compute)
 

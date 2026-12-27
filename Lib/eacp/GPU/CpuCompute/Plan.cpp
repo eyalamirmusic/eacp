@@ -1,3 +1,4 @@
+#include "LaneKernels.h"
 #include "PlanBuilder.h"
 #include "SimdMath.h"
 
@@ -71,6 +72,7 @@ std::uint64_t nextPlanSerial()
 Plan::Plan(const ShaderGraph& graph, Options options)
 {
     SimdMath::selectKernels();
+    laneKernels();
 
     if (graph.functionCount() > 0)
         build(graph.withFunctionsInlined().withRayQueriesLowered(), options);
