@@ -4073,7 +4073,7 @@ bool ComputeColorCanvas::drawRadialGradient(const Vector<GradientStop>& stops,
                                               place.height()));
 }
 
-void ComputeColorCanvas::setInterpolation(Interpolation quality)
+void ComputeColorCanvas::setInterpolation(Canvas::Interpolation quality)
 {
     state.interpolation = quality;
 }
