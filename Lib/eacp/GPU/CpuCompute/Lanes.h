@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Word.h"
+#include "LaneKernels.h"
 
 #include <bit>
 #include <cstdint>
@@ -80,12 +80,6 @@ constexpr bool anyActive(const Word* mask, int count)
     return combined != 0;
 }
 
-constexpr void blend(Word* out, const Word* value, const Word* mask, int count)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] = (value[lane] & mask[lane]) | (out[lane] & ~mask[lane]);
-}
-
 constexpr void intersect(Word* out, const Word* a, const Word* b, int count)
 {
     for (auto lane = 0; lane < count; ++lane)
@@ -105,16 +99,6 @@ constexpr void clearWhere(Word* out, const Word* cleared, int count)
         out[lane] &= ~cleared[lane];
 }
 
-constexpr void select(Word* out,
-                      const Word* mask,
-                      const Word* whenTrue,
-                      const Word* whenFalse,
-                      int count)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] = (whenTrue[lane] & mask[lane]) | (whenFalse[lane] & ~mask[lane]);
-}
-
 template <typename Function>
 void mapFloats(Word* out, const Word* a, int count, Function function)
 {
@@ -122,34 +106,7 @@ void mapFloats(Word* out, const Word* a, int count, Function function)
         out[lane] = toWord(function(toFloat(a[lane])));
 }
 
-template <typename Function>
-void zipFloats(Word* out, const Word* a, const Word* b, int count, Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] = toWord(function(toFloat(a[lane]), toFloat(b[lane])));
-}
-
-template <typename Function>
-void zipFloats3(Word* out,
-                const Word* a,
-                const Word* b,
-                const Word* c,
-                int count,
-                Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] =
-            toWord(function(toFloat(a[lane]), toFloat(b[lane]), toFloat(c[lane])));
-}
-
 // The update forms' values row must not overlap an operand row.
-template <typename Function>
-void updateFloats(Word* __restrict values, int count, Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        values[lane] = toWord(function(toFloat(values[lane])));
-}
-
 template <typename Function>
 void updateFloats(Word* __restrict values,
                   const Word* __restrict a,
@@ -191,22 +148,9 @@ void updateFloats(Word* __restrict values,
 inline void
     accumulateProduct(Word* sum, const Word* a, const Word* b, int term, int count)
 {
-    if (term == 0)
-        zipFloats(sum, a, b, count, [](float x, float y) { return x * y; });
-    else
-        updateFloats(sum,
-                     a,
-                     b,
-                     count,
-                     [](float total, float x, float y) { return total + x * y; });
-}
-
-template <typename Function>
-void compareFloats(
-    Word* out, const Word* a, const Word* b, int count, Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] = maskOf(function(toFloat(a[lane]), toFloat(b[lane])));
+    const auto& kernels = laneKernels();
+    auto accumulate = term == 0 ? kernels.multiplyF : kernels.addProduct;
+    accumulate(sum, a, b, count);
 }
 
 template <typename Function>
@@ -228,22 +172,6 @@ void zipSigned(Word* out, const Word* a, const Word* b, int count, Function func
 {
     for (auto lane = 0; lane < count; ++lane)
         out[lane] = fromSigned(function(toSigned(a[lane]), toSigned(b[lane])));
-}
-
-template <typename Function>
-void compareWords(
-    Word* out, const Word* a, const Word* b, int count, Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] = maskOf(function(a[lane], b[lane]));
-}
-
-template <typename Function>
-void compareSigned(
-    Word* out, const Word* a, const Word* b, int count, Function function)
-{
-    for (auto lane = 0; lane < count; ++lane)
-        out[lane] = maskOf(function(toSigned(a[lane]), toSigned(b[lane])));
 }
 } // namespace Lanes
 } // namespace eacp::GPU::CpuCompute

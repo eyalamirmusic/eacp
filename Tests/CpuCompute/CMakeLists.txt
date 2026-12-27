@@ -8,12 +8,12 @@ nano_add_executable(CpuComputeTests
                 CountingHeap.cpp DispatchGroupsTests.cpp
                 ExecutorTests.cpp Float16Tests.cpp FunctionTests.cpp GroupTests.cpp
                 HelperTests.cpp
-                KernelBuiltInTests.cpp KernelTests.cpp
+                KernelBuiltInTests.cpp KernelTests.cpp LaneKernelTests.cpp
                 NativeKernelEmitterTests.cpp NativeKernelRegistryTests.cpp
                 NativeKernelShardsTests.cpp NativeKernelTests.cpp OverrideTests.cpp
                 SimdMathTests.cpp SimdMatrixTests.cpp StructTests.cpp TypesTests.cpp
                 WgslBuiltinTests.cpp
-        TARGETS eacp-cpu-compute CpuComputeNativeKernels)
+        TARGETS eacp-cpu-compute CpuComputeNativeKernels ESIMD)
 
 if (TARGET CpuComputeGenerateKernels)
     target_sources(CpuComputeTests PRIVATE GeneratedKernelTests.cpp)

@@ -935,6 +935,77 @@ auto tShortRows = test("Float16/aShortRowConvertsItsLanesAndNoOthers") = []
     }
 };
 
+constexpr auto rowEdgeHalves = std::to_array<std::uint16_t>({
+    0x0000u,
+    0x8000u,
+    0x0001u,
+    0x83ffu,
+    0x0400u,
+    0x3c00u,
+    0x7bffu,
+    0x7c00u,
+    0xfc00u,
+    0x7c01u,
+    0xfd55u,
+    0x7e00u,
+    0xffffu,
+});
+
+// Signalling and quiet NaNs with payloads, subnormals of both formats, ties
+// either side of an even half, and 65520 with its neighbours.
+constexpr auto rowEdgeFloats = std::to_array<std::uint32_t>({
+    0x00000000u, 0x80000000u, 0x00000001u, 0x807fffffu, 0x33000000u, 0x33000001u,
+    0xb3c00000u, 0x387fe000u, 0x387ff000u, 0x38800000u, 0x3f801000u, 0x3f803000u,
+    0xbf801001u, 0x477fefffu, 0x477ff000u, 0xc77ff000u, 0x7f800000u, 0xff800000u,
+    0x7f800001u, 0xffa02000u, 0x7fc00000u, 0xffd55555u, 0x7fffffffu,
+});
+
+// Every edge value takes every lane of every row length.
+auto tEdgeRows = test("Float16/anEdgeValueConvertsAloneInAnyLaneOfAnyRow") = []
+{
+    constexpr auto longestRow = 35;
+    constexpr auto ignoredBits = 0xa5a50000u;
+
+    auto failures = 0;
+
+    for (auto count = 1; count <= longestRow; ++count)
+    {
+        for (auto first = 0; first < (int) rowEdgeFloats.size(); ++first)
+        {
+            auto halves = filled(count, std::uint16_t {});
+            auto widened = filled(count, 0u);
+            auto floats = filled(count, 0u);
+            auto narrowed = filled(count, halfSentinel);
+
+            for (auto lane = 0; lane < count; ++lane)
+            {
+                auto at = (std::size_t) (first + lane);
+                halves[lane] = rowEdgeHalves[at % rowEdgeHalves.size()];
+                widened[lane] = halves[lane] | ignoredBits;
+                floats[lane] = rowEdgeFloats[at % rowEdgeFloats.size()];
+            }
+
+            auto rounded = floats;
+            widenHalves(widened.data(), count);
+            narrowToHalves(narrowed.data(), floats.data(), count);
+            roundToHalves(rounded.data(), count);
+
+            for (auto lane = 0; lane < count; ++lane)
+            {
+                auto value = std::bit_cast<float>(floats[lane]);
+                auto alone = narrowToHalf(value);
+                failures += widened[lane]
+                            != std::bit_cast<std::uint32_t>(widenHalf(halves[lane]));
+                failures += narrowed[lane] != alone;
+                failures +=
+                    rounded[lane] != std::bit_cast<std::uint32_t>(widenHalf(alone));
+            }
+        }
+    }
+
+    check(failures == 0);
+};
+
 constexpr auto storeThreads = 1500;
 constexpr auto storeElementCount = 3000;
 

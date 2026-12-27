@@ -19,7 +19,7 @@ float widenHalf(std::uint16_t bits);
 std::uint16_t narrowToHalf(float value);
 
 // The same conversions over rows of float bits, bit for bit. A half to widen is
-// the low sixteen bits of its word, the rest zero.
+// the low sixteen bits of its word, the rest ignored.
 void widenHalves(std::uint32_t* words, int count);
 void narrowToHalves(std::uint16_t* out, const std::uint32_t* words, int count);
 void roundToHalves(std::uint32_t* words, int count);

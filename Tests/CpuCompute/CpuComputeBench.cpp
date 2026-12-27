@@ -908,6 +908,153 @@ void benchRounding()
         });
 }
 
+struct RoundingChainKernel final : ComputeKernel
+{
+    RoundingChainKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = input[i];
+        auto whole = floor(x) + ceil(x * 0.5f) + trunc(x * 0.25f);
+        write(output, i, whole + round(x * 2.f) + fract(x));
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+void benchRoundingChain()
+{
+    auto input = randomFloats(streamCount, -100.f, 100.f, 21);
+    auto kernel = RoundingChainKernel {};
+
+    benchOperation<float>(
+        "Ops/RoundingChain",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto x = input[i];
+                auto whole =
+                    std::floor(x) + std::ceil(x * 0.5f) + std::trunc(x * 0.25f);
+                auto fraction = std::fmin(x - std::floor(x), 0x1.fffffep-1f);
+                output[i] = whole + std::round(x * 2.f) + fraction;
+            }
+        });
+}
+
+struct ArithmeticKernel final : ComputeKernel
+{
+    ArithmeticKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = a[i];
+        auto y = b[i];
+        auto sum = x * y + (x - y) * 0.5f;
+        auto product = (sum + x) * (sum - y);
+        write(output, i, (product - sum * x) / (product * product + 1.f));
+    }
+
+    Uniform<InputBuffer> a;
+    Uniform<InputBuffer> b;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(a, b, output)
+};
+
+void benchArithmetic()
+{
+    auto a = randomFloats(streamCount, -2.f, 2.f, 22);
+    auto b = randomFloats(streamCount, -2.f, 2.f, 23);
+    auto kernel = ArithmeticKernel {};
+
+    benchOperation<float>(
+        "Ops/Arithmetic",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.a, a);
+            bindings.set(kernel.b, b);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto x = a[i];
+                auto y = b[i];
+                auto sum = x * y + (x - y) * 0.5f;
+                auto product = (sum + x) * (sum - y);
+                output[i] = (product - sum * x) / (product * product + 1.f);
+            }
+        });
+}
+
+struct CompareSelectKernel final : ComputeKernel
+{
+    CompareSelectKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = a[i];
+        auto y = b[i];
+        auto larger = select(x > y, x, y);
+        auto bent = select(larger < 0.25f, larger * 0.5f, larger - 0.125f);
+        auto limited = select(bent >= 0.75f, y, bent);
+        write(output, i, select(limited != x, clamp(limited, -0.5f, 0.5f), x));
+    }
+
+    Uniform<InputBuffer> a;
+    Uniform<InputBuffer> b;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(a, b, output)
+};
+
+void benchCompareSelect()
+{
+    auto a = randomFloats(streamCount, -1.f, 1.f, 24);
+    auto b = randomFloats(streamCount, -1.f, 1.f, 25);
+    auto kernel = CompareSelectKernel {};
+
+    benchOperation<float>(
+        "Ops/CompareSelect",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.a, a);
+            bindings.set(kernel.b, b);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto x = a[i];
+                auto y = b[i];
+                auto larger = x > y ? x : y;
+                auto bent = larger < 0.25f ? larger * 0.5f : larger - 0.125f;
+                auto limited = bent >= 0.75f ? y : bent;
+                output[i] = limited != x ? std::clamp(limited, -0.5f, 0.5f) : x;
+            }
+        });
+}
+
 struct ConversionKernel final : ComputeKernel
 {
     ConversionKernel() { compile(); }
@@ -1207,6 +1354,122 @@ void benchHalf()
         });
 }
 
+Halves randomHalves(int count, float low, float high, std::uint32_t seed)
+{
+    auto values = randomFloats(count, low, high, seed);
+    auto halves = Halves(count);
+
+    for (auto i = 0; i < count; ++i)
+        halves[i] = halfFromFloat(values[i]);
+
+    return halves;
+}
+
+struct HalfArithmeticKernel final : ComputeKernel
+{
+    HalfArithmeticKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto x = a[i];
+        auto y = b[i];
+        auto sum = x * y + x;
+        auto difference = sum * 0.5f - y;
+        write(output, i, difference * difference + sum);
+    }
+
+    Uniform<HalfInputBuffer> a;
+    Uniform<HalfInputBuffer> b;
+    Uniform<HalfOutputBuffer> output;
+    EACP_SHADER(a, b, output)
+};
+
+float roundedToHalf(float value)
+{
+    return halfToFloat(halfFromFloat(value));
+}
+
+void benchHalfArithmetic()
+{
+    auto a = randomHalves(streamCount, -2.f, 2.f, 26);
+    auto b = randomHalves(streamCount, -2.f, 2.f, 27);
+    auto kernel = HalfArithmeticKernel {};
+
+    benchOperation<std::uint16_t>(
+        "Memory/HalfArithmetic",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Halves& output)
+        {
+            bindings.set(kernel.a, a);
+            bindings.set(kernel.b, b);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Halves& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto x = halfToFloat(a[i]);
+                auto y = halfToFloat(b[i]);
+                auto sum = roundedToHalf(roundedToHalf(x * y) + x);
+                auto difference = roundedToHalf(roundedToHalf(sum * 0.5f) - y);
+                auto square = roundedToHalf(difference * difference);
+                output[i] = halfFromFloat(square + sum);
+            }
+        });
+}
+
+struct PackedHalfKernel final : ComputeKernel
+{
+    PackedHalfKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        writeHalf2(output, i, input.readHalf2(i) * input.readHalf(i));
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(input, output)
+};
+
+void benchPackedHalf()
+{
+    auto halves = randomHalves(2 * streamCount, -2.f, 2.f, 28);
+    auto input = Floats(streamCount);
+
+    for (auto i = 0; i < streamCount; ++i)
+        input[i] = std::bit_cast<float>(
+            halves[2 * i] | ((std::uint32_t) halves[2 * i + 1] << 16u));
+
+    auto kernel = PackedHalfKernel {};
+
+    benchOperation<float>(
+        "Memory/PackedHalf",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+            {
+                auto scale = halfToFloat(halves[i]);
+                auto low = halfFromFloat(halfToFloat(halves[2 * i]) * scale);
+                auto high = halfFromFloat(halfToFloat(halves[2 * i + 1]) * scale);
+                output[i] =
+                    std::bit_cast<float>(low | ((std::uint32_t) high << 16u));
+            }
+        });
+}
+
 struct MaskedAssignKernel final : ComputeKernel
 {
     MaskedAssignKernel() { compile(); }
@@ -1493,6 +1756,9 @@ void benchOperations()
     benchMatrixVector();
     benchDotNormalize();
     benchRounding();
+    benchRoundingChain();
+    benchArithmetic();
+    benchCompareSelect();
     benchConversion();
     benchInteger();
     benchTranscendental<ExpOperation>();
@@ -1503,6 +1769,8 @@ void benchOperations()
     benchPow();
     benchGather();
     benchHalf();
+    benchHalfArithmetic();
+    benchPackedHalf();
     benchMaskedAssign();
     benchUnevenLoop();
     benchGroupSum();

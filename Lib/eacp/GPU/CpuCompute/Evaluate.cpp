@@ -40,48 +40,32 @@ void evaluateSelect(const Context& context, const Plan::Node& node)
     const auto* condition = context.operand(node, 0, 0);
 
     for (auto component = 0; component < node.components; ++component)
-        select(context.lanes(node, component),
-               condition,
-               context.operand(node, 1, component),
-               context.operand(node, 2, component),
+        context.kernels.select(context.lanes(node, component),
+                               condition,
+                               context.operand(node, 1, component),
+                               context.operand(node, 2, component),
+                               context.computedLanes);
+}
+
+void evaluateMap(const Context& context,
+                 const Plan::Node& node,
+                 LaneKernels::Map kernel)
+{
+    for (auto component = 0; component < node.components; ++component)
+        kernel(context.lanes(node, component),
+               context.operand(node, 0, component),
                context.computedLanes);
 }
 
-template <typename Function>
-void evaluateMapWords(const Context& context,
-                      const Plan::Node& node,
-                      Function function)
+void evaluateZip(const Context& context,
+                 const Plan::Node& node,
+                 LaneKernels::Zip kernel)
 {
     for (auto component = 0; component < node.components; ++component)
-        mapWords(context.lanes(node, component),
-                 context.operand(node, 0, component),
-                 context.computedLanes,
-                 function);
-}
-
-template <typename Function>
-void evaluateMapFloats(const Context& context,
-                       const Plan::Node& node,
-                       Function function)
-{
-    for (auto component = 0; component < node.components; ++component)
-        mapFloats(context.lanes(node, component),
-                  context.operand(node, 0, component),
-                  context.computedLanes,
-                  function);
-}
-
-template <typename Function>
-void evaluateZipFloats(const Context& context,
-                       const Plan::Node& node,
-                       Function function)
-{
-    for (auto component = 0; component < node.components; ++component)
-        zipFloats(context.lanes(node, component),
-                  context.operand(node, 0, component),
-                  context.operand(node, 1, component),
-                  context.computedLanes,
-                  function);
+        kernel(context.lanes(node, component),
+               context.operand(node, 0, component),
+               context.operand(node, 1, component),
+               context.computedLanes);
 }
 
 template <typename Function>
@@ -108,126 +92,6 @@ void evaluateZipSigned(const Context& context,
                   context.operand(node, 1, component),
                   context.computedLanes,
                   function);
-}
-
-template <typename Compare>
-void evaluateRelation(const Context& context,
-                      const Plan::Node& node,
-                      Compare compare)
-{
-    for (auto component = 0; component < node.components; ++component)
-        compare(context.lanes(node, component),
-                context.operand(node, 0, component),
-                context.operand(node, 1, component),
-                context.computedLanes);
-}
-
-template <typename Relate>
-void compareBy(const Context& context, const Plan::Node& node, Relate relate)
-{
-    evaluateRelation(context,
-                     node,
-                     [&](Word* out, const Word* a, const Word* b, int count)
-                     { relate(out, a, b, count); });
-}
-
-void evaluateCompareFloats(const Context& context, const Plan::Node& node)
-{
-    auto run = [&](auto relation)
-    {
-        compareBy(context,
-                  node,
-                  [&](Word* out, const Word* a, const Word* b, int count)
-                  { compareFloats(out, a, b, count, relation); });
-    };
-
-    switch ((Relation) node.sub)
-    {
-        case Relation::Less:
-            run([](float a, float b) { return a < b; });
-            return;
-        case Relation::LessEqual:
-            run([](float a, float b) { return a <= b; });
-            return;
-        case Relation::Greater:
-            run([](float a, float b) { return a > b; });
-            return;
-        case Relation::GreaterEqual:
-            run([](float a, float b) { return a >= b; });
-            return;
-        case Relation::Equal:
-            run([](float a, float b) { return a == b; });
-            return;
-        case Relation::NotEqual:
-            run([](float a, float b) { return a != b; });
-            return;
-    }
-}
-
-void evaluateCompareUnsigned(const Context& context, const Plan::Node& node)
-{
-    auto run = [&](auto relation)
-    {
-        compareBy(context,
-                  node,
-                  [&](Word* out, const Word* a, const Word* b, int count)
-                  { compareWords(out, a, b, count, relation); });
-    };
-
-    switch ((Relation) node.sub)
-    {
-        case Relation::Less:
-            run([](Word a, Word b) { return a < b; });
-            return;
-        case Relation::LessEqual:
-            run([](Word a, Word b) { return a <= b; });
-            return;
-        case Relation::Greater:
-            run([](Word a, Word b) { return a > b; });
-            return;
-        case Relation::GreaterEqual:
-            run([](Word a, Word b) { return a >= b; });
-            return;
-        case Relation::Equal:
-            run([](Word a, Word b) { return a == b; });
-            return;
-        case Relation::NotEqual:
-            run([](Word a, Word b) { return a != b; });
-            return;
-    }
-}
-
-void evaluateCompareSigned(const Context& context, const Plan::Node& node)
-{
-    auto run = [&](auto relation)
-    {
-        compareBy(context,
-                  node,
-                  [&](Word* out, const Word* a, const Word* b, int count)
-                  { compareSigned(out, a, b, count, relation); });
-    };
-
-    switch ((Relation) node.sub)
-    {
-        case Relation::Less:
-            run([](std::int32_t a, std::int32_t b) { return a < b; });
-            return;
-        case Relation::LessEqual:
-            run([](std::int32_t a, std::int32_t b) { return a <= b; });
-            return;
-        case Relation::Greater:
-            run([](std::int32_t a, std::int32_t b) { return a > b; });
-            return;
-        case Relation::GreaterEqual:
-            run([](std::int32_t a, std::int32_t b) { return a >= b; });
-            return;
-        case Relation::Equal:
-            run([](std::int32_t a, std::int32_t b) { return a == b; });
-            return;
-        case Relation::NotEqual:
-            run([](std::int32_t a, std::int32_t b) { return a != b; });
-            return;
-    }
 }
 
 std::int32_t divideSigned(std::int32_t a, std::int32_t b)
@@ -682,43 +546,43 @@ void evaluateNode(const Context& context, const Plan::Node& node)
             return;
 
         case Op::NegF:
-            evaluateMapFloats(context, node, [](float a) { return -a; });
+            evaluateMap(context, node, context.kernels.negateF);
             return;
 
         case Op::NegI:
-            evaluateMapWords(context, node, [](Word a) { return Word {0} - a; });
+            evaluateMap(context, node, context.kernels.negateI);
             return;
 
         case Op::BitNot:
-            evaluateMapWords(context, node, [](Word a) { return ~a; });
+            evaluateMap(context, node, context.kernels.bitNot);
             return;
 
         case Op::AddF:
-            evaluateZipFloats(context, node, [](float a, float b) { return a + b; });
+            evaluateZip(context, node, context.kernels.addF);
             return;
 
         case Op::SubF:
-            evaluateZipFloats(context, node, [](float a, float b) { return a - b; });
+            evaluateZip(context, node, context.kernels.subtractF);
             return;
 
         case Op::MulF:
-            evaluateZipFloats(context, node, [](float a, float b) { return a * b; });
+            evaluateZip(context, node, context.kernels.multiplyF);
             return;
 
         case Op::DivF:
-            evaluateZipFloats(context, node, [](float a, float b) { return a / b; });
+            evaluateZip(context, node, context.kernels.divideF);
             return;
 
         case Op::AddI:
-            evaluateZipWords(context, node, [](Word a, Word b) { return a + b; });
+            evaluateZip(context, node, context.kernels.addI);
             return;
 
         case Op::SubI:
-            evaluateZipWords(context, node, [](Word a, Word b) { return a - b; });
+            evaluateZip(context, node, context.kernels.subtractI);
             return;
 
         case Op::MulI:
-            evaluateZipWords(context, node, [](Word a, Word b) { return a * b; });
+            evaluateZip(context, node, context.kernels.multiplyI);
             return;
 
         case Op::DivU:
@@ -748,48 +612,43 @@ void evaluateNode(const Context& context, const Plan::Node& node)
             return;
 
         case Op::And:
-            evaluateZipWords(context, node, [](Word a, Word b) { return a & b; });
+            evaluateZip(context, node, context.kernels.bitAnd);
             return;
 
         case Op::Or:
-            evaluateZipWords(context, node, [](Word a, Word b) { return a | b; });
+            evaluateZip(context, node, context.kernels.bitOr);
             return;
 
         case Op::Xor:
-            evaluateZipWords(context, node, [](Word a, Word b) { return a ^ b; });
+            evaluateZip(context, node, context.kernels.bitXor);
             return;
 
         case Op::EqMask:
-            evaluateZipWords(context, node, [](Word a, Word b) { return ~(a ^ b); });
+            evaluateZip(context, node, context.kernels.equalBits);
             return;
 
         case Op::Shl:
-            evaluateZipWords(
-                context, node, [](Word a, Word b) { return a << (b & 31u); });
+            evaluateZip(context, node, context.kernels.shiftLeft);
             return;
 
         case Op::ShrU:
-            evaluateZipWords(
-                context, node, [](Word a, Word b) { return a >> (b & 31u); });
+            evaluateZip(context, node, context.kernels.shiftRightU);
             return;
 
         case Op::ShrS:
-            evaluateZipWords(context,
-                             node,
-                             [](Word a, Word b)
-                             { return fromSigned(toSigned(a) >> (b & 31u)); });
+            evaluateZip(context, node, context.kernels.shiftRightS);
             return;
 
         case Op::CmpF:
-            evaluateCompareFloats(context, node);
+            evaluateZip(context, node, context.kernels.compareF[node.sub]);
             return;
 
         case Op::CmpU:
-            evaluateCompareUnsigned(context, node);
+            evaluateZip(context, node, context.kernels.compareU[node.sub]);
             return;
 
         case Op::CmpS:
-            evaluateCompareSigned(context, node);
+            evaluateZip(context, node, context.kernels.compareS[node.sub]);
             return;
 
         case Op::MatVec:
@@ -846,7 +705,7 @@ void roundToHalf(const Context& context, const Plan::Node& node)
 }
 } // namespace
 
-void evaluateRange(const Context& context, int begin, int end)
+void evaluateNodes(const Context& context, int begin, int end)
 {
     const auto& schedule = context.plan.schedule();
 

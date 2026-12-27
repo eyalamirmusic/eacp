@@ -30,7 +30,7 @@ void assignRow(const Context& context,
     auto* out = context.lanes(row);
 
     if (!frame.hasAll())
-        Lanes::blend(out, value, frame.mask, context.computedLanes);
+        context.kernels.blend(out, value, frame.mask, context.computedLanes);
     else if (out != value)
         Lanes::copy(out, value, context.batchLanes);
 }
