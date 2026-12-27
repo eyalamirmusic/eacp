@@ -635,7 +635,8 @@ directly.
   `Threads::delay` is built on it (`Threads/CallAfter.cpp`). It is stopped —
   pending callbacks dropped, the thread joined — after the shutdown pass by
   `Apps::run` and by `detachCurrentThreadAsMain` (`stopCallAfterScheduler`),
-  but not at `restart()`.
+  but not at `restart()`. A captured object's destructor may call `callAfter`;
+  while the thread is stopping, that call is dropped with the rest.
   The web has no such thread: one JS timeout armed for the nearest deadline
   (`EventLoop-Web.cpp`)
 - `Timer`: periodic callbacks, taking either `Time::MS` or an integer Hz

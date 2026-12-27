@@ -191,6 +191,88 @@ auto tCallAfterStopsWithADeadlinePending =
 
 namespace
 {
+struct ReschedulingState
+{
+    bool reschedulesHere() const
+    {
+        return isMainThread() ? onMainThread.load() : onSchedulerThread.load();
+    }
+
+    std::atomic<bool> onMainThread {false};
+    std::atomic<bool> onSchedulerThread {false};
+    std::atomic<int> rescheduled {0};
+    std::atomic<int> runs {0};
+    std::atomic<int> rescheduledRuns {0};
+};
+
+// Every copy destroyed on a chosen thread calls callAfter, so whichever copy
+// the scheduler destroys does, without racing the message thread for the last.
+struct ReschedulesWhenDestroyed
+{
+    explicit ReschedulesWhenDestroyed(std::shared_ptr<ReschedulingState> stateToUse)
+        : state(std::move(stateToUse))
+    {
+    }
+
+    ReschedulesWhenDestroyed(const ReschedulesWhenDestroyed&) = default;
+
+    ~ReschedulesWhenDestroyed()
+    {
+        if (!state->reschedulesHere())
+            return;
+
+        ++state->rescheduled;
+        callAfter(eacp::Time::MS {5}, [held = state] { ++held->rescheduledRuns; });
+    }
+
+    void operator()() const { ++state->runs; }
+
+    std::shared_ptr<ReschedulingState> state;
+};
+} // namespace
+
+auto tCallAfterFromACapturesDestructor =
+    test("EventLoop/callAfter/schedulesFromACapturesDestructor") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto state = std::make_shared<ReschedulingState>();
+    state->onSchedulerThread = true;
+
+    callAfter(eacp::Time::MS {5}, ReschedulesWhenDestroyed {state});
+
+    check(runEventLoopUntil(
+        [&] { return state->runs > 0 && state->rescheduledRuns > 0; },
+        eacp::Time::MS {2000}));
+    check(state->runs == 1);
+};
+
+auto tCallAfterDropsWhatStoppingSchedules =
+    test("EventLoop/callAfter/dropsWhatADestructorSchedulesDuringStop") = []
+{
+    if (!eacp::Platform::hasThreads())
+        return;
+
+    auto state = std::make_shared<ReschedulingState>();
+    callAfter(eacp::Time::MS {60000}, ReschedulesWhenDestroyed {state});
+
+    state->onMainThread = true;
+    eacp::Threads::stopCallAfterScheduler();
+    state->onMainThread = false;
+
+    check(state->rescheduled > 0);
+
+    auto fired = false;
+    callAfter(eacp::Time::MS {50}, [&] { fired = true; });
+
+    check(runEventLoopUntil([&] { return fired; }, eacp::Time::MS {2000}));
+    check(state->runs == 0);
+    check(state->rescheduledRuns == 0);
+};
+
+namespace
+{
 struct MessageFlood
 {
     bool stop = false;
