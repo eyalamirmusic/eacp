@@ -25,6 +25,10 @@ public:
     {
         {
             auto lock = ScopedLock(mutex);
+
+            if (stopping)
+                return;
+
             pending.emplace(Time::Instant::now() + delay, std::move(func));
 
             if (!worker.isJoinable())
@@ -37,17 +41,26 @@ public:
         wake.notifyAll();
     }
 
+    // A callback's destructor may call schedule(), so none is destroyed under
+    // the mutex, and what it schedules while stopping is dropped too.
     void stop()
     {
+        auto dropped = std::multimap<Time::Instant, Callback> {};
+
         {
             auto lock = ScopedLock(mutex);
+            stopping = true;
             running = false;
-            pending.clear();
+            dropped.swap(pending);
         }
 
         wake.notifyAll();
 
         worker.join();
+        dropped.clear();
+
+        auto lock = ScopedLock(mutex);
+        stopping = false;
     }
 
 private:
@@ -72,17 +85,18 @@ private:
 
         while (running && !pending.empty() && pending.begin()->first <= now)
         {
-            auto func = std::move(pending.begin()->second);
-            pending.erase(pending.begin());
+            auto due = pending.extract(pending.begin());
 
             lock.unlock();
-            callAsync(func);
+            callAsync(due.mapped());
+            due = {};
             lock.lock();
         }
     }
 
     std::multimap<Time::Instant, Callback> pending;
     bool running = false;
+    bool stopping = false;
     Mutex mutex;
     ConditionVariable wake;
     Thread worker {{.name = "EACP CallAfter"}};
