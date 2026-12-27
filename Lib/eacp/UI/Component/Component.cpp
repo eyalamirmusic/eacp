@@ -1,6 +1,7 @@
 #include "Component.h"
 
 #include "../DragAndDrop/DragAndDrop.h"
+#include "../Graphics/CanvasPainter.h"
 #include "../Host/ComponentHost.h"
 #include "../Render/Layer.h"
 
@@ -12,6 +13,7 @@ Component::Component() = default;
 
 Component::~Component()
 {
+    canvasPainter.reset();
     lifetimeToken.reset();
 
     if (capturingLayer != nullptr)
@@ -498,6 +500,24 @@ void Component::setPaintingIsUnclipped(bool shouldBeUnclipped)
 bool Component::isPaintingUnclipped() const
 {
     return paintingIsUnclipped;
+}
+
+void Component::setPaintedOnCanvas(bool shouldUseCanvas)
+{
+    if (isPaintedOnCanvas() == shouldUseCanvas)
+        return;
+
+    if (shouldUseCanvas)
+        canvasPainter.create(*this);
+    else
+        canvasPainter.reset();
+
+    repaint();
+}
+
+bool Component::isPaintedOnCanvas() const
+{
+    return canvasPainter != nullptr;
 }
 
 const eacp::Graphics::MouseCursor& Component::getMouseCursor() const

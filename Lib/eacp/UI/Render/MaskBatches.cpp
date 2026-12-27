@@ -9,6 +9,10 @@
 
 namespace eacp::UI
 {
+struct CanvasMaskBatch::Rasterizer : Canvas::ParallelRasterizer
+{
+};
+
 CanvasMaskBatch::CanvasMaskBatch() = default;
 
 void CanvasMaskBatch::begin()

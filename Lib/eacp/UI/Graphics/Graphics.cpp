@@ -1,6 +1,7 @@
 #include "Graphics.h"
 
 #include "../Render/Layer.h"
+#include "CanvasPainter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,14 +11,34 @@ namespace eacp::UI
 Graphics::Graphics(DrawList& listToUse,
                    GradientRamps& rampsToUse,
                    Text::TextRenderer& textToUse,
-                   const Rect& bounds)
+                   const Rect& bounds,
+                   CanvasPainter* canvasToUse)
     : list(listToUse)
     , ramps(rampsToUse)
     , text(textToUse)
+    , canvas(canvasToUse)
     , recordedClip(bounds)
 {
     state.clip = bounds;
     state.font = text.getFont();
+}
+
+bool Graphics::isRefusedByCanvas(std::string_view call) const
+{
+    if (canvas == nullptr)
+        return false;
+
+    canvas->reportUnsupported(call);
+    return true;
+}
+
+void Graphics::setBlendMode(BlendMode mode)
+{
+    if (canvas != nullptr)
+        canvas->setBlendMode(mode);
+    else if (mode != BlendMode::normal)
+        LOG_ONCE("eacp: Graphics::setBlendMode is only supported in a component "
+                 "painted on a canvas; drawing goes on in the normal mode");
 }
 
 void Graphics::setColour(const Color& colour)
@@ -28,7 +49,7 @@ void Graphics::setColour(const Color& colour)
 namespace
 {
 // Maps the unit segment (0, 0)-(1, 0), or the unit circle, onto the gradient.
-GPUWidgets::AffineTransform placementOf(const Gradient& gradient)
+GPUWidgets::AffineTransform unitPlacementOf(const Gradient& gradient)
 {
     if (gradient.kind == Gradient::Kind::Radial)
         return {gradient.radius,
@@ -43,10 +64,34 @@ GPUWidgets::AffineTransform placementOf(const Gradient& gradient)
 
     return {alongX, alongY, -alongY, alongX, gradient.start.x, gradient.start.y};
 }
+
+GPUWidgets::AffineTransform placementOf(const Gradient& gradient, Point origin)
+{
+    return unitPlacementOf(gradient)
+        .then(gradient.transform)
+        .then(GPUWidgets::AffineTransform::translation(origin.x, origin.y));
+}
+
+bool isDegenerate(const GPUWidgets::AffineTransform& placement)
+{
+    return std::abs(placement.getDeterminant()) < 1e-12f;
+}
+
+GradientFill::Kind fillKindOf(const Gradient& gradient)
+{
+    return gradient.kind == Gradient::Kind::Radial ? GradientFill::Kind::Radial
+                                                   : GradientFill::Kind::Linear;
+}
 } // namespace
 
 void Graphics::setGradient(const Gradient& gradient)
 {
+    if (canvas != nullptr)
+    {
+        setCanvasGradient(gradient);
+        return;
+    }
+
     auto rampV = ramps.rowFor(gradient);
 
     if (rampV < 0.f)
@@ -55,31 +100,37 @@ void Graphics::setGradient(const Gradient& gradient)
         return;
     }
 
-    auto placement = placementOf(gradient)
-                         .then(gradient.transform)
-                         .then(GPUWidgets::AffineTransform::translation(
-                             state.origin.x, state.origin.y));
+    auto placement = placementOf(gradient, state.origin);
 
-    auto isDegenerate = std::abs(placement.getDeterminant()) < 1e-12f;
-
-    if (isDegenerate)
+    if (isDegenerate(placement))
     {
         clearGradient();
         return;
     }
 
-    state.gradient.kind = gradient.kind == Gradient::Kind::Radial
-                              ? GradientFill::Kind::Radial
-                              : GradientFill::Kind::Linear;
-
+    state.gradient.kind = fillKindOf(gradient);
     state.gradient.toGradientSpace = placement.inverted();
     state.gradient.spread = gradient.spread;
     state.gradient.rampV = rampV;
 }
 
+void Graphics::setCanvasGradient(const Gradient& gradient)
+{
+    clearGradient();
+
+    if (gradient.isEmpty() || isDegenerate(placementOf(gradient, state.origin)))
+        return;
+
+    canvas->setGradient(gradient, state.origin);
+    state.gradient.kind = fillKindOf(gradient);
+}
+
 void Graphics::clearGradient()
 {
     state.gradient = {};
+
+    if (canvas != nullptr)
+        canvas->clearGradient();
 }
 
 Rect Graphics::toLocal(const Rect& rect) const
@@ -117,7 +168,10 @@ void Graphics::fillAll(const Color& colour)
 
 void Graphics::fillRect(const Rect& rect)
 {
-    fillRoundedRect(rect, 0.f);
+    if (canvas != nullptr)
+        canvas->fillRect(toLocal(rect), state.colour);
+    else
+        fillRoundedRect(rect, 0.f);
 }
 
 void Graphics::fillRoundedRect(const Rect& rect, float cornerRadius)
@@ -127,6 +181,12 @@ void Graphics::fillRoundedRect(const Rect& rect, float cornerRadius)
 
 void Graphics::fillRoundedRect(const Rect& rect, const CornerRadii& radii)
 {
+    if (canvas != nullptr)
+    {
+        canvas->fillRoundedRect({toLocal(rect), radii}, state.colour);
+        return;
+    }
+
     recordClip();
 
     auto shape = ShapeDraw {};
@@ -141,6 +201,9 @@ void Graphics::fillRoundedRect(const Rect& rect, const CornerRadii& radii)
 
 void Graphics::drawShadow(const ShadowShape& shadow)
 {
+    if (isRefusedByCanvas("drawShadow"))
+        return;
+
     recordClip();
 
     auto shape = ShapeDraw {};
@@ -159,7 +222,7 @@ void Graphics::drawShadow(const ShadowShape& shadow)
 
 void Graphics::drawRect(const Rect& rect, float thickness)
 {
-    drawRoundedRect(rect, CornerRadii {}, BorderWidths::all(thickness));
+    drawRect(rect, BorderWidths::all(thickness));
 }
 
 void Graphics::drawRect(const Rect& rect, const BorderWidths& widths)
@@ -184,6 +247,12 @@ void Graphics::drawRoundedRect(const Rect& rect,
                                const CornerRadii& radii,
                                const BorderWidths& widths)
 {
+    if (canvas != nullptr)
+    {
+        canvas->drawBorder({toLocal(rect), radii}, widths, state.colour);
+        return;
+    }
+
     recordClip();
 
     auto shape = ShapeDraw {};
@@ -199,6 +268,12 @@ void Graphics::drawRoundedRect(const Rect& rect,
 
 void Graphics::drawLine(Point a, Point b, float thickness)
 {
+    if (canvas != nullptr)
+    {
+        canvas->drawLine(toLocal(a), toLocal(b), thickness, state.colour);
+        return;
+    }
+
     recordClip();
 
     auto shape = ShapeDraw {};
@@ -214,6 +289,12 @@ void Graphics::drawLine(Point a, Point b, float thickness)
 
 void Graphics::fillPath(const PathShape& shape)
 {
+    if (canvas != nullptr)
+    {
+        canvas->fillPath(shape, state.origin, state.colour);
+        return;
+    }
+
     if (shape.isEmpty())
         return;
 
@@ -240,6 +321,9 @@ void Graphics::fillPath(const PathShape& shape)
 
 void Graphics::drawLayer(const Layer& layer)
 {
+    if (isRefusedByCanvas("drawLayer"))
+        return;
+
     recordClip();
 
     list.addLayer(layer, toLocal(layer.getBounds()));
@@ -292,6 +376,9 @@ void Graphics::drawImage(const ImageRef& image,
                          const RoundedRect& corners,
                          const ImageStyle& style)
 {
+    if (isRefusedByCanvas("drawImage"))
+        return;
+
     auto opacity = std::clamp(style.opacity, 0.f, 1.f);
 
     if (image == nullptr || image->width <= 0 || image->height <= 0 || dest.w <= 0.f
@@ -315,6 +402,9 @@ void Graphics::drawImage(const ImageRef& image,
 
 float Graphics::drawText(std::string_view textToDraw, Point baselineLeft)
 {
+    if (isRefusedByCanvas("drawText"))
+        return measureText(textToDraw);
+
     recordClip();
 
     auto& glyphs = list.glyphStorage();
@@ -402,6 +492,9 @@ void Graphics::translate(float x, float y)
 void Graphics::reduceClipRegion(const Rect& rect)
 {
     state.clip = state.clip.intersection(toLocal(rect));
+
+    if (canvas != nullptr)
+        canvas->reduceClip(state.clip);
 }
 
 void Graphics::reduceClipRegion(const Rect& rect, const CornerRadii& radii)
@@ -412,6 +505,9 @@ void Graphics::reduceClipRegion(const Rect& rect, const CornerRadii& radii)
 
     if (shape.isEmpty() || !shape.isRounded())
         return;
+
+    if (canvas != nullptr)
+        canvas->reduceClip({toLocal(rect), radii});
 
     auto fitted = fittedRadii(shape);
 
@@ -424,11 +520,23 @@ void Graphics::reduceClipRegion(const Rect& rect, const CornerRadii& radii)
 
 void Graphics::paintOver()
 {
-    list.addFence();
+    if (canvas == nullptr)
+        list.addFence();
 }
 
 void Graphics::reduceClipToShape(const PathShape& shape)
 {
+    if (canvas != nullptr)
+    {
+        auto pixels = canvas->getPixelBounds(shape, state.origin);
+
+        reduceClipRegion(pixels);
+        canvas->reduceClip(shape, state.origin);
+        state.clipMask.add(
+            GPUWidgets::ClipMaskRegion {toLocal(pixels), shape.getMaskUV()});
+        return;
+    }
+
     auto bounds = shape.getBounds();
 
     if (bounds.isEmpty())
@@ -459,6 +567,9 @@ bool Graphics::isClipEmpty() const
 void Graphics::saveState()
 {
     stack.add(state);
+
+    if (canvas != nullptr)
+        canvas->saveState();
 }
 
 void Graphics::restoreState()
@@ -468,6 +579,9 @@ void Graphics::restoreState()
 
     state = stack.back();
     stack.erase(stack.end() - 1);
+
+    if (canvas != nullptr)
+        canvas->restoreState();
 }
 
 Color Graphics::getColour() const

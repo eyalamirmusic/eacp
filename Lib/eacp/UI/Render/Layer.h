@@ -11,6 +11,7 @@
 
 namespace eacp::UI
 {
+class CanvasPainter;
 class Component;
 class GPUComponent;
 class Graphics;
@@ -82,6 +83,7 @@ public:
     Rect getContentUV() const;
 
 private:
+    friend class CanvasPainter;
     friend class ComponentHost;
     friend class Component;
     friend class GPUComponent;
@@ -142,5 +144,8 @@ private:
 
     // Set by the GPUComponent that owns this layer.
     GPUComponent* frameComponent = nullptr;
+
+    // Set by the CanvasPainter that owns this layer.
+    CanvasPainter* canvasPainter = nullptr;
 };
 } // namespace eacp::UI

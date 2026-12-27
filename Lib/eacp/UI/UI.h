@@ -10,6 +10,7 @@
 #include "DragAndDrop/FileDropTarget.h"
 #include "Gestures/Gesture.h"
 #include "Gestures/Gestures.h"
+#include "Graphics/BlendMode.h"
 #include "Graphics/Graphics.h"
 #include "Host/ComponentHost.h"
 #include "Host/ComponentHostShaders.h"

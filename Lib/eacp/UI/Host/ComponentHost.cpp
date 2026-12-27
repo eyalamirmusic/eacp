@@ -1,6 +1,7 @@
 #include "ComponentHost.h"
 
 #include "../Component/GPUComponent.h"
+#include "../Graphics/CanvasPainter.h"
 #include "../Widgets/TouchScroller.h"
 
 #include <eacp/Core/Threads/EventLoop.h>
@@ -532,6 +533,11 @@ void ComponentHost::record(Component& component)
     component.selfDirty = false;
     painting = true;
 
+    if (component.canvasPainter != nullptr)
+    {
+        recordOnCanvas(component);
+    }
+    else
     {
         auto g = Graphics {component.paintList, gradientRamps(), renderer(), local};
         component.paint(g);
@@ -545,6 +551,56 @@ void ComponentHost::record(Component& component)
     painting = false;
 
     ++paintedThisWalk;
+}
+
+void ComponentHost::recordOnCanvas(Component& component)
+{
+    auto& painter = *component.canvasPainter;
+    auto local = component.getLocalBounds();
+
+    {
+        auto pause = std::optional<GPU::Frame::Pause> {};
+
+        if (frameBeingBuilt != nullptr)
+            pause.emplace(*frameBeingBuilt);
+
+        painter.begin(local, backingScale());
+
+        auto g = Graphics {
+            component.paintList, gradientRamps(), renderer(), local, &painter};
+        component.paint(g);
+
+        painter.end();
+    }
+
+    auto g = Graphics {component.paintList, gradientRamps(), renderer(), local};
+    g.drawLayer(painter.getLayer());
+
+    showCanvas(painter);
+}
+
+void ComponentHost::updateCanvasLayer(Component& component, Point position)
+{
+    auto& painter = *component.canvasPainter;
+    auto phase = PathShape::pixelPhaseOf(position, backingScale());
+
+    if (painter.setPixelPhase(phase) && !component.selfDirty)
+    {
+        component.selfDirty = true;
+        component.markAncestorsDirty();
+    }
+
+    if (!component.selfDirty)
+        showCanvas(painter);
+}
+
+void ComponentHost::showCanvas(CanvasPainter& painter)
+{
+    if (frameBeingBuilt == nullptr || !painter.needsShowing())
+        return;
+
+    painter.showIn(*frameBeingBuilt);
+    ++lastRenderedLayers;
 }
 
 bool ComponentHost::recordComponent(Component& component)
@@ -789,6 +845,12 @@ void ComponentHost::renderLayers(Component& component,
 
     for (auto* layer: component.getLayers())
     {
+        if (layer->canvasPainter != nullptr)
+        {
+            updateCanvasLayer(component, position);
+            continue;
+        }
+
         if (layer->rendersFrame())
         {
             if (renderFrameLayer(*layer, frame, visibleLocal, earlierLayerRendered))
@@ -1045,6 +1107,9 @@ void ComponentHost::dropLayerTextures(Component& component)
         layer->texture.reset();
         layer->ready = false;
         layer->dirty = true;
+
+        if (layer->canvasPainter != nullptr)
+            layer->canvasPainter->dropCanvas();
     }
 
     for (auto* child: component.getChildren())
@@ -1221,6 +1286,14 @@ void ComponentHost::render(GPU::Frame& frame)
         frame.beginPass({background});
         return;
     }
+
+    struct FrameScope
+    {
+        ~FrameScope() { host.frameBeingBuilt = nullptr; }
+        ComponentHost& host;
+    } frameScope {*this};
+
+    frameBeingBuilt = &frame;
 
     renderer();
 

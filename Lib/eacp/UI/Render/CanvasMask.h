@@ -8,6 +8,9 @@
 
 namespace eacp::UI
 {
+Canvas::Path toCanvasPath(const GPUWidgets::Path& path);
+Canvas::FillRule toCanvasFillRule(GPUWidgets::FillRule rule);
+
 // A path's coverage by eacp-canvas, on the pixel grid GPUWidgets::PathRasterizer
 // places the same path on.
 class CanvasMask

@@ -10,11 +10,6 @@ namespace eacp::GPU
 class Frame;
 }
 
-namespace eacp::Canvas
-{
-class ParallelRasterizer;
-}
-
 namespace eacp::UI
 {
 class CanvasMask;
@@ -42,8 +37,10 @@ private:
         int y = 0;
     };
 
+    struct Rasterizer;
+
     Vector<Placed> masks;
-    Pimpl<Canvas::ParallelRasterizer> rasterizer;
+    Pimpl<Rasterizer> rasterizer;
     Vector<std::uint8_t> texels;
     GPU::StreamingBuffers staging {GPU::BufferUsage::Vertex};
 };

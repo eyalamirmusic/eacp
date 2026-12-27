@@ -15,6 +15,7 @@ namespace eacp::UI
 template <typename T>
 class SafePointer;
 
+class CanvasPainter;
 class ComponentHost;
 class Theme;
 class DragAndDropTarget;
@@ -76,6 +77,12 @@ public:
     // default.
     void setPaintingIsUnclipped(bool shouldBeUnclipped);
     bool isPaintingUnclipped() const;
+
+    // paint() draws on a GPU canvas of the component's own size, which cuts
+    // whatever falls outside the bounds, setPaintingIsUnclipped or not; see the
+    // README's "Painting on a canvas". Off by default. Not from inside paint().
+    void setPaintedOnCanvas(bool shouldUseCanvas);
+    bool isPaintedOnCanvas() const;
 
     // Applies at once if the pointer is already over this component.
     void setMouseCursor(const eacp::Graphics::MouseCursor& cursorToUse);
@@ -258,6 +265,8 @@ private:
     DragAndDropContainer* dragContainer = nullptr;
 
     Layer* capturingLayer = nullptr;
+
+    OwningPointer<CanvasPainter> canvasPainter;
 
     // Set on a root only.
     ComponentHost* host = nullptr;

@@ -240,6 +240,69 @@ nothing: reduce to the region's rectangle first. `isClipEmpty` answers for
 this painting's own clip; an ancestor's clip applies at replay, and a subtree
 scrolled out of view is not painted at all.
 
+### Painting on a canvas
+
+`setPaintedOnCanvas(true)` sends a component's `paint(Graphics&)` straight to a
+GPU canvas (`CanvasGPU::ComputeColorCanvas`) of the component's own size, shown
+as one layer in place of its draw list. `paintOverChildren`, the children and
+every other component stay on the normal renderer, in their usual order.
+
+- `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
+  `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
+  `reduceClipRegion`, `reduceClipToShape`, `setBlendMode`, `translate` and the
+  state stack draw or apply; measuring, fonts and queries answer as usual, and
+  `paintOver` has nothing to do, since the canvas draws in call order. Any other
+  drawing call is logged by name, once per component, and draws nothing.
+- Every fill takes the gradient, linear or radial, blend mode included, with the
+  normal renderer's rules for stops, placement and degenerate gradients. The
+  canvas dithers it, in steps of about a device pixel along its length, and a
+  hard step between two stops is one pixel sharp. It takes no ramp row; each fill
+  costs a clip to its shape.
+- `Repeat` and `Reflect` draw as many periods as the fill can show, each pixel
+  taking the colour at its place in the period, so each fill costs more the more
+  of the canvas it covers. A period shorter than a device pixel, which the normal
+  renderer shows as scattered samples, fills with the period's average colour.
+- A gradient the canvas cannot draw, over about 4 million device pixels long, a
+  radial one squashed some 64 times narrower one way than the other, or one with
+  a NaN or infinite part, is logged once per component and fills with its last
+  colour, or its average where it repeats. A repeated one's length is from its
+  start to the farthest point shown for a radial one, and never too long for a
+  linear one; one that repeats very finely along the short side of a squashed
+  circle over a large canvas is refused too.
+- `setBlendMode` takes any `UI::BlendMode` (CoreGraphics' 28) until the next
+  call, `restoreState` or the end of the paint. A mode blends with what the same
+  component's `paint` drew before, never with what is behind the component:
+  `multiply` over an empty part of the canvas draws the plain colour, and `clear`
+  or `destinationOut` makes the component see-through there. Only the pixels a
+  shape covers change. A component not painted on a canvas logs any mode but
+  `normal` once a process and draws normally.
+- Edges take the exact area a shape covers of each pixel, so curves, slants and
+  anything thinner than a pixel differ slightly from the normal renderer. A
+  simple path matches it, but where edges of one path overlap within a pixel
+  (crossing contours, round joins and caps) the normal renderer counts the area of
+  each, by up to nearly half the pixel too much or too little.
+- A `PathShape` is filled from its path, whatever its backing or path renderer:
+  one set inside `paint` or refused by the atlas still draws. A stroked one
+  fills the outline `GPUWidgets::strokeToFill` makes, as the default path
+  renderer does. The shape still gets its mask, which the canvas does not read.
+- A path lands exactly where it is translated to, where the normal renderer moves
+  its mask to the nearest whole pixel; the two differ after a `translate` by part
+  of a device pixel.
+- Every nested rounded or shaped clip applies, not two at most, a large shape
+  cuts by its path and not its bounds, and one corner rounded past the middle of
+  its box is drawn whole. `reduceClipToShape` with an empty shape, or one with a
+  NaN or infinite coordinate, cuts everything.
+- What falls outside the bounds is cut, `setPaintingIsUnclipped` or not.
+- The canvas is cleared and drawn again after a `repaint()`, a change of size or
+  scale, or a move to another fraction of a device pixel. Otherwise its texture
+  is reused; a whole-pixel move costs nothing.
+- It costs a buffer and a texture of the component's size in device pixels, and
+  creating both again whenever that size changes. The limit is a layer's 4096
+  device pixels a side, past which it draws nothing and logs once.
+
+`Graphics/CanvasPainter.h` holds the canvas and maps points, y down, to its
+pixels, y up.
+
 ## Layer
 
 A `Layer` renders a run of drawing into a texture of its own and composites it

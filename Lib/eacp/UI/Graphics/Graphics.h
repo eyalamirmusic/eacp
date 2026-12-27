@@ -4,11 +4,14 @@
 #include "../Render/DrawList.h"
 #include "../Render/GradientRamps.h"
 #include "../Render/PathShape.h"
+#include "BlendMode.h"
 
 #include <string_view>
 
 namespace eacp::UI
 {
+class CanvasPainter;
+
 enum class Justification
 {
     Left,
@@ -22,13 +25,20 @@ class Graphics
 {
 public:
     // `bounds` is the painted area in its own space, where the clip starts.
+    // With a canvas, drawing goes there and nothing is recorded.
     Graphics(DrawList& listToUse,
              GradientRamps& rampsToUse,
              Text::TextRenderer& textToUse,
-             const Rect& bounds);
+             const Rect& bounds,
+             CanvasPainter* canvasToUse = nullptr);
 
     void setColour(const Color& colour);
     Color getColour() const;
+
+    // Until changed or restoreState, for a component painted on a canvas; see the
+    // README's "Painting on a canvas". Elsewhere any mode but normal is logged
+    // once and drawing stays normal.
+    void setBlendMode(BlendMode mode);
 
     // Every fill after this takes the gradient until clearGradient or
     // restoreState. Its geometry is read in the space in force at this call.
@@ -148,7 +158,8 @@ public:
     void paintOver();
 
     // Until restoreState. Needs a mask-backed shape: a meshed one, one the atlas
-    // refused, or a third nested shaped clip narrows to its bounds only.
+    // refused, or a third nested shaped clip narrows to its bounds only. On a
+    // canvas every shape cuts, and an empty one cuts everything.
     void reduceClipToShape(const PathShape& shape);
 
     bool hasClipShape() const;
@@ -190,9 +201,15 @@ private:
 
     void recordClip();
 
+    void setCanvasGradient(const Gradient& gradient);
+
+    // True on a canvas, after reporting the call by name.
+    bool isRefusedByCanvas(std::string_view call) const;
+
     DrawList& list;
     GradientRamps& ramps;
     Text::TextRenderer& text;
+    CanvasPainter* canvas = nullptr;
 
     State state;
     Vector<State> stack;

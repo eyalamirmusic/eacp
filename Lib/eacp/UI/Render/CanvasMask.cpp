@@ -99,27 +99,6 @@ void translate(Canvas::DeviceStroke& stroke, const Canvas::Transform& offset)
             point = offset.apply(point);
 }
 
-Canvas::Path toCanvasPath(const GPUWidgets::Path& path)
-{
-    auto converted = Canvas::Path {};
-
-    for (const auto& sub: path.getSubPaths())
-    {
-        if (sub.points.empty())
-            continue;
-
-        converted.moveTo({sub.points[0].x, sub.points[0].y});
-
-        for (auto i = 1; i < sub.points.size(); ++i)
-            converted.lineTo({sub.points[i].x, sub.points[i].y});
-
-        if (sub.closed)
-            converted.close();
-    }
-
-    return converted;
-}
-
 Canvas::StrokeStyle toCanvasStyle(const GPUWidgets::StrokeStyle& style)
 {
     auto converted = Canvas::StrokeStyle {};
@@ -162,6 +141,33 @@ Canvas::Transform pixelGridTransform(float scale, Point phase)
 }
 } // namespace
 
+Canvas::Path toCanvasPath(const GPUWidgets::Path& path)
+{
+    auto converted = Canvas::Path {};
+
+    for (const auto& sub: path.getSubPaths())
+    {
+        if (sub.points.empty())
+            continue;
+
+        converted.moveTo({sub.points[0].x, sub.points[0].y});
+
+        for (auto i = 1; i < sub.points.size(); ++i)
+            converted.lineTo({sub.points[i].x, sub.points[i].y});
+
+        if (sub.closed)
+            converted.close();
+    }
+
+    return converted;
+}
+
+Canvas::FillRule toCanvasFillRule(GPUWidgets::FillRule rule)
+{
+    return rule == GPUWidgets::FillRule::EvenOdd ? Canvas::FillRule::evenOdd
+                                                 : Canvas::FillRule::nonZero;
+}
+
 void CanvasMask::clear()
 {
     coverage = {};
@@ -179,9 +185,7 @@ void CanvasMask::setFill(const GPUWidgets::Path& path,
 {
     clear();
 
-    if (rule == GPUWidgets::FillRule::EvenOdd)
-        fillRule = Canvas::FillRule::evenOdd;
-
+    fillRule = toCanvasFillRule(rule);
     coverage.outline =
         Canvas::transformed(toCanvasPath(path), pixelGridTransform(scale, phase));
     placeOnMask(scale, phase);

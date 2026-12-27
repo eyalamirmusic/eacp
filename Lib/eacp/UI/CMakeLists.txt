@@ -2,7 +2,7 @@ add_library(eacp-ui STATIC)
 
 target_link_libraries(eacp-ui
         PUBLIC eacp-gpu eacp-gpuwidgets eacp-text
-        PRIVATE eacp-canvas)
+        PRIVATE eacp-canvas eacp-canvas-gpu)
 
 target_sources(eacp-ui PRIVATE
         Common.cpp
@@ -11,7 +11,9 @@ target_sources(eacp-ui PRIVATE
         DragAndDrop/DragAndDrop.cpp
         Gestures/Gesture.cpp
         Gestures/Gestures.cpp
+        Graphics/CanvasPainter.cpp
         Graphics/Graphics.cpp
+        Graphics/RepeatedGradient.cpp
         Host/ComponentHost.cpp
         Host/ComponentHostShaders.cpp
         Render/CanvasMask.cpp

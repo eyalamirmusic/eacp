@@ -11,6 +11,7 @@
 namespace eacp::UI
 {
 class CanvasMask;
+class CanvasPainter;
 class Component;
 class MaskCache;
 struct MaskBatches;
@@ -91,6 +92,7 @@ public:
 
 private:
     friend class ComponentHost;
+    friend class CanvasPainter;
 
     struct Stroke
     {

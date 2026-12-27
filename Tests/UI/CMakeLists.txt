@@ -1,6 +1,7 @@
 nano_add_executable(UITests
         SOURCES
             CanvasMaskTests.cpp
+            CanvasPaintTests.cpp
             ClipMaskTests.cpp
             ClippedFillTests.cpp
             ColorCanvasComponentTests.cpp
@@ -32,6 +33,7 @@ nano_add_executable(UITests
             OverlayViewTests.cpp
             PathRendererTests.cpp
             PopupMenuTests.cpp
+            PublicHeaderTests.cpp
             RepaintTests.cpp
             RetainedShapeTests.cpp
             RoundedShapeTests.cpp
@@ -46,6 +48,9 @@ nano_add_executable(UITests
             TouchScrollTests.cpp
             ViewportTests.cpp
         TARGETS eacp-ui eacp-canvas eacp-canvas-gpu eacp-sprites eacp-ui-network)
+
+set_source_files_properties(PublicHeaderTests.cpp PROPERTIES
+        SKIP_UNITY_BUILD_INCLUSION ON)
 
 # A window still open when its process exits, closed from an exit handler or an
 # earlier static's destructor, which ExitTests runs as a child: exit can only be

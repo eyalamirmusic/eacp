@@ -237,6 +237,9 @@ private:
     void recordTree();
     void recordDirtyTree();
     void record(Component& component);
+    void recordOnCanvas(Component& component);
+    void updateCanvasLayer(Component& component, Point position);
+    void showCanvas(CanvasPainter& painter);
 
     void playComponent(Component& component,
                        DrawPlayer& player,
@@ -413,6 +416,9 @@ private:
     int hiddenGPUComponentsThisWalk = 0;
 
     Component* recordingContent = nullptr;
+
+    // Null outside render().
+    GPU::Frame* frameBeingBuilt = nullptr;
 
     bool painting = false;
     bool pathsSetWhilePainting = false;

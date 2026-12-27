@@ -1,0 +1,781 @@
+#include "CanvasPainter.h"
+
+#include "../Render/CanvasMask.h"
+#include "RepeatedGradient.h"
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <numbers>
+#include <utility>
+
+namespace eacp::UI
+{
+namespace
+{
+struct SameMode
+{
+    BlendMode ours;
+    Canvas::BlendMode theirs;
+};
+
+constexpr bool areAllBlendModesInOrder(std::initializer_list<SameMode> modes)
+{
+    auto next = 0;
+
+    for (auto [ours, theirs]: modes)
+    {
+        if ((int) ours != next || (int) theirs != next)
+            return false;
+
+        ++next;
+    }
+
+    return next == (int) Canvas::BlendMode::plusLighter + 1;
+}
+
+static_assert(areAllBlendModesInOrder(
+    {{BlendMode::normal, Canvas::BlendMode::normal},
+     {BlendMode::multiply, Canvas::BlendMode::multiply},
+     {BlendMode::screen, Canvas::BlendMode::screen},
+     {BlendMode::overlay, Canvas::BlendMode::overlay},
+     {BlendMode::darken, Canvas::BlendMode::darken},
+     {BlendMode::lighten, Canvas::BlendMode::lighten},
+     {BlendMode::colorDodge, Canvas::BlendMode::colorDodge},
+     {BlendMode::colorBurn, Canvas::BlendMode::colorBurn},
+     {BlendMode::softLight, Canvas::BlendMode::softLight},
+     {BlendMode::hardLight, Canvas::BlendMode::hardLight},
+     {BlendMode::difference, Canvas::BlendMode::difference},
+     {BlendMode::exclusion, Canvas::BlendMode::exclusion},
+     {BlendMode::hue, Canvas::BlendMode::hue},
+     {BlendMode::saturation, Canvas::BlendMode::saturation},
+     {BlendMode::color, Canvas::BlendMode::color},
+     {BlendMode::luminosity, Canvas::BlendMode::luminosity},
+     {BlendMode::copy, Canvas::BlendMode::copy},
+     {BlendMode::clear, Canvas::BlendMode::clear},
+     {BlendMode::sourceIn, Canvas::BlendMode::sourceIn},
+     {BlendMode::sourceOut, Canvas::BlendMode::sourceOut},
+     {BlendMode::sourceAtop, Canvas::BlendMode::sourceAtop},
+     {BlendMode::destinationOver, Canvas::BlendMode::destinationOver},
+     {BlendMode::destinationIn, Canvas::BlendMode::destinationIn},
+     {BlendMode::destinationOut, Canvas::BlendMode::destinationOut},
+     {BlendMode::destinationAtop, Canvas::BlendMode::destinationAtop},
+     {BlendMode::exclusiveOr, Canvas::BlendMode::exclusiveOr},
+     {BlendMode::plusDarker, Canvas::BlendMode::plusDarker},
+     {BlendMode::plusLighter, Canvas::BlendMode::plusLighter}}));
+
+constexpr auto cornerControl = 4.0 / 3.0 * (std::numbers::sqrt2 - 1.0);
+
+// Each corner's horizontal and vertical radius.
+struct CornerEllipses
+{
+    static CornerEllipses circular(const CornerRadii& radii)
+    {
+        return {{radii.topLeft, radii.topLeft},
+                {radii.topRight, radii.topRight},
+                {radii.bottomRight, radii.bottomRight},
+                {radii.bottomLeft, radii.bottomLeft}};
+    }
+
+    Canvas::Point topLeft;
+    Canvas::Point topRight;
+    Canvas::Point bottomRight;
+    Canvas::Point bottomLeft;
+};
+
+Canvas::Rect toCanvasRect(const Rect& rect)
+{
+    return {rect.x, rect.y, rect.w, rect.h};
+}
+
+void addCorner(Canvas::Path& path,
+               Canvas::Point from,
+               Canvas::Point corner,
+               Canvas::Point to)
+{
+    auto towardCorner = [&](Canvas::Point point)
+    {
+        return Canvas::Point {point.x + (corner.x - point.x) * cornerControl,
+                              point.y + (corner.y - point.y) * cornerControl};
+    };
+
+    path.lineTo(from);
+
+    if (from.x != to.x && from.y != to.y)
+        path.cubicTo(towardCorner(from), towardCorner(to), to);
+}
+
+// With y down.
+void addRoundedRect(Canvas::Path& path,
+                    const Canvas::Rect& rect,
+                    const CornerEllipses& corners)
+{
+    auto left = rect.x;
+    auto top = rect.y;
+    auto right = rect.x + rect.width;
+    auto bottom = rect.y + rect.height;
+    const auto& [topLeft, topRight, bottomRight, bottomLeft] = corners;
+
+    path.moveTo({left + topLeft.x, top});
+    addCorner(
+        path, {right - topRight.x, top}, {right, top}, {right, top + topRight.y});
+    addCorner(path,
+              {right, bottom - bottomRight.y},
+              {right, bottom},
+              {right - bottomRight.x, bottom});
+    addCorner(path,
+              {left + bottomLeft.x, bottom},
+              {left, bottom},
+              {left, bottom - bottomLeft.y});
+    addCorner(path, {left, top + topLeft.y}, {left, top}, {left + topLeft.x, top});
+    path.close();
+}
+
+Canvas::Path pathOf(const RoundedRect& shape)
+{
+    auto path = Canvas::Path {};
+    addRoundedRect(path,
+                   toCanvasRect(shape.rect),
+                   CornerEllipses::circular(fittedRadii(shape)));
+    return path;
+}
+
+struct BorderHole
+{
+    Canvas::Rect rect;
+    CornerEllipses corners;
+
+    // A corner was cut down to fit, which can carry the hole past the border's
+    // own rounded corner.
+    bool reachesPastBorder = false;
+};
+
+// Corners up to half the box shrink to half the hole, as ShapeBatch's do.
+double shareOfHole(double radius, const Rect& box)
+{
+    return radius * 2.0 <= std::min(box.w, box.h) ? 0.5 : 1.0;
+}
+
+// The box must be wider and taller than its borders.
+BorderHole holeInside(const RoundedRect& shape, const BorderWidths& widths)
+{
+    auto hole = BorderHole {};
+    hole.rect = {shape.rect.x + (double) widths.left,
+                 shape.rect.y + (double) widths.top,
+                 (double) shape.rect.w - widths.left - widths.right,
+                 (double) shape.rect.h - widths.top - widths.bottom};
+
+    auto cornerInside = [&](double radius, double across, double down)
+    {
+        auto x = radius - across;
+        auto y = radius - down;
+
+        if (x <= 0.0 || y <= 0.0)
+            return Canvas::Point {};
+
+        auto share = shareOfHole(radius, shape.rect);
+        auto fit = std::min(
+            {1.0, hole.rect.width * share / x, hole.rect.height * share / y});
+        hole.reachesPastBorder = hole.reachesPastBorder || fit < 1.0;
+
+        return Canvas::Point {x * fit, y * fit};
+    };
+
+    auto radii = fittedRadii(shape);
+    hole.corners.topLeft = cornerInside(radii.topLeft, widths.left, widths.top);
+    hole.corners.topRight = cornerInside(radii.topRight, widths.right, widths.top);
+    hole.corners.bottomRight =
+        cornerInside(radii.bottomRight, widths.right, widths.bottom);
+    hole.corners.bottomLeft =
+        cornerInside(radii.bottomLeft, widths.left, widths.bottom);
+
+    return hole;
+}
+
+Canvas::Transform translation(Point by)
+{
+    return {1.0, 0.0, 0.0, 1.0, by.x, by.y};
+}
+
+Canvas::Transform toCanvasTransform(const GPUWidgets::AffineTransform& transform)
+{
+    return {transform.a,
+            transform.b,
+            transform.c,
+            transform.d,
+            transform.tx,
+            transform.ty};
+}
+
+double locationOf(const GradientStop& stop)
+{
+    return std::isnan(stop.position) ? 0.0
+                                     : std::clamp((double) stop.position, 0.0, 1.0);
+}
+
+// The canvas starts from the last stop at 0 and GradientRamps from the first, so
+// the others there move just past it.
+Vector<Canvas::GradientStop> toCanvasStops(const Vector<GradientStop>& stops)
+{
+    constexpr auto justPastStart = 1e-30;
+
+    auto result = Vector<Canvas::GradientStop> {};
+    result.reserve(stops.size());
+    auto hasStart = false;
+
+    for (const auto& stop: stops)
+    {
+        auto location = locationOf(stop);
+
+        if (location == 0.0 && std::exchange(hasStart, true))
+            location = justPastStart;
+
+        const auto& colour = stop.color;
+        result.add({location, colour.r, colour.g, colour.b, colour.a});
+    }
+
+    return result;
+}
+
+Color lastColourOf(const Vector<GradientStop>& stops)
+{
+    auto last = 0;
+
+    for (auto i = 1; i < stops.size(); ++i)
+        if (locationOf(stops[i]) >= locationOf(stops[last]))
+            last = i;
+
+    return stops[last].color;
+}
+
+bool isFinite(const CanvasGradient& gradient)
+{
+    auto reachesFinitePoint = gradient.kind == Gradient::Kind::Radial
+                                  ? std::isfinite(gradient.radius)
+                                  : Canvas::isFinite(gradient.end);
+
+    return reachesFinitePoint && Canvas::isFinite(gradient.start)
+           && Canvas::isFinite(gradient.toCanvas);
+}
+
+int pointCountOf(Canvas::Verb verb)
+{
+    switch (verb)
+    {
+        case Canvas::Verb::move:
+        case Canvas::Verb::line:
+            return 1;
+        case Canvas::Verb::quad:
+            return 2;
+        case Canvas::Verb::cubic:
+            return 3;
+        case Canvas::Verb::close:
+            return 0;
+    }
+
+    return 0;
+}
+} // namespace
+
+struct CanvasPainter::PlacedGradient
+{
+    CanvasGradient gradient;
+    std::optional<RepeatedGradient> repeated;
+
+    // What fills take instead where the canvas cannot draw the gradient.
+    Color flatColour;
+    bool isFlat = false;
+};
+
+CanvasPainter::CanvasPainter(Component& owner)
+    : layer(owner)
+{
+    layer.canvasPainter = this;
+}
+
+bool CanvasPainter::setPixelPhase(Point newPhase)
+{
+    if (phase.x == newPhase.x && phase.y == newPhase.y)
+        return false;
+
+    phase = newPhase;
+    return true;
+}
+
+bool CanvasPainter::ensureCanvas()
+{
+    if (!layer.ensureTexture(scale, phase))
+    {
+        dropCanvas();
+        return false;
+    }
+
+    auto width = layer.contentWidth;
+    auto height = layer.contentHeight;
+
+    if (canvas.has_value() && canvasWidth == width && canvasHeight == height)
+        return true;
+
+    dropCanvas();
+    canvas.emplace(width, height, CanvasGPU::Backend::device);
+    canvasWidth = width;
+    canvasHeight = height;
+
+    return true;
+}
+
+void CanvasPainter::dropCanvas()
+{
+    canvas.reset();
+}
+
+void CanvasPainter::begin(const Rect& bounds, float scaleToUse)
+{
+    scale = scaleToUse;
+    layer.bounds = bounds;
+    layer.contentChanged();
+
+    if (ensureCanvas())
+        clear();
+
+    saveState();
+}
+
+void CanvasPainter::end()
+{
+    while (!savedGradients.empty())
+        restoreState();
+}
+
+void CanvasPainter::clear()
+{
+    canvas->setBlendMode(Canvas::BlendMode::clear);
+    canvas->fillRect({0.0, 0.0, (double) canvasWidth, (double) canvasHeight});
+    canvas->setBlendMode(Canvas::BlendMode::normal);
+}
+
+bool CanvasPainter::needsShowing() const
+{
+    return canvas.has_value() && layer.dirty;
+}
+
+void CanvasPainter::showIn(GPU::Frame& frame)
+{
+    {
+        auto redirect = GPU::Frame::Redirect {frame, layer.getTexture(), scale};
+        canvas->drawInto(frame);
+    }
+
+    layer.markRendered();
+}
+
+Canvas::Rect CanvasPainter::toCanvas(const Rect& rect) const
+{
+    auto width = (double) rect.w * scale;
+    auto height = (double) rect.h * scale;
+    auto left = (double) rect.x * scale + phase.x;
+    auto top = (double) rect.y * scale + phase.y;
+
+    return {left, canvasHeight - top - height, width, height};
+}
+
+Canvas::Transform CanvasPainter::pointsToCanvas() const
+{
+    return {scale, 0.0, 0.0, -scale, phase.x, (double) canvasHeight - phase.y};
+}
+
+Canvas::Path CanvasPainter::toCanvas(const PathShape& shape, Point origin) const
+{
+    auto placed = pointsToCanvas().after(translation(origin));
+
+    return Canvas::transformed(toCanvasPath(shape.path), placed);
+}
+
+void CanvasPainter::fill(const Canvas::Path& canvasPath,
+                         const Color& colour,
+                         Canvas::FillRule rule)
+{
+    if (gradientInForce == nullptr || gradientInForce->isFlat)
+    {
+        setFlatColour(colour);
+        canvas->fill(canvasPath, rule);
+        return;
+    }
+
+    canvas->save();
+    canvas->clip(canvasPath, rule);
+    drawGradient(getReach(canvasPath));
+    canvas->restore();
+}
+
+Canvas::Rect CanvasPainter::getReach(const Canvas::Path& canvasPath) const
+{
+    auto whole =
+        Canvas::Rect {0.0, 0.0, (double) canvasWidth, (double) canvasHeight};
+
+    if (!Canvas::isFinite(canvasPath))
+        return whole;
+
+    auto left = whole.width;
+    auto bottom = whole.height;
+    auto right = 0.0;
+    auto top = 0.0;
+
+    for (const auto& element: canvasPath.getElements())
+    {
+        for (auto i = 0; i < pointCountOf(element.verb); ++i)
+        {
+            auto point = element.points[(std::size_t) i];
+            left = std::min(left, point.x);
+            bottom = std::min(bottom, point.y);
+            right = std::max(right, point.x);
+            top = std::max(top, point.y);
+        }
+    }
+
+    left = std::max(left, 0.0);
+    bottom = std::max(bottom, 0.0);
+
+    return {left,
+            bottom,
+            std::max(0.0, std::min(right, whole.width) - left),
+            std::max(0.0, std::min(top, whole.height) - bottom)};
+}
+
+void CanvasPainter::setFlatColour(const Color& colour)
+{
+    const auto& ink =
+        gradientInForce == nullptr ? colour : gradientInForce->flatColour;
+    canvas->setFillColor(ink.r, ink.g, ink.b, ink.a);
+}
+
+void CanvasPainter::setGradient(const Gradient& gradient, Point origin)
+{
+    auto placed = PlacedGradient {};
+    auto& toDraw = placed.gradient;
+    toDraw.kind = gradient.kind;
+    toDraw.stops = toCanvasStops(gradient.stops);
+    toDraw.start = {gradient.start.x, gradient.start.y};
+    toDraw.end = {gradient.end.x, gradient.end.y};
+    toDraw.radius = std::abs((double) gradient.radius);
+    toDraw.toCanvas = pointsToCanvas()
+                          .after(translation(origin))
+                          .after(toCanvasTransform(gradient.transform));
+
+    auto canDraw = false;
+
+    if (gradient.spread == GradientSpread::Pad)
+    {
+        canDraw = isDrawable(toDraw);
+        placed.flatColour = lastColourOf(gradient.stops);
+        placed.isFlat = !canDraw;
+    }
+    else
+    {
+        canDraw = isFinite(toDraw);
+        placed.repeated.emplace(toDraw, gradient.spread == GradientSpread::Reflect);
+        placed.flatColour = placed.repeated->getAverageColour();
+        placed.isFlat = !canDraw || placed.repeated->isShorterThanAPixel();
+    }
+
+    if (!canDraw)
+        reportFlatGradient();
+
+    gradientInForce = std::make_shared<const PlacedGradient>(placed);
+}
+
+void CanvasPainter::clearGradient()
+{
+    gradientInForce.reset();
+}
+
+// Whether the canvas takes its length and position: it draws nothing for one too
+// long or too far along, and says so for neither.
+bool CanvasPainter::isDrawable(const CanvasGradient& gradient) const
+{
+    auto fits = [](double length)
+    {
+        return Canvas::GradientRamp::cellCountFor(length)
+               <= Canvas::largestGradientCells;
+    };
+
+    if (!isFinite(gradient))
+        return false;
+
+    if (gradient.kind == Gradient::Kind::Radial)
+    {
+        auto field = Canvas::RadialField {
+            gradient.start, 0.0, gradient.start, gradient.radius, gradient.toCanvas};
+
+        return !field.isEmpty() && fits(field.length());
+    }
+
+    constexpr auto farthestCell = (double) (1 << 26);
+
+    auto field =
+        Canvas::LinearField {gradient.start, gradient.end, gradient.toCanvas};
+    auto cells = Canvas::GradientRamp::cellCountFor(field.length());
+
+    auto isWithinReach = [&](double x, double y)
+    { return std::abs(field.at({x, y})) * cells < farthestCell; };
+
+    return fits(field.length()) && isWithinReach(0.0, 0.0)
+           && isWithinReach(canvasWidth, 0.0) && isWithinReach(0.0, canvasHeight)
+           && isWithinReach(canvasWidth, canvasHeight);
+}
+
+bool CanvasPainter::drawExtended(const CanvasGradient& gradient)
+{
+    constexpr auto pastBothEnds =
+        Canvas::GradientExtent {.beforeStart = true, .afterEnd = true};
+
+    if (gradient.kind == Gradient::Kind::Radial)
+        return canvas->drawRadialGradient(gradient.stops,
+                                          gradient.start,
+                                          0.0,
+                                          gradient.start,
+                                          gradient.radius,
+                                          pastBothEnds,
+                                          gradient.toCanvas);
+
+    return canvas->drawLinearGradient(gradient.stops,
+                                      gradient.start,
+                                      gradient.end,
+                                      pastBothEnds,
+                                      gradient.toCanvas);
+}
+
+void CanvasPainter::drawGradient(const Canvas::Rect& area)
+{
+    if (!(area.width > 0.0) || !(area.height > 0.0))
+        return;
+
+    const auto& [gradient, repeated, flatColour, isFlat] = *gradientInForce;
+    auto isDrawn = false;
+
+    if (!repeated.has_value())
+        isDrawn = drawExtended(gradient);
+    else if (auto unrolled = repeated->over(area))
+        isDrawn = drawExtended(*unrolled);
+
+    if (isDrawn)
+        return;
+
+    setFlatColour(flatColour);
+    canvas->fillRect({0.0, 0.0, (double) canvasWidth, (double) canvasHeight});
+
+    const auto& map = gradient.toCanvas;
+    auto reach = gradient.radius
+                 * std::max(std::hypot(map.a, map.b), std::hypot(map.c, map.d));
+    auto isSmallerThanAPixel =
+        gradient.kind == Gradient::Kind::Radial && reach < 0.5;
+
+    if (!isSmallerThanAPixel)
+        reportFlatGradient();
+}
+
+void CanvasPainter::reportFlatGradient()
+{
+    if (reportedCalls.claim("a flat gradient"))
+        LOG("eacp: a gradient too long, too squashed or not finite is drawn in one "
+            "colour in a component painted on a canvas");
+}
+
+void CanvasPainter::fillPath(const PathShape& shape,
+                             Point origin,
+                             const Color& colour)
+{
+    if (canvas.has_value() && !shape.path.isEmpty())
+        fill(toCanvas(shape, origin), colour, toCanvasFillRule(shape.fillRule));
+}
+
+void CanvasPainter::setBlendMode(BlendMode mode)
+{
+    if (canvas.has_value())
+        canvas->setBlendMode((Canvas::BlendMode) mode);
+}
+
+void CanvasPainter::fillRoundedRect(const RoundedRect& shape, const Color& colour)
+{
+    if (!shape.isRounded())
+        fillRect(shape.rect, colour);
+    else if (canvas.has_value())
+        fill(Canvas::transformed(pathOf(shape), pointsToCanvas()), colour);
+}
+
+void CanvasPainter::drawBorder(const RoundedRect& shape,
+                               const BorderWidths& widths,
+                               const Color& colour)
+{
+    if (!canvas.has_value() || shape.isEmpty() || widths.isEmpty())
+        return;
+
+    auto drawn = BorderWidths {std::max(0.f, widths.left),
+                               std::max(0.f, widths.top),
+                               std::max(0.f, widths.right),
+                               std::max(0.f, widths.bottom)};
+
+    if (drawn.left + drawn.right >= shape.rect.w
+        || drawn.top + drawn.bottom >= shape.rect.h)
+    {
+        fillRoundedRect(shape, colour);
+        return;
+    }
+
+    auto hole = holeInside(shape, drawn);
+    auto path = Canvas::Path {};
+
+    if (!hole.reachesPastBorder)
+    {
+        path = pathOf(shape);
+        addRoundedRect(path, hole.rect, hole.corners);
+        fill(Canvas::transformed(path, pointsToCanvas()), colour);
+        return;
+    }
+
+    auto pixel = 1.0 / scale;
+    path.addRect({shape.rect.x - pixel,
+                  shape.rect.y - pixel,
+                  shape.rect.w + pixel * 2.0,
+                  shape.rect.h + pixel * 2.0});
+    addRoundedRect(path, hole.rect, hole.corners);
+
+    saveState();
+    reduceClip(shape);
+    fill(Canvas::transformed(path, pointsToCanvas()), colour);
+    restoreState();
+}
+
+void CanvasPainter::drawLine(Point a, Point b, float thickness, const Color& colour)
+{
+    auto alongX = (double) b.x - a.x;
+    auto alongY = (double) b.y - a.y;
+    auto length = std::hypot(alongX, alongY);
+
+    if (!canvas.has_value() || !(thickness > 0.f) || !(length > 0.0))
+        return;
+
+    auto turn = Canvas::Transform {alongX / length,
+                                   alongY / length,
+                                   -alongY / length,
+                                   alongX / length,
+                                   a.x,
+                                   a.y};
+
+    auto line = RoundedRect {{0.f, thickness * -0.5f, (float) length, thickness},
+                             CornerRadii::all(thickness * 0.5f)};
+
+    fill(Canvas::transformed(pathOf(line), pointsToCanvas().after(turn)), colour);
+}
+
+void CanvasPainter::reduceClip(const Rect& rect)
+{
+    if (!canvas.has_value())
+        return;
+
+    auto left = std::floor(rect.x * scale + phase.x);
+    auto top = std::floor(rect.y * scale + phase.y);
+    auto right = std::ceil(rect.x * scale + phase.x + rect.w * scale);
+    auto bottom = std::ceil(rect.y * scale + phase.y + rect.h * scale);
+    auto path = Canvas::Path {};
+
+    if (!rect.isEmpty())
+        path.addRect({left, canvasHeight - bottom, right - left, bottom - top});
+
+    canvas->clip(path);
+}
+
+void CanvasPainter::reduceClip(const RoundedRect& shape)
+{
+    if (!shape.isRounded())
+        reduceClip(shape.rect);
+    else if (canvas.has_value())
+        canvas->clip(Canvas::transformed(pathOf(shape), pointsToCanvas()));
+}
+
+void CanvasPainter::reduceClip(const PathShape& shape, Point origin)
+{
+    if (canvas.has_value())
+        canvas->clip(toCanvas(shape, origin), toCanvasFillRule(shape.fillRule));
+}
+
+Rect CanvasPainter::getPixelBounds(const PathShape& shape, Point origin) const
+{
+    if (shape.path.isEmpty() || !shape.path.isFinite() || !(scale > 0.f))
+        return {};
+
+    struct Range
+    {
+        float start = 0.f;
+        float length = 0.f;
+    };
+
+    // Cut just outside the canvas, which keeps a huge path's bounds finite.
+    auto snapped = [&](double from, double to, double offset, double side)
+    {
+        auto outside = std::ceil(side * scale) + 1.0;
+        auto start = std::clamp(std::floor(from * scale + offset), -1.0, outside);
+        auto end = std::clamp(std::ceil(to * scale + offset), -1.0, outside);
+
+        return Range {(float) ((start - offset) / scale),
+                      (float) ((end - start) / scale)};
+    };
+
+    auto bounds = shape.path.getBounds();
+    auto across = snapped(bounds.x,
+                          bounds.right(),
+                          (double) origin.x * scale + phase.x,
+                          layer.bounds.w);
+    auto down = snapped(bounds.y,
+                        bounds.bottom(),
+                        (double) origin.y * scale + phase.y,
+                        layer.bounds.h);
+
+    return {across.start, down.start, across.length, down.length};
+}
+
+void CanvasPainter::fillRect(const Rect& rect, const Color& colour)
+{
+    auto hasArea = rect.w > 0.f && rect.h > 0.f;
+
+    if (!canvas.has_value() || !hasArea)
+        return;
+
+    if (gradientInForce != nullptr)
+    {
+        auto path = Canvas::Path {};
+        path.addRect(toCanvas(rect));
+        fill(path, colour);
+        return;
+    }
+
+    setFlatColour(colour);
+    canvas->fillRect(toCanvas(rect));
+}
+
+void CanvasPainter::saveState()
+{
+    savedGradients.add(gradientInForce);
+
+    if (canvas.has_value())
+        canvas->save();
+}
+
+void CanvasPainter::restoreState()
+{
+    gradientInForce = savedGradients.back();
+    savedGradients.erase(savedGradients.end() - 1);
+
+    if (canvas.has_value())
+        canvas->restore();
+}
+
+void CanvasPainter::reportUnsupported(std::string_view call)
+{
+    if (reportedCalls.claim(call))
+        LOG("eacp: Graphics::",
+            call,
+            " is not supported in a component painted on a canvas and draws "
+            "nothing");
+}
+} // namespace eacp::UI
