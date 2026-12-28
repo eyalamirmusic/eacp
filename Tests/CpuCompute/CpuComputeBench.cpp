@@ -1241,6 +1241,32 @@ void benchSineExp()
         generatedNative());
 }
 
+void benchDampedSine()
+{
+    auto as = randomFloats(streamCount, 0.1f, 1.5f, 12);
+    auto bs = randomFloats(streamCount, 0.1f, 2.f, 13);
+    auto kernel = DampedSineKernel {};
+
+    benchOperation<float, TranscendentalMatch>(
+        "Math/DampedSine",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.as, as);
+            bindings.set(kernel.bs, bs);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] =
+                    as[i] * std::exp(-bs[i] * as[i]) + std::sin(as[i] * bs[i]);
+        },
+        generatedNative());
+}
+
 void benchPow()
 {
     auto bases = randomFloats(streamCount, 0.f, 10.f, 10);
@@ -1760,6 +1786,7 @@ void benchOperations()
     benchTranscendental<Log2Operation>();
     benchTranscendental<TanhOperation>();
     benchSineExp();
+    benchDampedSine();
     benchPow();
     benchGather();
     benchHalf();

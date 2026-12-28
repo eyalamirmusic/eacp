@@ -130,8 +130,25 @@ struct Generated
     {
         constexpr auto tail = 20;
 
-        for (auto count:
-             {0, 1, 3, 4, 5, 7, 9, 15, 16, 17, 63, 64, 65, 1000, pairCount})
+        for (auto count: {0,
+                          1,
+                          3,
+                          4,
+                          5,
+                          7,
+                          8,
+                          9,
+                          15,
+                          16,
+                          17,
+                          63,
+                          64,
+                          65,
+                          127,
+                          128,
+                          129,
+                          1000,
+                          pairCount})
             checkMatches(count, count + tail);
 
         checkMatches(pairCount, pairCount - 3);
@@ -655,5 +672,134 @@ auto tUniformGeometry =
         generated.kernel.other = 0.7f - gain;
         generated.checkAllSizes();
     }
+};
+
+auto tDampedSine =
+    test("GeneratedKernel/aValueOnBothSidesOfAnArrayFunctionMatches") = []
+{
+    auto kernel = DampedSineKernel {};
+    auto interpreted = InterpretedExecutor {kernel};
+    auto native = Executor {kernel};
+    auto baseline = BaselineExecutor {kernel};
+    check(native.usesNativeKernel());
+    check(baseline.usesNativeKernel());
+
+    auto as = Vector<float> {};
+    auto bs = Vector<float> {};
+
+    for (auto a: interestingWords)
+    {
+        for (auto b: interestingWords)
+        {
+            as.add(std::bit_cast<float>(a));
+            bs.add(std::bit_cast<float>(b));
+        }
+    }
+
+    auto run = [&](Executor& executor, int count)
+    {
+        auto words = OutputWords {count};
+        auto bindings = Bindings {};
+        bindings.set(kernel.as, as);
+        bindings.set(kernel.bs, bs);
+        bindings.set(kernel.output, words.as<float>(0));
+        check(executor.dispatch(bindings, count));
+        return words.outputs[0];
+    };
+
+    for (auto count: {1, 127, 128, 129, 1000, pairCount + 20})
+    {
+        auto expected = run(interpreted, count);
+        check(sameWordsOrNaNs(run(native, count), expected, "widest"));
+        check(sameWordsOrNaNs(run(baseline, count), expected, "baseline"));
+    }
+};
+
+auto tStaged = test("GeneratedKernel/arrayFunctionsOfOthersResultsMatch") = []
+{
+    auto bind = [](Bindings& bindings, StagedKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.nested, words.as<float>(0));
+        bindings.set(kernel.reused, words.asArithmetic(1));
+        bindings.set(kernel.chosen, words.asArithmetic(2));
+        bindings.set(kernel.unsigneds, words.as<std::uint32_t>(3));
+        bindings.set(kernel.signeds, words.as<std::int32_t>(4));
+        bindings.set(kernel.copied, words.as<float>(5));
+    };
+
+    makeGenerated<StagedKernel>(bind).checkAllSizes();
+};
+
+auto tTwoArgument = test("GeneratedKernel/arrayFunctionsOfTwoArgumentsMatch") = []
+{
+    auto bind = [](Bindings& bindings, TwoArgumentKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.ofValues, words.asArithmetic(0));
+        bindings.set(kernel.ofResults, words.as<float>(1));
+        bindings.set(kernel.ofUniforms, words.asArithmetic(2));
+        bindings.set(kernel.blockLength, words.asArithmetic(3));
+        bindings.set(kernel.activeThreads, words.asArithmetic(4));
+        bindings.set(kernel.ofComponents, words.as<float>(5));
+    };
+
+    auto generated = makeGenerated<TwoArgumentKernel>(bind);
+    generated.wordsPerThread = 3;
+    generated.kernel.lane = 1.75f;
+
+    for (auto count: {0.3f, -2.0f, std::numeric_limits<float>::infinity()})
+    {
+        generated.kernel.count = count;
+        generated.checkAllSizes();
+    }
+};
+
+auto tVectorStages =
+    test("GeneratedKernel/vectorsOnBothSidesOfAnArrayFunctionMatch") = []
+{
+    auto bind =
+        [](Bindings& bindings, VectorStagesKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.units, words.asArithmetic(0));
+        bindings.set(kernel.turned, words.asArithmetic(1));
+        bindings.set(kernel.crossed, words.asArithmetic(2));
+        bindings.set(kernel.lengths, words.asArithmetic(3));
+    };
+
+    auto generated = makeGenerated<VectorStagesKernel>(bind);
+    generated.wordsPerThread = 3;
+    generated.kernel.gain = 0.75f;
+    generated.checkAllSizes();
+};
+
+template <typename Kernel>
+void checkStateKernel()
+{
+    auto bind = [](Bindings& bindings, Kernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.state, words.asArithmetic(0));
+        bindings.set(kernel.output, words.asArithmetic(1));
+    };
+
+    makeGenerated<Kernel>(bind).checkAllSizes();
+}
+
+auto tInPlace =
+    test("GeneratedKernel/arrayFunctionsOfAnElementTheKernelStoresToMatch") = []
+{
+    checkStateKernel<InPlaceKernel>();
+    checkStateKernel<ReadBackKernel>();
+};
+
+auto tSharedOutput = test("GeneratedKernel/oneBufferBoundToTwoOutputsMatches") = []
+{
+    auto bind =
+        [](Bindings& bindings, SharedOutputKernel& kernel, OutputWords& words)
+    {
+        bindings.set(kernel.state, words.asArithmetic(0));
+        bindings.set(kernel.stored, words.asArithmetic(0));
+        bindings.set(kernel.output, words.asArithmetic(1));
+    };
+
+    makeGenerated<SharedOutputKernel>(bind).checkAllSizes();
 };
 } // namespace GeneratedKernelTests

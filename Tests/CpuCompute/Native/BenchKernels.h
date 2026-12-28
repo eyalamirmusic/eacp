@@ -53,4 +53,22 @@ struct SineExpKernel final : ComputeKernel
     Uniform<OutputBuffer> output;
     EACP_SHADER(input, output)
 };
+
+struct DampedSineKernel final : ComputeKernel
+{
+    DampedSineKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto a = as[i];
+        auto b = bs[i];
+        write(output, i, a * exp(-b * a) + sin(a * b));
+    }
+
+    Uniform<InputBuffer> as;
+    Uniform<InputBuffer> bs;
+    Uniform<OutputBuffer> output;
+    EACP_SHADER(as, bs, output)
+};
 } // namespace CpuComputeTests

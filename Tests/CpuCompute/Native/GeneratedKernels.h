@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BenchKernels.h"
+#include "BlockKernels.h"
 #include "ControlFlowKernels.h"
 #include "MemoryKernels.h"
 #include "OperationKernels.h"
@@ -56,5 +57,12 @@ void forEachGeneratedKernel(const Visit& visit)
     visit(DotNormalizeKernel {}, "DotNormalize");
     visit(PowKernel {}, "Pow");
     visit(SineExpKernel {}, "SineExp");
+    visit(DampedSineKernel {}, "DampedSine");
+    visit(StagedKernel {}, "Staged");
+    visit(TwoArgumentKernel {}, "TwoArgument");
+    visit(VectorStagesKernel {}, "VectorStages");
+    visit(InPlaceKernel {}, "InPlace");
+    visit(ReadBackKernel {}, "ReadBack");
+    visit(SharedOutputKernel {}, "SharedOutput");
 }
 } // namespace CpuComputeTests

@@ -34,6 +34,7 @@ struct BodyKernel final : ComputeKernel
 
     void define() override { body(*this); }
 
+    using ComputeKernel::atomicAdd;
     using ComputeKernel::atomicMax;
     using ComputeKernel::caseOf;
     using ComputeKernel::groupId;
@@ -53,7 +54,8 @@ struct BodyKernel final : ComputeKernel
     Uniform<OutputBuffer> output;
     Uniform<AtomicBuffer> counters;
     Uniform<Float> gain;
-    EACP_SHADER(input, indices, output, counters, gain)
+    Uniform<OutputBuffer> other;
+    EACP_SHADER(input, indices, output, counters, gain, other)
 };
 
 NativeKernelSource emitBody(const BodyKernel::Body& body)
@@ -374,5 +376,187 @@ auto tText =
                                      check(!line.ends_with(' '));
                                  });
         });
+};
+
+namespace
+{
+int countOf(std::string_view text, std::string_view part)
+{
+    auto count = 0;
+
+    for (auto at = text.find(part); at != std::string_view::npos;
+         at = text.find(part, at + part.size()))
+        ++count;
+
+    return count;
+}
+
+// A kernel in blocks has a loop before, between and after its array calls.
+constexpr auto blockLoop = std::string_view {"forEachBlockRegister("};
+
+bool usesBlocks(const NativeKernelSource& source)
+{
+    auto isInBlocks = Strings::contains(source.text, "forEachBlock<128>(threads,");
+    check(source.isValid(), source.reason);
+    check(isInBlocks != Strings::contains(source.text, "forEachRegister("));
+    check(isInBlocks == Strings::contains(source.text, blockLoop));
+    return isInBlocks;
+}
+
+bool usesBlocks(const ComputeKernel& kernel)
+{
+    return usesBlocks(emitNativeKernel(kernel.graph(), {"Tests", "kernel"}));
+}
+} // namespace
+
+auto tBlocks = test("NativeKernelEmitter/callsArrayFunctionsBetweenLoops") = []
+{
+    auto source =
+        emitNativeKernel(DampedSineKernel {}.graph(), {"Tests", "dampedSine"});
+    auto text = std::string_view {source.text};
+
+    check(usesBlocks(source));
+    check(countOf(text, blockLoop) == 2, source.text);
+    check(countOf(text, "loadLanes(") == 2, source.text);
+    check(countOf(text, "alignas(64) float") == 3, source.text);
+    check(
+        hasOnce(source, "esimd::exp(exponential3Block, exponential3Block, count);"),
+        source.text);
+    check(hasOnce(source, "esimd::fastSin(sine6Block, sine6Block, count);"),
+          source.text);
+    check(hasOnce(source, "auto asValue = F32::load(asValueBlock + lane);"),
+          source.text);
+};
+
+auto tBlockKernels =
+    test("NativeKernelEmitter/runsStraightLinesWithArrayFunctionsInBlocks") = []
+{
+    check(usesBlocks(SineExpKernel {}));
+    check(usesBlocks(PowKernel {}));
+    check(usesBlocks(StagedKernel {}));
+    check(usesBlocks(TwoArgumentKernel {}));
+    check(usesBlocks(VectorStagesKernel {}));
+    check(usesBlocks(InPlaceKernel {}));
+
+    check(!usesBlocks(ReadBackKernel {}));
+    check(!usesBlocks(CrossfadeKernel {}));
+    check(!usesBlocks(DotNormalizeKernel {}));
+    check(!usesBlocks(CompositeKernel {}));
+    check(!usesBlocks(UniformGeometryKernel {}));
+};
+
+auto tChainedCalls =
+    test("NativeKernelEmitter/passesAnArrayFunctionsResultToTheNextUncopied") = []
+{
+    auto source = emitNativeKernel(SineExpKernel {}.graph(), {"Tests", "sineExp"});
+
+    check(countOf(source.text, blockLoop) == 2, source.text);
+    check(countOf(source.text, "F32::store(") == 1, source.text);
+};
+
+auto tRegisterKernels =
+    test("NativeKernelEmitter/runsOtherKernelsARegisterAtATime") = []
+{
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto value = kernel.input[i];
+            kernel.ifThen(value > 0.0f,
+                          [&] { kernel.write(kernel.output, i, exp(value)); });
+        })));
+
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto value = kernel.var(sin(kernel.input[i]));
+            auto step = kernel.var(0u);
+            kernel.loop(step.get() < 3u,
+                        [&]
+                        {
+                            value = sin(value.get());
+                            step = step.get() + 1u;
+                        });
+            kernel.write(kernel.output, i, value.get());
+        })));
+
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto root = sqrt(kernel.input[i]);
+            kernel.write(kernel.output, i, root * exp(kernel.gain));
+        })));
+
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            kernel.atomicAdd(kernel.counters, i, toUInt(exp(kernel.input[i])));
+        })));
+};
+
+auto tMovedReads =
+    test("NativeKernelEmitter/readsNoBufferAheadOfAStoreThatMayChangeIt") = []
+{
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            kernel.write(kernel.output, i, exp(kernel.output[i + 1u]));
+        })));
+
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            auto before = kernel.output[i];
+            kernel.write(kernel.output, i + 1u, exp(before));
+        })));
+};
+
+auto tSharedOutputs =
+    test("NativeKernelEmitter/readsNoOutputAheadOfAStoreToAnother") = []
+{
+    check(usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            kernel.write(kernel.output, i, exp(kernel.other[i]));
+            kernel.write(kernel.other, i, sin(kernel.input[i]));
+        })));
+
+    check(!usesBlocks(emitBody(
+        [](BodyKernel& kernel)
+        {
+            auto i = kernel.threadId();
+            kernel.write(kernel.output, i, sin(kernel.input[i]));
+            kernel.write(kernel.other, i, exp(kernel.other[i]));
+        })));
+
+    check(!usesBlocks(SharedOutputKernel {}));
+};
+
+auto tManyArrays =
+    test("NativeKernelEmitter/keepsAKernelOfTooManyArraysInRegisters") = []
+{
+    auto emitSines = [](int count)
+    {
+        return emitBody(
+            [=](BodyKernel& kernel)
+            {
+                auto i = kernel.threadId();
+                auto sum = kernel.input[i];
+
+                for (auto which = 1; which <= count; ++which)
+                    sum = sum + sin(kernel.input[i + (unsigned) which]);
+
+                kernel.write(kernel.output, i, sum);
+            });
+    };
+
+    check(usesBlocks(emitSines(32)));
+    check(!usesBlocks(emitSines(33)));
 };
 } // namespace NativeKernelEmitterTests

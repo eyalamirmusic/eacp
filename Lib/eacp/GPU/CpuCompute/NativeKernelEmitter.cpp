@@ -1,6 +1,7 @@
 #include "NativeKernelEmitter.h"
 
 #include "Lanes.h"
+#include "NativeKernelBlocks.h"
 #include "NativeNames.h"
 #include "NativeSourceText.h"
 #include "Plan.h"
@@ -301,6 +302,13 @@ std::string getVectorName(ValueType type)
     }
 }
 
+NativeLaneType describeType(ValueType type)
+{
+    return {getVectorName(type),
+            getVectorName(getElementType(type)),
+            isLaneVector(type) ? componentCount(type) : 1};
+}
+
 std::string_view getVectorReader(ValueType type)
 {
     if (type == ValueType::Float2)
@@ -416,17 +424,27 @@ struct LaneFrame
     bool hasShrunk = false;
 };
 
+// The threads of one call of the generated run(). Block needs a kernel that
+// runsInBlocks.
+enum class RunLength
+{
+    Register,
+    Block
+};
+
 class NativeKernelEmitter
 {
 public:
     NativeKernelEmitter(const ShaderGraph& graphToRead,
                         const Plan& planToRead,
                         const NativeKernelName& nameToUse,
-                        std::optional<std::uint64_t> identityToRegister)
+                        std::optional<std::uint64_t> identityToRegister,
+                        RunLength lengthToRun)
         : graph(graphToRead)
         , plan(planToRead)
         , name(nameToUse)
         , registeredIdentity(identityToRegister)
+        , runLength(lengthToRun)
     {
     }
 
@@ -501,6 +519,20 @@ private:
     void nameResources();
     void emitConstructor();
     void emitRun();
+
+    bool isInBlocks() const { return runLength == RunLength::Block; }
+    void nameBlock();
+    void arrangeBlock();
+
+    // The generated code for the register's first thread and its active lanes.
+    std::string threadText() const;
+    std::string activeLanesText() const;
+    std::string runParameters() const;
+
+    void declareValue(const std::string& variable,
+                      ValueType type,
+                      const NativeExpression& value);
+    void addStore(const NativeExpression& store);
 
     // True when the generated block ends by jumping past the code after it.
     bool emitBlock(int block, LaneFrame& frame, bool frameOutlivesBlock);
@@ -660,6 +692,11 @@ private:
     const Plan& plan;
     NativeKernelName name;
     std::optional<std::uint64_t> registeredIdentity;
+    RunLength runLength;
+    NativeBlockNames blockNames;
+
+    // Of a kernel in blocks, in place of lines.
+    Vector<NativeStatement> statements;
 
     std::string reason;
     NativeNames names;
@@ -704,11 +741,17 @@ NativeKernelSource NativeKernelEmitter::emit()
     nameResources();
     findMergedStores();
 
+    if (isInBlocks())
+        nameBlock();
+
     emitConstructor();
     emitRun();
 
     if (!hasStore)
         refuse("a kernel that stores nothing");
+
+    if (isInBlocks() && !isRefused())
+        arrangeBlock();
 
     if (isRefused())
         return {{}, reason};
@@ -742,6 +785,81 @@ void NativeKernelEmitter::emitRun()
     root.isWhole = true;
     root.exit = "return";
     emitBlock(plan.rootBlock(), root, false);
+}
+
+void NativeKernelEmitter::nameBlock()
+{
+    blockNames = {names.claim("lane"),
+                  names.claim("activeThreads"),
+                  names.claim("count"),
+                  names.claim("blockLength")};
+    runLines = NativeSourceBlock {runLines.innerIndentation()};
+}
+
+void NativeKernelEmitter::arrangeBlock()
+{
+    auto all = Vector<NativeStatement> {};
+
+    for (const auto& constant: constants)
+        if (constant.usedByRun)
+            all.add({constant.name,
+                     describeType(constant.type),
+                     makeText(getConstantText(constant.type, constant.word))});
+
+    if (usesActiveMask)
+        all.add({"active",
+                 describeType(ValueType::Bool),
+                 makeText(Strings::format("leadingLanes({})", activeLanesText()))});
+
+    if (usesThreadLanes)
+        all.add({"threadLanes",
+                 describeType(ValueType::UInt),
+                 makeText(Strings::format("U32::laneIndices({})", threadText()))});
+
+    for (const auto& statement: statements)
+        all.add(statement);
+
+    if (auto body = describeBlocks(all, blockNames, names, runIndent))
+        runLines = *body;
+    else
+        refuse("this many values in blocks");
+}
+
+std::string NativeKernelEmitter::threadText() const
+{
+    return isInBlocks() ? "thread + " + blockNames.lane : "thread";
+}
+
+std::string NativeKernelEmitter::activeLanesText() const
+{
+    return isInBlocks() ? Strings::format("lesser({} - {}, laneCount)",
+                                          blockNames.activeThreads,
+                                          blockNames.lane)
+                        : "activeLanes";
+}
+
+std::string NativeKernelEmitter::runParameters() const
+{
+    return Strings::format("Word thread, Word {}",
+                           isInBlocks() ? blockNames.activeThreads : "activeLanes");
+}
+
+void NativeKernelEmitter::declareValue(const std::string& variable,
+                                       ValueType type,
+                                       const NativeExpression& value)
+{
+    if (isInBlocks() && !isConstructing)
+        statements.add({variable, describeType(type), value});
+    else
+        lines().declare(variable, value);
+}
+
+void NativeKernelEmitter::addStore(const NativeExpression& store)
+{
+    if (isInBlocks())
+        statements.add({{}, {}, store});
+    else
+        lines().addStatement(store);
 }
 
 void NativeKernelEmitter::refuse(std::string_view construct)
@@ -933,11 +1051,12 @@ void NativeKernelEmitter::emitDeclare(const Plan::Step& step, const LaneFrame& f
     auto& local = locals[step.slot];
     local.name = names.claim("variable");
     local.frame = &frame;
-    lines().declare(local.name, makeText(value));
+    declareValue(local.name, type, makeText(value));
 }
 
 // A lane outside the frame the variable was declared in never reads it again, so
-// an assignment by the whole of that frame needs no mask.
+// an assignment by the whole of that frame needs no mask. In a block, where a
+// variable is declared again in each loop, it makes a new variable.
 void NativeKernelEmitter::emitAssign(const Plan::Step& step, LaneFrame& frame)
 {
     const auto& variable = localName(step.slot);
@@ -947,6 +1066,13 @@ void NativeKernelEmitter::emitAssign(const Plan::Step& step, LaneFrame& frame)
 
     emitSchedule(step);
     auto value = valueOf(step.value);
+
+    if (isInBlocks())
+    {
+        locals[step.slot].name = names.claim("variable");
+        declareValue(variable, graph.variables()[step.slot], makeText(value));
+        return;
+    }
 
     if (locals[step.slot].frame == &frame)
         lines().assign(variable, makeText(value));
@@ -1303,12 +1429,11 @@ void NativeKernelEmitter::emitStore(const Plan::Step& step, LaneFrame& frame)
     hasStore = true;
 
     if (isAtomic || !isThreadId(step.index))
-        lines().addStatement(
+        addStore(
             {isAtomic ? "atomicStore" : "scatterActive",
              {output, valueAs(step.index, ValueType::UInt), value, maskOf(frame)}});
     else if (frame.isWhole)
-        lines().addStatement(
-            {"storeLanes", {output, "thread", value, "activeLanes"}});
+        addStore({"storeLanes", {output, threadText(), value, activeLanesText()}});
     else
         lines().addStatement(
             {"storeActive", {output, "thread", value, maskOf(frame)}});
@@ -1327,8 +1452,7 @@ void NativeKernelEmitter::emitVectorStore(const Plan::Step& step,
     auto value = valueOf(vector);
     hasStore = true;
     lines().separate();
-    lines().addStatement(
-        {"scatterVector", {buffer(step.slot), elements, value, maskOf(frame)}});
+    addStore({"scatterVector", {buffer(step.slot), elements, value, maskOf(frame)}});
 }
 
 int NativeKernelEmitter::countRecordStores(int at, int end) const
@@ -1527,7 +1651,8 @@ void NativeKernelEmitter::emitComponentwise(int id)
         define(id, wanted, makeVector(id, wanted, components));
 }
 
-// Components too long for a line of their own are variables.
+// Components too long for a line of their own are variables, as are a block's calls
+// of array functions.
 NativeExpression NativeKernelEmitter::makeVector(
     int id, std::string_view operation, const Vector<NativeExpression>& components)
 {
@@ -1537,7 +1662,13 @@ NativeExpression NativeKernelEmitter::makeVector(
     for (const auto& component: components)
         vector.parts.add(component.flat());
 
-    if (lines().canWrap(vector))
+    auto callsArrays =
+        isInBlocks() && !isConstructing
+        && std::ranges::any_of(components,
+                               [](const NativeExpression& component)
+                               { return isArrayFunction(component.callee); });
+
+    if (!callsArrays && lines().canWrap(vector))
         return vector;
 
     auto ofVariables = NativeExpression {type, {}, true};
@@ -1563,7 +1694,7 @@ std::string NativeKernelEmitter::declarePart(int id,
 
     auto part = names.claim(wanted);
     remember(id, part, value, Holder::Variable);
-    lines().declare(part, value);
+    declareValue(part, getElementType(graph.expr(id).type), value);
     return part;
 }
 
@@ -1914,7 +2045,7 @@ void NativeKernelEmitter::emitRead(int id)
             getReader("gatherActive", type),
             {source, argumentAs(id, 0, ValueType::UInt), maskOf(*readingFrame)}};
     else if (isOwnElement)
-        value = {getReader("loadLanes", type), {source, "thread"}};
+        value = {getReader("loadLanes", type), {source, threadText()}};
     else
         value = {getReader("gatherLanes", type),
                  {source, argumentAs(id, 0, ValueType::UInt)}};
@@ -2016,7 +2147,7 @@ bool NativeKernelEmitter::defineAs(int id,
 
     if (!isConstructing)
     {
-        lines().declare(values[id], definition);
+        declareValue(values[id], graph.expr(id).type, definition);
         return true;
     }
 
@@ -2306,7 +2437,7 @@ NativeSourceBlock NativeKernelEmitter::describeStruct() const
     text.append(constructor);
     text.closeBrace();
     text.separate();
-    text.add("void run(Word thread, Word activeLanes) const;");
+    text.add(Strings::format("void run({}) const;", runParameters()));
     text.separate();
     text.append(declarations);
     text.closeBrace(";");
@@ -2317,9 +2448,16 @@ NativeSourceBlock NativeKernelEmitter::describeStruct() const
 NativeSourceBlock NativeKernelEmitter::describeRun() const
 {
     auto text = NativeSourceBlock {0};
-    text.add(Strings::format("void {}::run(Word thread, Word activeLanes) const",
-                             structName()));
+    text.add(
+        Strings::format("void {}::run({}) const", structName(), runParameters()));
     text.openBrace();
+
+    if (isInBlocks())
+    {
+        text.append(runLines);
+        text.closeBrace();
+        return text;
+    }
 
     for (const auto& constant: constants)
         if (constant.usedByRun)
@@ -2357,9 +2495,20 @@ NativeSourceBlock NativeKernelEmitter::describeFunction() const
     text.openBrace();
     text.add("auto threads = takeThreadRow(groups, dispatch, groupWidth);");
     text.separate();
-    text.add("forEachRegister(threads,");
-    text.add("                [&](Word thread, Word activeLanes)");
-    text.add("                { kernel.run(thread, activeLanes); });");
+
+    if (isInBlocks())
+    {
+        text.add(Strings::format("forEachBlock<{}>(threads,", nativeBlockLength));
+        text.add("                  [&](Word thread, Word activeThreads)");
+        text.add("                  { kernel.run(thread, activeThreads); });");
+    }
+    else
+    {
+        text.add("forEachRegister(threads,");
+        text.add("                [&](Word thread, Word activeLanes)");
+        text.add("                { kernel.run(thread, activeLanes); });");
+    }
+
     text.closeBrace();
     text.closeBrace();
 
@@ -2431,7 +2580,17 @@ NativeKernelSource
     if (graph.functionCount() > 0 || graph.usesRayQueries())
         return {{}, "the native kernel generator does not support a function call"};
 
-    return NativeKernelEmitter {graph, plan, name, identityToRegister}.emit();
+    auto emit = [&](RunLength length)
+    {
+        return NativeKernelEmitter {graph, plan, name, identityToRegister, length}
+            .emit();
+    };
+
+    if (runsInBlocks(graph, plan))
+        if (auto source = emit(RunLength::Block); source.isValid())
+            return source;
+
+    return emit(RunLength::Register);
 }
 
 // As long for every identity, so that a name never decides whether lines fit.

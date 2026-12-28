@@ -26,7 +26,6 @@ constexpr std::string_view generatedFunctionNames[] = {
 };
 
 constexpr std::string_view supportNames[] = {
-    "activeLanesAt",
     "applyAtomic",
     "areConsecutiveFrom",
     "assign",
@@ -43,6 +42,8 @@ constexpr std::string_view supportNames[] = {
     "faceForward",
     "forEachActiveLane",
     "forEachAtomic",
+    "forEachBlock",
+    "forEachBlockRegister",
     "forEachRegister",
     "floatsOf",
     "fract",
@@ -60,6 +61,7 @@ constexpr std::string_view supportNames[] = {
     "inverseSqrt",
     "laneCount",
     "leadingLanes",
+    "lesser",
     "loadEachLane",
     "loadLanes",
     "reflect",
@@ -82,6 +84,7 @@ constexpr std::string_view supportNames[] = {
     "uniformInt",
     "uniformUInt",
     "uniformWord",
+    "wholeRegisters",
 };
 
 constexpr std::string_view keywords[] = {

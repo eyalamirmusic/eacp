@@ -1,4 +1,5 @@
 #include "BaselineExecutor.h"
+#include "BenchKernels.h"
 #include "Common.h"
 #include "CountingHeap.h"
 #include "InterpretedExecutor.h"
@@ -305,6 +306,33 @@ auto tNoAllocation =
     check(ran);
     check(allocationsCounted.load() == 0);
     check(releasesCounted.load() == 0);
+};
+
+auto tNoBlockAllocation =
+    test("NativeKernelRegistry/aDispatchCallingArrayFunctionsAllocatesNothing") = []
+{
+    using ExecutorTests::allocationsCounted;
+    using ExecutorTests::countingHeap;
+
+    auto kernel = DampedSineKernel {};
+    auto executor = Executor {kernel};
+    check(executor.usesNativeKernel());
+
+    auto as = makeFloats(elementCount, 1.f);
+    auto bs = makeFloats(elementCount, 2.f);
+    auto output = makeFloats(elementCount, 0.f);
+    auto bindings = Bindings {};
+    bindings.set(kernel.as, as);
+    bindings.set(kernel.bs, bs);
+    bindings.set(kernel.output, output);
+
+    allocationsCounted = 0;
+    countingHeap = true;
+    auto ran = executor.dispatch(bindings, elementCount);
+    countingHeap = false;
+
+    check(ran);
+    check(allocationsCounted.load() == 0);
 };
 #endif
 } // namespace NativeKernelRegistryTests

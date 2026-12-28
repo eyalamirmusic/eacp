@@ -1801,6 +1801,20 @@ one compile. The AVX2 one is registered by the baseline one
 asked, and `findRegisteredNativeKernel(identity).baseline` is the function to
 hand `setNativeKernel` to run the narrower one.
 
+A generated kernel computes one register of threads at a time, or blocks of 128
+threads when it calls `sin`, `cos`, `tan`, `atan`, `atan2`, `tanh`, `exp`,
+`exp2`, `log`, `log2`, `log10` or `pow`: loops over the block's registers with
+ESIMD's array functions between them, the values that cross one kept in arrays
+of at most 16 KB on the stack. Only straight-line code runs in blocks. A kernel
+keeps to registers if it has a branch, a loop or an atomic, if such calls take
+only uniforms and constants, if it reads an output after a store to any output,
+or if it stores to a buffer it reads, unless each thread reads and stores its
+own element alone. Each statement using a buffer's value reads it again unless a
+`var` holds it. `runsInBlocks` (`CpuCompute/NativeKernelBlocks.h`) decides, and
+the results are the same bits either way, also with one buffer bound to several
+outputs. The exception is an input bound to an output's memory, which is
+unsupported ("What it will not tell you").
+
 A kernel the generator refuses is interpreted as before and never fails the
 build, which prints `CPU kernels: 2 generated, 1 interpreted` and lists each
 refused kernel with its reason in `InterpretedKernels.txt` in that directory.
@@ -5530,10 +5544,11 @@ with no contraction, so cross-checks compare within each suite's tolerance.
 Binding the same memory to an input slot and an output slot is unsupported on
 both — the GPU keeps a read hoisted across another slot's store
 (`InPlace/aReadIsNotRefreshedByAnotherSlotsStore`), the CPU re-reads it per
-statement. The CPU is not a race detector either: lockstep with every
-statement evaluated before it commits turns a race inside a group into a
-defined answer, the last lane winning. Across groups, serial groups look
-sequential, a wide batch interleaves its groups by statement — so a different
+statement, except in a generated kernel that runs in blocks, which reads a
+block's inputs ahead of its stores. The CPU is not a race detector either:
+lockstep with every statement evaluated before it commits turns a race inside a
+group into a defined answer, the last lane winning. Across groups, serial groups
+look sequential, a wide batch interleaves its groups by statement — so a different
 `targetBatchLanes` can change a racy kernel's answer — and `dispatchGroups` on
 several threads makes the order as real and as nondeterministic as a GPU's. A
 race-free kernel gives the same bits every way. A barrier under divergent

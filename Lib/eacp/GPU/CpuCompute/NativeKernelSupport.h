@@ -4,11 +4,18 @@
 #include "NativeAtomics.h"
 #include "NativeKernel.h"
 
+#include <ESIMD/ESIMD.h>
 #include <ESIMD/Vector.h>
 #include <ESIMD/VectorMath.h>
 
 #include <array>
 #include <type_traits>
+
+#if defined(__GNUC__) && !defined(__clang__)
+#define EACP_INLINE_CALLS [[gnu::flatten]]
+#else
+#define EACP_INLINE_CALLS
+#endif
 
 // For the sources of native kernels, whose target links ESIMD itself. Internal
 // linkage, since a kernel's file can be compiled for several instruction sets.
@@ -80,20 +87,16 @@ inline ThreadRange takeThreadRow(NativeGroupRange& groups,
             static_cast<Word>(lesser(end, extent))};
 }
 
-// The leading lanes of the register starting at `thread` that are in range.
-inline Word activeLanesAt(Word thread, ThreadRange threads)
-{
-    return lesser(threads.end - thread, laneCount);
-}
-
 // Calls body(thread, activeLanes) for every register of threads in order.
 template <typename Body>
-void forEachRegister(ThreadRange threads, const Body& body)
+EACP_INLINE_CALLS void forEachRegister(ThreadRange threads, const Body& body)
 {
-    constexpr auto blockLength = 4 * laneCount;
     auto thread = threads.begin;
 
-    for (; threads.end - thread >= blockLength; thread += blockLength)
+#if defined(__clang__)
+    constexpr auto unrolledLength = 4 * laneCount;
+
+    for (; threads.end - thread >= unrolledLength; thread += unrolledLength)
     {
         body(thread, laneCount);
         body(thread + laneCount, laneCount);
@@ -102,7 +105,43 @@ void forEachRegister(ThreadRange threads, const Body& body)
     }
 
     for (; thread < threads.end; thread += laneCount)
-        body(thread, activeLanesAt(thread, threads));
+        body(thread, lesser(threads.end - thread, laneCount));
+#else
+    for (; threads.end - thread >= laneCount; thread += laneCount)
+        body(thread, laneCount);
+
+    if (thread < threads.end)
+        body(thread, threads.end - thread);
+#endif
+}
+
+// Calls body(thread, activeThreads) for every block of threads in order.
+template <Word blockLength, typename Body>
+EACP_INLINE_CALLS void forEachBlock(ThreadRange threads, const Body& body)
+{
+    static_assert(blockLength % laneCount == 0);
+
+    for (auto thread = threads.begin; thread < threads.end;)
+    {
+        auto activeThreads = lesser(threads.end - thread, blockLength);
+        body(thread, activeThreads);
+        thread += activeThreads;
+    }
+}
+
+// Calls body(lane) with the first lane of each register of a block, the last one
+// possibly past the active threads in part.
+template <typename Body>
+void forEachBlockRegister(Word activeThreads, const Body& body)
+{
+    for (auto lane = Word {0}; lane < activeThreads; lane += laneCount)
+        body(lane);
+}
+
+// The lanes forEachBlockRegister covers.
+constexpr int wholeRegisters(Word activeThreads)
+{
+    return static_cast<int>((activeThreads + laneCount - 1) / laneCount * laneCount);
 }
 
 inline Word uniformWord(const NativeDispatch& dispatch, int word)
@@ -599,3 +638,5 @@ inline void scatterVector(NativeSlot slot,
 }
 } // namespace
 } // namespace eacp::GPU::CpuCompute::Native
+
+#undef EACP_INLINE_CALLS
