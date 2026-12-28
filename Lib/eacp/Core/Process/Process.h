@@ -46,8 +46,8 @@ struct ProcessOptions
     // Windows only: no console window for a console-subsystem child.
     bool noWindow = false;
 
-    // requestStop() then signals the child's whole group; on Windows the child
-    // starts with Ctrl+C disabled. Ignored when detached.
+    // requestStop() and sendSignal() then reach the child's whole group; on
+    // Windows the child starts with Ctrl+C disabled. Ignored when detached.
     bool newProcessGroup = false;
 
     // terminate(), kill() and destroying the Process before wait() also end
@@ -86,8 +86,8 @@ public:
     bool writeToInput(const std::string& data);
     void closeInput();
 
-    // One thread at a time; isRunning() and requestStop() stay callable from
-    // others meanwhile.
+    // One thread at a time; isRunning(), requestStop() and sendSignal() stay
+    // callable from others meanwhile.
     int wait();
     void terminate();
     void kill();
@@ -95,6 +95,10 @@ public:
     // Returns whether the request was sent. On Windows it needs newProcessGroup
     // and a console shared with this process.
     bool requestStop();
+
+    // POSIX only: returns whether the signal was sent, always false elsewhere.
+    // Not async-signal-safe: call it from a thread, not from a signal handler.
+    bool sendSignal(int signal);
 
     [[nodiscard]] std::string output() const;
     [[nodiscard]] std::string errorOutput() const;
