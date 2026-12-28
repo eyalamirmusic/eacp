@@ -186,6 +186,7 @@ elseif (EMSCRIPTEN)
             App/LoginItem-Linux.cpp
             App/MediaPicker-Default.cpp
             App/ScreenAwake-Web.cpp
+            Platform/MachineUsage-Default.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Web.cpp
             Plugins/ModuleInfo-Web.cpp

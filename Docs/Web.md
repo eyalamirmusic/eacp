@@ -61,9 +61,9 @@ what builds is what needs no 2D tier and no socket of its own: the
 three `Apps/Web` examples written for the browser, `HelloLoop`,
 `HelloNetwork` and `HelloInput` (a window on a canvas printing the pointer,
 wheel and key events its view receives; it never exits, so it has no ctest
-entry, and `HelloInput-run` is how to try it), and five examples of every
-platform, unchanged — `Console`,
-`ZipDemo` and `OnlineResourceDemo` from `Apps/Console`, `Http` and `BasicHttp`
+entry, and `HelloInput-run` is how to try it), and six examples of every
+platform, unchanged — `Console`, `ZipDemo`, `OnlineResourceDemo` and
+`MachineUsage` from `Apps/Console`, `Http` and `BasicHttp`
 from `Apps/Network` — and the `Apps/GPU` examples that paint no 2D
 overlay: `Triangle`, `TriangleGen`, `RotatingTriangle`, `Teapot`,
 `ComputeParticles`, `ComputeImage`, `Paths`, `PathCoverage`, `Texture`,

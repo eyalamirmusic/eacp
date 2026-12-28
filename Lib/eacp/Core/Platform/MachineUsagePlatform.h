@@ -1,9 +1,11 @@
 #pragma once
 
+#include "../Utils/Time.h"
 #include "MachineUsage.h"
 
 namespace eacp::Platform::Detail
 {
+// Summed over every core.
 struct SystemCpuTicks
 {
     std::uint64_t busy = 0;
@@ -12,21 +14,22 @@ struct SystemCpuTicks
 
 struct CpuTimes
 {
-    std::int64_t wallNanoseconds = 0;
-    std::int64_t processCpuNanoseconds = 0;
-    std::optional<SystemCpuTicks> system;
+    Time::Instant readAt;
+    std::optional<Time::Nanoseconds> process = std::nullopt;
+    std::optional<SystemCpuTicks> system = std::nullopt;
 };
 
-// A 32-bit counter that wraps, widened to 64 bits: the widened value so far
-// plus how far the counter moved since its previous reading, modulo 2^32.
+// Right across one wrap; two between readings count as one.
 std::uint64_t advanceWrappingCounter(std::uint64_t widened,
                                      std::uint32_t previous,
                                      std::uint32_t current);
 
-std::int64_t readProcessCpuNanoseconds();
-
-// Empty where the system will not say.
+std::optional<Time::Nanoseconds> readProcessCpuTime();
 std::optional<SystemCpuTicks> readSystemCpuTicks();
 
 CpuLoad calculateCpuLoad(const CpuTimes& earlier, const CpuTimes& later);
+
+// Where the next load is measured from: current, but previous for a reading
+// that failed or, for the process, that no time separates from it.
+CpuTimes nextStartingTimes(const CpuTimes& previous, const CpuTimes& current);
 } // namespace eacp::Platform::Detail

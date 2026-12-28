@@ -1,85 +1,115 @@
+#include <Gallery/Demo.h>
 #include <eacp/Core/App/Args.h>
 #include <eacp/Core/Core.h>
 #include <eacp/Core/Platform/MachineUsage.h>
-#include <eacp/Core/Utils/Format.h>
 
 #include <atomic>
 
+// Logs this process's and the machine's CPU and memory once a second, to be
+// read beside top, Activity Monitor or Task Manager.
+namespace MachineUsageDemo
+{
 using namespace eacp;
 
-// Prints this process's and the machine's CPU and memory once a second, to be
-// read beside top, Activity Monitor or Task Manager, for --seconds or until
-// Ctrl-C.
 namespace
 {
-constexpr auto bytesPerMebibyte = std::uint64_t {1024 * 1024};
-constexpr auto percent = 100.0;
-constexpr auto sampleInterval = Time::MS {1000};
+constexpr auto unavailable = "unavailable";
 
-std::atomic<bool> keepBurning {true};
-
-std::string describeSystemFraction(const std::optional<double>& fraction)
+struct Options
 {
+    int busyThreads = 0;
+    int seconds = 0;
+};
+
+std::string describeMebibytes(std::optional<std::uint64_t> bytes)
+{
+    constexpr auto bytesPerMebibyte = std::uint64_t {1024 * 1024};
+
+    if (!bytes)
+        return unavailable;
+
+    return Strings::format("{} MiB", *bytes / bytesPerMebibyte);
+}
+
+std::string describeCores(std::optional<double> cores)
+{
+    if (!cores)
+        return unavailable;
+
+    return Strings::format("{:.2f} cores", *cores);
+}
+
+std::string describePercentage(std::optional<double> fraction)
+{
+    constexpr auto percent = 100.0;
+
     if (!fraction)
-        return "unknown";
+        return unavailable;
 
     return Strings::format("{:.1f}%", *fraction * percent);
 }
-
-void printReadings(Platform::CpuLoadMeter& meter)
-{
-    const auto load = meter.measureSinceLastCall();
-    const auto memory = Platform::getMemoryUsage();
-
-    Console::print(Strings::format(
-        "process {:.2f} cores, {} MiB | machine {} busy, {} of {} MiB used",
-        load.processCores,
-        memory.processBytes / bytesPerMebibyte,
-        describeSystemFraction(load.systemFraction),
-        memory.systemUsedBytes / bytesPerMebibyte,
-        memory.systemTotalBytes / bytesPerMebibyte));
-}
-
-void burnOneCore()
-{
-    while (keepBurning.load(std::memory_order_relaxed))
-    {
-    }
-}
-
-int printReadingsEverySecond()
-{
-    auto busyThreadCount = 0;
-    auto secondsToRun = 0;
-
-    auto cli =
-        Args::Parser {"MachineUsage", "Prints CPU and memory use once a second."};
-    cli.option("--busy-threads", busyThreadCount, "threads to keep spinning");
-    cli.option("--seconds", secondsToRun, "seconds to run for; 0 runs until Ctrl-C");
-
-    if (auto code = cli.exitCodeFor(cli.parse()))
-        return *code;
-
-    auto busyThreads = Vector<Threads::Thread> {};
-
-    for (auto index = 0; index < busyThreadCount; ++index)
-        busyThreads.create(burnOneCore);
-
-    auto meter = Platform::CpuLoadMeter {};
-
-    for (auto elapsedSeconds = 0; secondsToRun == 0 || elapsedSeconds < secondsToRun;
-         ++elapsedSeconds)
-    {
-        Time::sleep(sampleInterval);
-        printReadings(meter);
-    }
-
-    keepBurning = false;
-    return 0;
-}
 } // namespace
 
-int main(int argc, char* argv[])
+struct App
 {
-    return Apps::runConsole(argc, argv, printReadingsEverySecond);
+    explicit App(const Options& optionsToUse)
+        : options(optionsToUse)
+    {
+        if (!Platform::hasThreads())
+            return;
+
+        for (auto index = 0; index < options.busyThreads; ++index)
+            busyThreads.create([this] { burnOneCore(); });
+    }
+
+    ~App() { keepBurning = false; }
+
+    void burnOneCore() const
+    {
+        while (keepBurning)
+            Threads::spinPause();
+    }
+
+    void update()
+    {
+        const auto load = meter.measureSinceLastCall();
+        const auto memory = Platform::getMemoryUsage();
+
+        LOGF("process: CPU {}, memory {} | machine: CPU {}, memory {} of {}",
+             describeCores(load.processCores),
+             describeMebibytes(memory.processBytes),
+             describePercentage(load.systemFraction),
+             describeMebibytes(memory.systemUsedBytes),
+             describeMebibytes(memory.systemTotalBytes));
+
+        ++elapsedSeconds;
+
+        if (elapsedSeconds == options.seconds)
+            Apps::quit();
+    }
+
+    Options options;
+    int elapsedSeconds = 0;
+    std::atomic<bool> keepBurning {true};
+    Vector<Threads::Thread> busyThreads;
+    Platform::CpuLoadMeter meter;
+    Threads::Timer timer {[this] { update(); }, 1};
+};
+} // namespace MachineUsageDemo
+
+EACP_DEMO(MachineUsage)
+{
+    auto options = Options {};
+
+    auto cli =
+        Args::Parser {"MachineUsage", "Logs CPU and memory use once a second."};
+    cli.option("--busy-threads", options.busyThreads, "threads to keep spinning")
+        .atLeast(0);
+    cli.option("--seconds", options.seconds, "seconds to run for; 0 never quits")
+        .atLeast(0);
+
+    if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
+        return *code;
+
+    return Apps::run<App>(options);
 }

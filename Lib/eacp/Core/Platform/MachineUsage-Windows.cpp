@@ -16,20 +16,34 @@ std::uint64_t readFileTimeTicks(const FILETIME& time)
     return (high << bitsInLowDateTime) | time.dwLowDateTime;
 }
 
-// Task Manager's "Memory" column.
-std::uint64_t readPrivateWorkingSetBytes()
+template <typename Counters>
+std::optional<Counters> readMemoryCounters()
 {
-    auto counters = PROCESS_MEMORY_COUNTERS_EX2 {};
+    auto counters = Counters {};
     auto* countersOut = reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters);
 
     if (!GetProcessMemoryInfo(GetCurrentProcess(), countersOut, sizeof(counters)))
-        return 0;
+        return {};
 
-    return counters.PrivateWorkingSetSize;
+    return counters;
+}
+
+// Task Manager's "Memory" column, which Windows reports from the 22H2 updates
+// of September 2023 on. Before them, the whole working set: the same resident
+// memory plus the pages shared with other processes, DLL code among them.
+std::optional<std::uint64_t> readProcessBytes()
+{
+    if (const auto counters = readMemoryCounters<PROCESS_MEMORY_COUNTERS_EX2>())
+        return counters->PrivateWorkingSetSize;
+
+    if (const auto counters = readMemoryCounters<PROCESS_MEMORY_COUNTERS>())
+        return counters->WorkingSetSize;
+
+    return {};
 }
 } // namespace
 
-std::int64_t Detail::readProcessCpuNanoseconds()
+std::optional<Time::Nanoseconds> Detail::readProcessCpuTime()
 {
     constexpr auto nanosecondsPerFileTimeTick = std::int64_t {100};
 
@@ -39,37 +53,37 @@ std::int64_t Detail::readProcessCpuNanoseconds()
     auto user = FILETIME {};
 
     if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user))
-        return 0;
+        return {};
 
     const auto ticks = static_cast<std::int64_t>(readFileTimeTicks(kernel)
                                                  + readFileTimeTicks(user));
-    return ticks * nanosecondsPerFileTimeTick;
+    return Time::Nanoseconds {ticks * nanosecondsPerFileTimeTick};
 }
 
-// Kernel time includes idle time.
 std::optional<Detail::SystemCpuTicks> Detail::readSystemCpuTicks()
 {
     auto idle = FILETIME {};
-    auto kernel = FILETIME {};
+    auto kernelAndIdle = FILETIME {};
     auto user = FILETIME {};
 
-    if (!GetSystemTimes(&idle, &kernel, &user))
+    if (!GetSystemTimes(&idle, &kernelAndIdle, &user))
         return {};
 
-    const auto total = readFileTimeTicks(kernel) + readFileTimeTicks(user);
+    const auto total = readFileTimeTicks(kernelAndIdle) + readFileTimeTicks(user);
     return SystemCpuTicks {.busy = total - readFileTimeTicks(idle), .total = total};
 }
 
 MemoryUsage getMemoryUsage()
 {
+    auto usage = MemoryUsage {.processBytes = readProcessBytes()};
+
     auto status = MEMORYSTATUSEX {};
     status.dwLength = sizeof(status);
-    auto usage = MemoryUsage {.processBytes = readPrivateWorkingSetBytes()};
 
     if (GlobalMemoryStatusEx(&status))
     {
-        usage.systemTotalBytes = status.ullTotalPhys;
         usage.systemUsedBytes = status.ullTotalPhys - status.ullAvailPhys;
+        usage.systemTotalBytes = status.ullTotalPhys;
     }
 
     return usage;

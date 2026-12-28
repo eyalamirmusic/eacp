@@ -21,4 +21,9 @@ eacp_add_demo(OnlineResourceDemo CONSOLE NESTED_PUMP
         LINKS eacp-network
         DESCRIPTION "Fetches one file once through OnlineResource, blocking in its body.")
 
-add_subdirectory(MachineUsage)
+# Runs until stopped unless given --seconds. The web reports no figures.
+eacp_add_demo(MachineUsage CONSOLE
+        SOURCES MachineUsage/Main.cpp
+        LINKS eacp-core
+        DISPLAY_NAME "Machine Usage"
+        DESCRIPTION "This process's and the machine's CPU and memory, once a second.")
