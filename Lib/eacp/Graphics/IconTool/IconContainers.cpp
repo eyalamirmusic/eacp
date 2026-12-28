@@ -79,9 +79,8 @@ void writeIcns(const Image& src, const FilePath& out)
         Chunk {512, "ic09"},
         Chunk {256, "ic08"},
         Chunk {128, "ic07"},
-        Chunk {64, "icp6"},
-        Chunk {32, "icp5"},
-        Chunk {16, "icp4"},
+        Chunk {64, "ic12"},
+        Chunk {32, "ic11"},
     };
 
     const auto limit = maxDimension(src);
@@ -89,7 +88,7 @@ void writeIcns(const Image& src, const FilePath& out)
     Bytes body;
     for (const auto& chunk: chunks)
     {
-        if (!keepSize(chunk.size, limit, 16))
+        if (!keepSize(chunk.size, limit, 32))
             continue;
 
         const auto png = pngFrame(src, chunk.size);
