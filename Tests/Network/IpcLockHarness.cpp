@@ -12,6 +12,8 @@
 //   IpcLockHarness <name> try
 //   IpcLockHarness <name> wait <milliseconds>
 //   IpcLockHarness <name> hold <milliseconds>
+//
+// A trailing "shared" takes the lock in LockMode::Shared.
 namespace
 {
 constexpr auto acquired = 0;
@@ -27,6 +29,9 @@ int main(int argc, char** argv)
     auto name = std::string {argv[1]};
     auto mode = std::string {argv[2]};
     auto milliseconds = argc > 3 ? std::atoi(argv[3]) : 0;
+    auto lockMode = std::string {argv[argc - 1]} == "shared"
+                        ? eacp::IPC::LockMode::Shared
+                        : eacp::IPC::LockMode::Exclusive;
 
     try
     {
@@ -34,19 +39,20 @@ int main(int argc, char** argv)
 
         if (mode == "try")
         {
-            auto guard = eacp::IPC::ScopedLock {lock};
+            auto guard = eacp::IPC::ScopedLock {lock, lockMode};
             return guard ? acquired : contended;
         }
 
         if (mode == "wait")
         {
-            auto guard = eacp::IPC::ScopedLock {lock, eacp::Time::MS {milliseconds}};
+            auto guard = eacp::IPC::ScopedLock {
+                lock, eacp::Time::MS {milliseconds}, lockMode};
             return guard ? acquired : contended;
         }
 
         if (mode == "hold")
         {
-            auto guard = eacp::IPC::ScopedLock {lock};
+            auto guard = eacp::IPC::ScopedLock {lock, lockMode};
 
             if (!guard)
                 return contended;

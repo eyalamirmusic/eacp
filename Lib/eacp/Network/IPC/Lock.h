@@ -12,8 +12,17 @@ struct Error : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
-// Shared by this user's processes and threads; not recursive. Hold it with
-// ScopedLock. The kernel releases it when the holder exits or crashes.
+// Any number of Shared holders or one Exclusive. Not fair: overlapping Shared
+// holders can keep an Exclusive one waiting indefinitely.
+enum class LockMode
+{
+    Exclusive,
+    Shared
+};
+
+// Spans this user's processes and threads; not recursive, no upgrade between
+// modes. Hold it with ScopedLock. The kernel releases it when the holder exits
+// or crashes.
 class Lock
 {
 public:
@@ -31,8 +40,8 @@ public:
 private:
     friend class ScopedLock;
 
-    bool tryAcquire();
-    bool tryAcquire(Time::MS timeout);
+    bool tryAcquire(LockMode mode);
+    bool tryAcquire(Time::MS timeout, LockMode mode);
     void release();
 
     struct Impl;
@@ -44,10 +53,12 @@ private:
 class ScopedLock
 {
 public:
-    explicit ScopedLock(Lock& lockToUse);
+    explicit ScopedLock(Lock& lockToUse, LockMode mode = LockMode::Exclusive);
 
     // Polls until timeout elapses.
-    ScopedLock(Lock& lockToUse, Time::MS timeout);
+    ScopedLock(Lock& lockToUse,
+               Time::MS timeout,
+               LockMode mode = LockMode::Exclusive);
 
     ~ScopedLock();
 

@@ -28,16 +28,15 @@ NativeFile lockFileOpen(const FilePath& path)
     return (NativeFile) (std::intptr_t) handle;
 }
 
-bool lockFileTryLock(NativeFile file)
+bool lockFileTryLock(NativeFile file, LockMode mode)
 {
     auto overlapped = OVERLAPPED {};
+    auto flags = DWORD {LOCKFILE_FAIL_IMMEDIATELY};
 
-    if (::LockFileEx((HANDLE) file,
-                     LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                     0,
-                     MAXDWORD,
-                     MAXDWORD,
-                     &overlapped))
+    if (mode == LockMode::Exclusive)
+        flags |= LOCKFILE_EXCLUSIVE_LOCK;
+
+    if (::LockFileEx((HANDLE) file, flags, 0, MAXDWORD, MAXDWORD, &overlapped))
         return true;
 
     if (::GetLastError() == ERROR_LOCK_VIOLATION)

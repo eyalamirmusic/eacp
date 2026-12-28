@@ -29,9 +29,11 @@ NativeFile lockFileOpen(const FilePath& path)
     return fd;
 }
 
-bool lockFileTryLock(NativeFile file)
+bool lockFileTryLock(NativeFile file, LockMode mode)
 {
-    while (::flock((int) file, LOCK_EX | LOCK_NB) != 0)
+    auto operation = mode == LockMode::Shared ? LOCK_SH : LOCK_EX;
+
+    while (::flock((int) file, operation | LOCK_NB) != 0)
     {
         if (Posix::wouldBlock(errno))
             return false;
