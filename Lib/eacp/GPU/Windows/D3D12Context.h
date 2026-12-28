@@ -89,7 +89,6 @@ struct DescriptorSlot
 // around each one that is set.
 struct DriverQuirks
 {
-    bool noDepthResolve = false;
     bool noBoxedTextureCopy = false;
 
     // Device::supportsPerBindSamplers is false when set.

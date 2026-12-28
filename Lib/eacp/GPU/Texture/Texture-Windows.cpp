@@ -746,10 +746,8 @@ struct Texture::Native
         desc.DepthOrArraySize = static_cast<UINT16>(shape.slices());
         desc.MipLevels = static_cast<UINT16>(levels);
         const auto multisampled = data.sampleCount > 1;
-        const auto readByShader =
-            !multisampled || getD3D12Shared().getDriverQuirks().noDepthResolve;
 
-        desc.Format = depthResourceFormat(withStencil, sampleable && readByShader);
+        desc.Format = depthResourceFormat(withStencil, sampleable);
         desc.SampleDesc.Count = static_cast<UINT>(data.sampleCount);
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
 
@@ -800,17 +798,15 @@ struct Texture::Native
         if (!sampleable)
             return;
 
-        if (multisampled && !createResolvedDepthBuffer(withStencil))
-            return;
-
-        if (multisampled && getD3D12Shared().getDriverQuirks().noDepthResolve
-            && !createShaderResolveViews(withStencil))
+        if (multisampled
+            && (!createResolvedDepthBuffer(withStencil)
+                || !createDepthResolveViews(withStencil)))
             return;
 
         createDepthShaderResourceView(withStencil);
     }
 
-    bool createShaderResolveViews(bool withStencil)
+    bool createDepthResolveViews(bool withStencil)
     {
         D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;

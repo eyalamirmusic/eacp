@@ -179,8 +179,6 @@ DXGI_FORMAT depthResourceFormat(bool withStencil, bool sampleable);
 
 DXGI_FORMAT depthShaderResourceFormat(bool withStencil);
 
-DXGI_FORMAT depthResolveFormat(bool withStencil);
-
 D3D12_CLEAR_FLAGS depthClearFlags(bool withStencil);
 
 // Made the first time a pass names that image and kept for the texture's life.
@@ -233,7 +231,7 @@ struct D3D12TextureData
     winrt::com_ptr<ID3D12Resource> resolvedDepthResource;
     D3D12_RESOURCE_STATES msaaDepthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 
-    // Set only under DriverQuirks::noDepthResolve.
+    // Set only on a multisampled target with sampleableDepth.
     DescriptorSlot msaaDepthSrv;
     winrt::com_ptr<ID3D12DescriptorHeap> resolvedDsvHeap;
     D3D12_CPU_DESCRIPTOR_HANDLE resolvedDsv = {};
@@ -376,7 +374,7 @@ void transition(ID3D12GraphicsCommandList* list,
                 D3D12_RESOURCE_STATES before,
                 D3D12_RESOURCE_STATES after);
 
-void resolveDepthWithShader(CommandContext& commands, D3D12TextureData& texture);
+void resolveDepthToFirstSample(CommandContext& commands, D3D12TextureData& texture);
 
 // At the end of every pass. Leaves the target in RESOLVE_DEST, tracked by
 // `state`.
