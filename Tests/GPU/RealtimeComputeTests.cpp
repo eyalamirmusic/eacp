@@ -2,7 +2,11 @@
 
 #include "../Realtime/GainCompute.h"
 
+#include <eacp/TestSupport/ThreadCpuTime.h>
+
 #include <algorithm>
+#include <chrono>
+#include <optional>
 #include <stdexcept>
 
 using namespace nano;
@@ -52,6 +56,36 @@ struct TableKernel final : ComputeProgram
     EACP_SHADER(input, table, output, scale)
 };
 
+struct SlowGainKernel final : ComputeProgram
+{
+    SlowGainKernel() { compile(); }
+
+    void define() override
+    {
+        constexpr auto iterations = 500000;
+
+        auto id = threadId();
+        auto total = var(0.f);
+        auto i = var(0);
+
+        loop(i < iterations,
+             [&]
+             {
+                 total += sin(toFloat(id + toUInt(i)));
+                 i += 1;
+             });
+
+        write(output, id, input[id] * scale + total);
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    Uniform<Float> scale;
+
+    EACP_SHADER(input, output, scale)
+};
+
+using SlowCompute = RealtimeCompute<SlowGainKernel, GainParameters>;
 using RampCompute = RealtimeCompute<RampKernel, GainParameters>;
 using TableCompute = RealtimeCompute<TableKernel, GainParameters>;
 
@@ -116,6 +150,26 @@ auto tNextBlock = test("RealtimeCompute/answersWithTheBlockBefore") = []
     check(compute.missedBlocks() == 0);
 };
 
+auto tFreshFinished = test("RealtimeCompute/tellsWhenAFreshResultWasFinished") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto compute = GainCompute {nextBlockOptions(), gainSetup()};
+    auto caller = Caller {};
+    check(waitUntilSettled(compute));
+
+    const auto sent = Time::Instant::now();
+    caller.process(compute, 0);
+    check(!compute.lastFreshFinished());
+    check(waitUntilSettled(compute));
+    const auto settled = Time::Instant::now();
+
+    check(caller.process(compute, 1) == HandOffResult::Fresh);
+    const auto finished = compute.lastFreshFinished();
+    check(finished && *finished > sent && *finished <= settled);
+};
+
 auto tSameBlock = test("RealtimeCompute/answersInTheSameBlock") = []
 {
     if (!hasDevice())
@@ -130,6 +184,73 @@ auto tSameBlock = test("RealtimeCompute/answersInTheSameBlock") = []
         check(caller.process(compute, block) == HandOffResult::Fresh);
         check(caller.output == scaledRamp(block, scaleOf(block)));
     }
+};
+
+struct WorkerTimes
+{
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+
+    void noteBlock()
+    {
+        const auto cpuTime = Testing::threadCpuTime();
+
+        if (!cpuTime)
+            return;
+
+        if (!cpuAtFirstBlock)
+        {
+            cpuAtFirstBlock = *cpuTime;
+            sinceFirstBlock.restart();
+        }
+
+        cpuMs = Milliseconds {*cpuTime - *cpuAtFirstBlock}.count();
+        elapsedMs = sinceFirstBlock.elapsedMilliseconds();
+    }
+
+    std::optional<std::chrono::nanoseconds> cpuAtFirstBlock;
+    Time::Stopwatch sinceFirstBlock;
+    double cpuMs = 0.0;
+    double elapsedMs = 0.0;
+};
+
+SlowCompute::Setup timedSlowSetup(WorkerTimes& times)
+{
+    return {.makeBuffers =
+                [](RealtimeComputeBuffers& buffers, SlowGainKernel& kernel)
+            {
+                kernel.input = buffers.make(blockBytes);
+                kernel.output = buffers.make(blockBytes);
+            },
+            .setParameters =
+                [&times](SlowGainKernel& kernel, const GainParameters& parameters)
+            {
+                kernel.scale = parameters.scale;
+                times.noteBlock();
+            },
+            .input = &SlowGainKernel::input,
+            .output = &SlowGainKernel::output};
+}
+
+auto tWorkerSleeps = test("RealtimeCompute/workerSleepsWhileTheGpuWorks") = []
+{
+    if (!PreparedCompute::isSupported(Device::shared()))
+        return;
+
+    constexpr auto slowBlocks = 16;
+    constexpr auto mostCpuShare = 0.25;
+    auto times = WorkerTimes {};
+
+    {
+        auto compute = SlowCompute {sameBlockOptions(), timedSlowSetup(times)};
+        auto caller = Caller {};
+        check(waitUntilSettled(compute));
+        checkTookTheBestPath(compute);
+
+        for (auto block = 0; block < slowBlocks; ++block)
+            check(caller.process(compute, block) == HandOffResult::Fresh);
+    }
+
+    check(times.cpuMs <= times.elapsedMs * mostCpuShare);
 };
 
 auto tNoInput = test("RealtimeCompute/runsAKernelWithoutInput") = []

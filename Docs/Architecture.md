@@ -736,8 +736,10 @@ directly.
   another block. The processor is made, called and destroyed on the worker,
   whose `ThreadOptions` are `options.thread`; until it is made (`isReady()`)
   the policy answers. An idle worker spins for `workerSpin`, then sleeps until
-  the caller wakes it through an atomic's `notify_one`. `exchange()` is for one
-  thread, the queries for any, and the destructor joins the worker after the
+  the caller wakes it through an atomic's `notify_one`. `lastFreshFinished()` is
+  when the worker finished the output of the last `Fresh` result, stamped on the
+  worker and carried with the result. `exchange()` and it are for one thread, the
+  other queries for any, and the destructor joins the worker after the
   block it is on, abandoning the queued ones. Where `Platform::hasThreads()` is
   false the worker never starts and the policy answers every block.
   `Tests/Realtime/RealtimeHandOffTests.cpp` holds the calling thread to no heap

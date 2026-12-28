@@ -647,6 +647,9 @@ the code the demos share is `eacp-gallery` (`Apps/Gallery`), which nothing in
   `SHADERS` are its `eacp_add_precompiled_shaders` sources: every `SHADERS`
   of one module goes into one call on its `Gallery-<Module>` library, made
   once the module's directory is done (`RotatingTriangle` and `Compute`).
+  `CPU_KERNELS` beside them also generates C++ for that demo's compute kernels,
+  as the flag of `eacp_add_precompiled_shaders` does, into the same library
+  (`ComputeBackends`).
   Every other demo's shaders, declared by no set, compile at run time without
   a word; only a declared shader's missing blob is logged
   ([GPU README](../Lib/eacp/GPU/README.md), "Precompiled shaders"). `X11`

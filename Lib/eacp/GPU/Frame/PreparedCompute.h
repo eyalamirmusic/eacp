@@ -50,7 +50,7 @@ public:
     // Whether the last submission ended in a GPU error; false while in flight.
     bool failed() const;
 
-    // Blocks, so not for a realtime thread.
+    // Sleeps until nothing is in flight, so not for an audio callback.
     void wait();
 
     // The bytes the captured binding covers, valid as long as this is. Touch

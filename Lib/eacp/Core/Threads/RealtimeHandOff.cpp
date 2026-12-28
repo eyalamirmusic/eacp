@@ -21,6 +21,7 @@ struct HandOffRequestHeader
 struct HandOffResultHeader
 {
     std::uint64_t sequence = 0;
+    Time::Instant finished;
     bool succeeded = false;
 };
 
@@ -203,6 +204,11 @@ bool RealtimeHandOff::isReady() const noexcept
     return ready.load(std::memory_order_acquire);
 }
 
+std::optional<Time::Instant> RealtimeHandOff::lastFreshFinished() const noexcept
+{
+    return freshFinished;
+}
+
 std::uint64_t RealtimeHandOff::missedBlocks() const noexcept
 {
     return missed.load(std::memory_order_relaxed);
@@ -298,6 +304,7 @@ bool RealtimeHandOff::takeDueResult(Span<std::uint8_t> output) noexcept
     {
         auto result = record.subspan(handOffPayloadOffset, options.outputBytes);
         handOffCopyPadded(result, output);
+        freshFinished = header.finished;
 
         if (options.onMiss == HandOffMiss::RepeatLast)
             handOffCopyPadded(result, lastFresh);
@@ -469,6 +476,7 @@ void RealtimeHandOff::processNext(const Processor& process)
     auto header = HandOffResultHeader {};
     header.sequence = handOffReadHeader<HandOffRequestHeader>(request).sequence;
     header.succeeded = handOffProcess(process, block);
+    header.finished = Time::Instant::now();
     handOffWriteHeader(result, header);
 
     requests.commitRead();

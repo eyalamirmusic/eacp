@@ -151,6 +151,12 @@ bool NativeSourceBlock::fitsColumns() const
         lines, [](const std::string& line) { return fitsAt(0, line); });
 }
 
+bool NativeSourceBlock::names(std::string_view identifier) const
+{
+    return std::ranges::any_of(
+        lines, [&](const std::string& line) { return hasWord(line, identifier); });
+}
+
 std::string NativeSourceBlock::text() const
 {
     return Strings::join(lines, "\n") + "\n";

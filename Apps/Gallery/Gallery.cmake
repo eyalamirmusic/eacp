@@ -254,10 +254,24 @@ function(eacp_precompile_gallery_shaders library)
     eacp_add_precompiled_shaders(${library} SOURCES ${sources})
 endfunction()
 
+# A CPU_KERNELS demo's SHADERS, in its module library's one CPU kernel
+# generator: the first such demo makes it and the others join it.
+function(eacp_gallery_add_cpu_kernels library)
+    if (NOT EACP_PRECOMPILE_SHADERS)
+        return()
+    endif ()
+
+    if (TARGET ${library}-cpu-kernel-generator)
+        target_sources(${library}-cpu-kernel-generator PRIVATE ${ARGN})
+    else ()
+        eacp_add_cpu_kernels(${library} SOURCES ${ARGN})
+    endif ()
+endfunction()
+
 # eacp_add_demo(<demo> SOURCES <files>... [CONSOLE] [NESTED_PUMP] [X11]
 #               [WEB_THREADS] [MODULE <module>] [LINKS <targets>...]
-#               [SHADERS <shader TUs>...] [DESCRIPTION <text>] [ICON <png>]
-#               [DISPLAY_NAME <name>]
+#               [SHADERS <shader TUs>... [CPU_KERNELS]]
+#               [DESCRIPTION <text>] [ICON <png>] [DISPLAY_NAME <name>]
 #               [BUNDLE_ID <id>] [ORIENTATION <orientation>...]
 #               [PERMISSIONS <name>...]
 #               [PLIST <key> [ARRAY] [INTEGER] <value>...])
@@ -274,6 +288,8 @@ endfunction()
 # library together with every other SHADERS of that module once the module's
 # directory is done; the gallery then has every demo report each shader it
 # compiles at run time as a precompiled one missing, once per shader.
+# CPU_KERNELS also compiles its SHADERS' compute kernels as C++ for the CPU
+# backend (eacp_add_cpu_kernels), and no other demo's.
 # DESCRIPTION is what the launcher, --list and the web gallery show. ICON,
 # DISPLAY_NAME, BUNDLE_ID, ORIENTATION and PERMISSIONS are the app's on
 # Android and iOS (eacp_add_app's), where every demo is an app of its own; a
@@ -292,7 +308,8 @@ endfunction()
 # demos may give the same key only with the same value.
 function(eacp_add_demo demo)
     # PARSE_ARGV keeps a quoted list in PLIST one value, as an array.
-    cmake_parse_arguments(PARSE_ARGV 1 DEMO "CONSOLE;NESTED_PUMP;X11;WEB_THREADS"
+    cmake_parse_arguments(PARSE_ARGV 1 DEMO
+            "CONSOLE;NESTED_PUMP;X11;WEB_THREADS;CPU_KERNELS"
             "MODULE;DESCRIPTION;ICON;DISPLAY_NAME;BUNDLE_ID"
             "SOURCES;LINKS;SHADERS;PLIST;PERMISSIONS;ORIENTATION")
 
@@ -303,6 +320,16 @@ function(eacp_add_demo demo)
     if (DEMO_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "eacp_add_demo(${demo}): unknown arguments "
                 "${DEMO_UNPARSED_ARGUMENTS}")
+    endif ()
+
+    if (DEMO_CPU_KERNELS AND NOT DEMO_SHADERS)
+        message(FATAL_ERROR "eacp_add_demo(${demo}): CPU_KERNELS needs SHADERS")
+    endif ()
+
+    set(cpu_kernels "")
+
+    if (DEMO_CPU_KERNELS)
+        set(cpu_kernels CPU_KERNELS)
     endif ()
 
     get_property(taken GLOBAL PROPERTY EACP_DEMO_${demo}_MODULE SET)
@@ -363,7 +390,8 @@ function(eacp_add_demo demo)
         endif ()
 
         if (DEMO_SHADERS)
-            eacp_add_precompiled_shaders(${demo} SOURCES ${DEMO_SHADERS})
+            eacp_add_precompiled_shaders(${demo} SOURCES ${DEMO_SHADERS}
+                    ${cpu_kernels})
         endif ()
 
         return()
@@ -376,6 +404,10 @@ function(eacp_add_demo demo)
 
     if (DEMO_SHADERS)
         eacp_gallery_add_shaders(${library} ${DEMO_SHADERS})
+    endif ()
+
+    if (DEMO_CPU_KERNELS)
+        eacp_gallery_add_cpu_kernels(${library} ${DEMO_SHADERS})
     endif ()
 
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_TARGET ${library})
@@ -408,7 +440,7 @@ function(eacp_add_threaded_web_demo demo flags)
     eacp_demo_app_settings(${app} "${DEMO_CONSOLE}")
 
     if (DEMO_SHADERS)
-        eacp_add_precompiled_shaders(${app} SOURCES ${DEMO_SHADERS})
+        eacp_add_precompiled_shaders(${app} SOURCES ${DEMO_SHADERS} ${cpu_kernels})
     endif ()
 
     set_property(GLOBAL PROPERTY EACP_DEMO_${demo}_WEB_THREADS_TARGET ${app})

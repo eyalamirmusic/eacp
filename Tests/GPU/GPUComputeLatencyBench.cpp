@@ -3,6 +3,7 @@
 #include <eacp/Core/Threads/Thread.h>
 #include <eacp/Core/Utils/Time.h>
 #include <eacp/GPU/GPU.h>
+#include <eacp/TestSupport/ThreadCpuTime.h>
 
 #include <atomic>
 #include <chrono>
@@ -212,7 +213,10 @@ RealtimeComputeOptions handOffOptions(HandOffMode mode,
     return options;
 }
 
-ScaleCompute::Setup scaleSetup(int frames)
+// The hand-off worker's CPU time, as of the last block it took.
+using WorkerCpuTime = std::atomic<std::chrono::nanoseconds>;
+
+ScaleCompute::Setup scaleSetup(int frames, WorkerCpuTime& workerCpuTime)
 {
     const auto bytes = (std::int64_t) sizeof(float) * frames;
 
@@ -223,8 +227,13 @@ ScaleCompute::Setup scaleSetup(int frames)
             kernel.input = buffers.make(bytes);
             kernel.output = buffers.make(bytes);
         },
-        .setParameters = [](ScaleKernel& kernel, const ScaleParameters& parameters)
-        { kernel.gain = parameters.gain; },
+        .setParameters =
+            [&workerCpuTime](ScaleKernel& kernel, const ScaleParameters& parameters)
+        {
+            kernel.gain = parameters.gain;
+            workerCpuTime =
+                Testing::threadCpuTime().value_or(std::chrono::nanoseconds::zero());
+        },
         .input = &ScaleKernel::input,
         .output = &ScaleKernel::output};
 }
@@ -260,6 +269,7 @@ struct Result
     int late = 0;
     int mismatches = 0;
     std::optional<std::uint64_t> missed = std::nullopt;
+    std::optional<double> workerCpuShare = std::nullopt;
 };
 
 float gainFor(int round)
@@ -324,6 +334,7 @@ Result measure(Processor& processor,
 }
 
 Result measureHandOff(ScaleCompute& compute,
+                      const WorkerCpuTime& workerCpuTime,
                       int latencyBlocks,
                       int frames,
                       const Settings& settings)
@@ -335,6 +346,8 @@ Result measureHandOff(ScaleCompute& compute,
     auto output = Block(frames);
     auto result = Result {};
     auto missedInWarmUp = compute.missedBlocks();
+    auto warmUpCpuTime = workerCpuTime.load();
+    auto sinceWarmUp = Time::Stopwatch {};
     auto clock = BlockClock {periodMs};
 
     const auto inputBytes =
@@ -345,7 +358,11 @@ Result measureHandOff(ScaleCompute& compute,
     for (auto round = 0; round < settings.warmUps + settings.runs; ++round)
     {
         if (round == settings.warmUps)
+        {
             missedInWarmUp = compute.missedBlocks();
+            warmUpCpuTime = workerCpuTime.load();
+            sinceWarmUp.restart();
+        }
 
         const auto dueRound = round - latencyBlocks;
         const auto parameters = ScaleParameters {gainFor(round)};
@@ -371,13 +388,21 @@ Result measureHandOff(ScaleCompute& compute,
     }
 
     result.missed = compute.missedBlocks() - missedInWarmUp;
+
+    if (Testing::threadCpuTime())
+    {
+        using Milliseconds = std::chrono::duration<double, std::milli>;
+        const auto cpuTime = Milliseconds {workerCpuTime.load() - warmUpCpuTime};
+        result.workerCpuShare = cpuTime.count() / sinceWarmUp.elapsedMilliseconds();
+    }
+
     return result;
 }
 
 void printHeader()
 {
     Console::print(Strings::format("{:<14} {:<12} {:>6} {:>8} {:>8} {:>8} {:>8} "
-                                   "{:>8} {:>8} {:>7} {:>4} {:>7}",
+                                   "{:>8} {:>8} {:>7} {:>4} {:>7} {:>7}",
                                    "path",
                                    "pacing",
                                    "frames",
@@ -389,7 +414,8 @@ void printHeader()
                                    "max",
                                    "late",
                                    "bad",
-                                   "miss"));
+                                   "miss",
+                                   "cpu"));
 }
 
 void printRow(std::string_view path, Pacing pacing, int frames, const Result& result)
@@ -407,9 +433,14 @@ void printRow(std::string_view path, Pacing pacing, int frames, const Result& re
     const auto late = isPaced ? percentOfRuns(result.late) : std::string {"-"};
     const auto missed =
         result.missed ? percentOfRuns(*result.missed) : std::string {"-"};
+    const auto workerCpu =
+        result.workerCpuShare
+            ? Strings::format("{:.1f}%", 100.0 * *result.workerCpuShare)
+            : std::string {"-"};
 
     Console::print(Strings::format("{:<14} {:<12} {:>6} {:>8.0f} {:>8.1f} {:>8.1f} "
-                                   "{:>8.1f} {:>8.1f} {:>8.1f} {:>7} {:>4} {:>7}",
+                                   "{:>8.1f} {:>8.1f} {:>8.1f} {:>7} {:>4} {:>7} "
+                                   "{:>7}",
                                    path,
                                    isPaced ? "paced" : "back-to-back",
                                    frames,
@@ -421,7 +452,8 @@ void printRow(std::string_view path, Pacing pacing, int frames, const Result& re
                                    microseconds(1.0),
                                    late,
                                    result.mismatches,
-                                   missed));
+                                   missed,
+                                   workerCpu));
 }
 
 int benchPaths(Processor& processor, Pacing pacing, const Settings& settings)
@@ -480,7 +512,8 @@ void benchHandOff(std::string_view path,
                   HandOffOutcome& outcome)
 {
     const auto options = handOffOptions(mode, workerWait, frames, settings);
-    auto compute = ScaleCompute {options, scaleSetup(frames)};
+    auto workerCpuTime = WorkerCpuTime {};
+    auto compute = ScaleCompute {options, scaleSetup(frames, workerCpuTime)};
     ++outcome.workers;
 
     Time::waitUntil([&] { return compute.isReady() || compute.isRefused(); },
@@ -493,8 +526,8 @@ void benchHandOff(std::string_view path,
     outcome.preparedWorkers += compute.isPrepared() ? 1 : 0;
     outcome.realtimeWorkers += compute.isWorkerRealtime() ? 1 : 0;
 
-    const auto result =
-        measureHandOff(compute, options.handOff.latencyBlocks, frames, settings);
+    const auto result = measureHandOff(
+        compute, workerCpuTime, options.handOff.latencyBlocks, frames, settings);
     printRow(path, Pacing::Paced, frames, result);
     outcome.dropped += compute.droppedBlocks();
     outcome.mismatches += result.mismatches;
@@ -611,7 +644,8 @@ int main(int argc, char** argv)
     Console::print(Strings::format(
         "\"next\" and \"same\": time inside RealtimeCompute::process() for the "
         "previous or the same block's result,\nby how the worker waits | \"same\" "
-        "waits up to {}% of the period | {} busy threads",
+        "waits up to {}% of the period | \"cpu\": the worker's share of one core | "
+        "{} busy threads",
         settings.deadlinePercent,
         settings.busyThreads));
     printHeader();

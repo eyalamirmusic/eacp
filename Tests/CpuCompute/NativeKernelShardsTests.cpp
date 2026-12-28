@@ -57,14 +57,16 @@ struct SameCodeKernel final : ComputeKernel
     EACP_SHADER(input, output)
 };
 
-struct SineKernel final : ComputeKernel
+struct BarrierKernel final : ComputeKernel
 {
-    SineKernel() { compile(); }
+    BarrierKernel() { compile(); }
 
     void define() override
     {
         auto i = threadId();
-        write(output, i, sin(input[i]));
+        write(output, i, input[i]);
+        storageBarrier();
+        write(output, i, output[i] + 1.0f);
     }
 
     Uniform<InputBuffer> input;
@@ -180,21 +182,21 @@ auto tShardRefusals =
     test("NativeKernelShards/aRefusedKernelIsListedOnceWithItsReason") = []
 {
     auto shards = NativeKernelShards {};
-    shards.add(SineKernel {}.graph());
-    shards.add(SineKernel {}.graph());
+    shards.add(BarrierKernel {}.graph());
+    shards.add(BarrierKernel {}.graph());
 
     check(shards.generatedCount() == 0);
     check(shards.refused().size() == 1);
 
     const auto& refusal = shards.refused().front();
-    check(refusal.name.ends_with("SineKernel"), refusal.name);
-    check(refusal.reason.find("sin") != std::string::npos, refusal.reason);
+    check(refusal.name.ends_with("BarrierKernel"), refusal.name);
+    check(refusal.reason.find("barrier") != std::string::npos, refusal.reason);
 };
 
 auto tShardUnnamed =
     test("NativeKernelShards/aRefusedKernelWithNoTypeIsNamedAfterItsSlots") = []
 {
-    auto graph = SineKernel {}.graph();
+    auto graph = BarrierKernel {}.graph();
     graph.setShaderName({});
 
     auto shards = NativeKernelShards {};

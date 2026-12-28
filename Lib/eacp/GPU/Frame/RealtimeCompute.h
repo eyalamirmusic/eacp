@@ -317,6 +317,13 @@ public:
         return handOff.exchange(input, {bytes, sizeof(Parameters)}, output);
     }
 
+    // The thread that calls process(). When the worker had the output of the last
+    // Fresh result back from the GPU; empty before the first.
+    [[nodiscard]] std::optional<Time::Instant> lastFreshFinished() const noexcept
+    {
+        return handOff.lastFreshFinished();
+    }
+
     // Any thread; see RealtimeHandOff.
     [[nodiscard]] std::uint64_t missedBlocks() const noexcept
     {

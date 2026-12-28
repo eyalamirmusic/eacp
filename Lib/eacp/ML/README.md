@@ -81,8 +81,9 @@ Core ML's fp16 attention ignores a float mask past 32 positions. Anything
 elementwise that has no op of its own is `apply`: one, two or three operand
 tensors and a body written over `GPU::Float`, exactly as a shader would write
 it. The arithmetic, comparisons, `select`, `clamp`, `abs`, `min`/`max`,
-`sqrt`/`rsqrt`, `exp`/`log`/`pow`, `tanh`, `erf` and `floor` lower; a call
-with no MIL lowering, `sin` say, fails the op with a message naming it.
+`sqrt`/`rsqrt`, `exp`/`log`/`pow`, `sin`/`cos`, `tanh`, `erf` and `floor`
+lower; a call with no MIL lowering, `fract` say, fails the op with a message
+naming it.
 
 ```cpp
 auto body = [](const GPU::Float& value, const GPU::Float& factor)
@@ -365,7 +366,7 @@ prediction once `EventLoop::runFor` on macOS stopped waking a frame late
 
 ## Tests and examples
 
-`MLGraphTests` (88 cases in nine groups, `MLGraphShape/`, `MLGraphText/`,
+`MLGraphTests` (89 cases in nine groups, `MLGraphShape/`, `MLGraphText/`,
 `MLGraphProtobuf/`, `MLGraphBlob/`, `MLGraphPackage/`, `MLGraphApply/`,
 `MLGraphCoreML/`, `MLGraphEncoder/` and `MLGraphWhisper/`, the encoder graph at
 Whisper's real sizes; one ctest entry each, so the Core ML compiles run in
@@ -383,7 +384,10 @@ refuses its output backings as dynamic). `Apps/ML/Projection`
 company its default cache is `~/Library/Caches/MLProjection/CoreML`) builds the
 graph above, loads it under `--units <ComputeUnits>` (`all`, `cpu`, `cpuAndGPU`
 or `cpuAndNeuralEngine`, in any case), prints the
-compute plan and times the prediction; `Apps/ML/Spike` (`MLSpike`) is the raw
+compute plan and times the prediction; `Apps/GPU/ComputeBackends`
+(`Gallery --demo ComputeBackends`) runs two compute kernels' maths through
+`apply` too, predicting on a `RealtimeHandOff` worker under a realtime callback
+beside the GPU and CPU backends; `Apps/ML/Spike` (`MLSpike`) is the raw
 Objective-C++ measurement harness the module grew out of: it writes its
 packages through `ML::Graph` (moving the constants inline for its `inline`
 variant), then compiles, loads, plans and predicts through Core ML directly,

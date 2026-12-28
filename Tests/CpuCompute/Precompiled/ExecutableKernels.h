@@ -40,7 +40,25 @@ struct SoftClipKernel final : ComputeKernel
     EACP_SHADER(input, output, amount)
 };
 
-// The generator has no C++ for sin.
+// The generator has no C++ for a barrier.
+struct BarrierKernel final : ComputeKernel
+{
+    BarrierKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, input[i] * amount);
+        storageBarrier();
+        write(output, i, output[i] + 1.0f);
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    Uniform<Float> amount;
+    EACP_SHADER(input, output, amount)
+};
+
 struct SineKernel final : ComputeKernel
 {
     SineKernel() { compile(); }

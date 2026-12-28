@@ -134,8 +134,7 @@ struct PreparedGainProcessor
         if (!prepared.submit())
             return false;
 
-        while (!prepared.isComplete())
-            std::this_thread::yield();
+        prepared.wait();
 
         return !prepared.failed() && isScaled(block, scale);
     }

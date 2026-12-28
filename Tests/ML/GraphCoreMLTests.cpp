@@ -75,6 +75,40 @@ auto tCoreMLApply = test("MLGraphCoreML/applyComputesTheLoweredExpression") = []
     }
 };
 
+auto tCoreMLSineAndCosine = test("MLGraphCoreML/sineAndCosineTakeRadians") = []
+{
+    if (!isSupported())
+        return;
+
+    auto graph = Graph {};
+    auto x = graph.input("x", {5}, DType::float32);
+    auto body = [](const Float& value) { return sin(value) * 2.f + cos(value); };
+    graph.output(graph.apply(x, body), "y");
+
+    auto values = Vector<float> {-3.f, -0.5f, 0.f, 1.f, 6.f};
+    auto inputs = Inputs {};
+    inputs["x"] = arrayOf(values, {5}, DType::float32);
+
+    auto model = Model {};
+    auto outputs = Outputs {};
+    auto result = runOnCpu(model, graph, inputs, outputs);
+    check(result.ok, result.error);
+
+    if (!result.ok)
+        return;
+
+    auto results = outputs["y"].toFloats();
+    check(results.size() == values.size());
+
+    for (auto index = 0; index < values.size() && index < results.size(); ++index)
+    {
+        auto expected = std::sin(values[index]) * 2.f + std::cos(values[index]);
+        auto error = std::abs(results[index] - expected);
+        check(error <= 1e-5f,
+              Strings::format("{} gives {}", values[index], results[index]));
+    }
+};
+
 // Core ML's fp16 scaled_dot_product_attention ignores an additive float mask
 // once the sequence is 32 or longer - the output is the unmasked one, on every
 // compute unit - and honours a bool mask at every length. With q and k zero

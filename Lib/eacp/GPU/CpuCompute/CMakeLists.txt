@@ -12,6 +12,7 @@ target_sources(eacp-cpu-compute PRIVATE
         Helpers.cpp
         LaneDispatch.cpp
         NativeKernelEmitter.cpp
+        NativeKernelPasses.cpp
         NativeKernelRegistry.cpp
         NativeKernelShards.cpp
         NativeNames.cpp

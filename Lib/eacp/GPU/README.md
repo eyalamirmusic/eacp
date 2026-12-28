@@ -1800,16 +1800,39 @@ It refuses:
 
 - a dispatch or group of more than one dimension, a barrier, threadgroup
   memory, group reductions, and the group and local ids;
-- math functions other than `abs`, `floor`, `ceil`, `min`, `max` and `mix`: no
-  `sin`, `sqrt`, `pow` or `clamp`;
-- arithmetic on vectors, which can only be read, built, swizzled and stored;
-- signed integer division and remainder, and unsigned by anything but a uniform
-  or a constant;
-- `switch`, functions, private and constant arrays, structs, matrices and
-  pipeline overrides;
+- halves, half vectors and half matrices. Every other vector (`Float2` to
+  `Float4`, `Int2` to `Int4`, `UInt2` to `UInt4` and `Bool2` to `Bool4`) and
+  every float matrix (`Float2x2` to `Float4x4`), uniforms included, takes every
+  operator and function the EDSL has for it;
+- `switch`, functions, private and constant arrays, structs, SIMD-group matrices
+  and pipeline overrides;
 - buffers of anything but `Float`, `Int` and `UInt`, and atomic minimum, maximum
   and compare-exchange;
 - textures and ray queries.
+
+A generated kernel computes a SIMD register of threads at a time. One that calls
+`sin`, `cos`, `tan`, `atan`, `atan2`, `tanh`, `saturatingTanh`, `exp`, `exp2`,
+`log`, `log2`, `log10` or `pow` outside every branch takes 64 threads at a time
+instead: it runs in passes, and each call between two of them covers all 64. Calls
+that do not depend on each other share a gap between passes, so a chain of
+dependent calls costs more passes than the same calls side by side.
+
+A call inside a loop is among them when every thread runs the loop the same number
+of times: all 64 go through an iteration's passes before the next iteration
+begins. That needs a condition, and a `breakLoopIf`, computed only from constants,
+uniforms and local variables that are themselves set only from those, outside
+every branch, and a body with no `breakLoop` or `continueLoop`. Such loops nest.
+
+Elsewhere those calls take one register at a time, with only the instruction sets
+the app is compiled for, not the widest the CPU has, and so cost more on x64:
+
+- everywhere in a kernel that uses atomics or returns early, or that reads a
+  buffer it can also write, unless that is its only buffer and every read and
+  store of it is of one scalar at exactly `threadId()`;
+- inside a branch, or a loop that threads can leave at different times;
+- inside every loop of a kernel that would keep more than 64 floats a thread, a
+  vector counting each component, across its calls; and everywhere in it if it
+  still would with its loops whole.
 
 An executor given override values interprets, as does every kernel under
 `-DEACP_PRECOMPILE_SHADERS=OFF` or in a cross-compile (iOS, Android, the web),
@@ -3405,7 +3428,10 @@ force.
 
 **Threads.** Construct and destroy it off the audio thread: both allocate or
 free, and the destructor waits for the block the worker is on. `process()` is
-for one realtime thread at a time. The queries are for any thread:
+for one realtime thread at a time, and so is `lastFreshFinished()`: when the
+worker had the output of the last `Fresh` result back from the GPU, a
+`Time::Instant` it stamped itself, which leaves nothing to poll for. It is empty
+before the first, and a miss leaves it as it was. The queries are for any thread:
 
 - `isReady()`: the worker is taking blocks. Until then the policy answers
 - `isRefused()`: the setup was rejected, with the reason logged, and it will
@@ -3431,18 +3457,24 @@ blocks the CPU answers. The hand-off's own cases cover each miss policy. That
 the caller takes no lock comes from reading the code, not from a tool.
 
 **Measured.** `GPUComputeLatencyBench` on a Mac Studio M4 Max (Metal, prepared
-path, both threads at realtime priority, 2,000 blocks a row at 48 kHz, one run
-on a machine busy with other work and one with 16 spinning threads added):
+path, both threads at realtime priority, blocks paced at 48 kHz, two runs of
+2,000 blocks a row on an idle machine and one of 1,000 with 16 spinning
+threads):
 
-- `process()` at one block of latency costs the caller a median of 0.5 to
-  0.9 µs, a 99th percentile of 0.9 to 3 µs and at worst 5.6 µs, at 64 to 512
-  frames, waking the worker included; no block missed
-- in same-block mode the caller waits out the round trip, a median of 0.1 to
-  0.7 ms; with a deadline of half the period, 2 blocks in 2,000 missed at 64
-  and at 128 frames under the added load, and none otherwise
-- a worker left spinning for whole periods (`workerSpin` of two periods)
-  missed anywhere from none to all of its blocks, erratically by block size,
-  so the worker sleeps by default (`workerSpin` zero)
+- the worker sleeps while the GPU works, in both modes: at 64 frames it uses
+  3.4 to 4.6% of one core on the idle machine, and at 512 frames 0.7 to 0.8%.
+  The kernel here is trivial, but a slower one adds GPU time, not worker time
+- `process()` at one block of latency costs the caller a median of 2 to 6 µs
+  and at worst 17 µs on the idle machine, 0.5 to 0.7 µs and at worst 5 µs on
+  the loaded one, at 64 to 512 frames, waking the worker included; no block
+  missed
+- in same-block mode the caller waits out the round trip, a median of 0.2 to
+  0.9 ms; with a deadline of half the period, 1 to 4 blocks in 2,000 missed at
+  64 frames and up to 1 at 128 on the idle machine, and none otherwise
+- a worker left spinning between blocks (`workerSpin` of two periods) missed
+  none in either mode, and brought a same-block median forward by at most about
+  0.15 ms, for a core kept busy throughout; the worker sleeps by default
+  (`workerSpin` zero)
 
 On Linux the test machine grants no realtime priority, so its figures say
 nothing about a machine set up for audio: idle, 0.3 to 4.3% of blocks missed
@@ -3456,13 +3488,32 @@ at one block of latency, and under load most did below 512 frames.
   block the CPU answered
 - On the ordinary path a GPU error after submission is not detected: the block
   counts as fresh
-- On the prepared path the worker spins until the GPU is done, with no time
-  limit
+- The worker sleeps until the GPU is done, with no time limit
 - Without threads, as in the web's one-thread builds, the worker never starts
   and the miss policy, or `cpuOnMiss`, answers every block
 
 The hand-off underneath, `Threads::RealtimeHandOff`, has no GPU in it and takes
 any worker function: `Docs/Architecture.md`, "Threads/".
+
+`Gallery --demo ComputeBackends` (`Apps/GPU/ComputeBackends`) runs one set of
+kernels (a soft clip, a saturation, a smoothing FIR and an oscillator bank)
+through `RealtimeCompute` and through a `CpuCompute::Executor`, generated or
+interpreted, and the first two through Core ML on Apple, switching between them
+under an emulated audio callback. One GPU job costs the CPU about the same
+however heavy its kernel is, so the light kernels use less CPU on the CPU; the
+oscillator bank, summing up to 3072 sines per element at the highest cost, is
+the one heavy enough for the GPU to save it. The window shows the median and
+99th percentile of the running backend, and a graph of the last few hundred
+blocks on a log scale, coloured by backend: the time in the callback as a bar,
+when the result was ready as a mark above it, the deadline, and the blocks that
+missed one. The callback thread sleeps to absolute deadlines, and how late it
+woke is a row of its own; only on Windows, where the timer alone wakes it about
+0.3 ms late, does it spin, for the last 0.3 ms. A worker's result is recorded in
+the callback after the block's own, from `lastFreshFinished()`.
+`--check` prints the timings of each kernel on each backend instead
+of opening a window, and fails when the callback thread allocated or freed
+anything, switches included; it can tell on macOS and in a Windows Debug build,
+where it sees the C runtime's heap, and says so elsewhere.
 
 ### What a pass recorded
 

@@ -25,7 +25,51 @@ if (NOT CMAKE_CROSSCOMPILING)
     # As in forEachGeneratedKernel.
     set(generated_kernels Crossfade Smooth Unsigned Signed Selection Rounding
             Conversion Naming Branching Looping Jumping UniformJumps Remembering
-            Repeating Reading UnevenLoop Atomic AtomicLoad Vector Scatter)
+            Repeating Reading UnevenLoop Atomic AtomicLoad Vector Scatter
+            Float2Arithmetic Float3Arithmetic Float4Arithmetic
+            Float2Math Float3Math Float4Math
+            FloatUnary Float2Unary Float3Unary Float4Unary
+            FloatBounds Float2Bounds Float3Bounds Float4Bounds
+            FloatBlend Float2Blend Float3Blend Float4Blend
+            FloatCircular Float2Circular Float3Circular Float4Circular
+            FloatHyperbolic Float2Hyperbolic Float3Hyperbolic Float4Hyperbolic
+            FloatExponential Float2Exponential Float3Exponential
+            Float4Exponential FloatPower Float2Power Float3Power Float4Power
+            Float2Measure Float3Measure Float4Measure
+            Float2Turn Float3Turn Float4Turn Cross
+            FloatHelper Float2Helper Float3Helper Float4Helper
+            UnsignedBitCount SignedBitCount UnsignedBitField SignedBitField
+            PackedValue UnpackPairs UnpackQuads NarrowRead
+            Int2Arithmetic Int3Arithmetic Int4Arithmetic
+            UInt2Arithmetic UInt3Arithmetic UInt4Arithmetic
+            Float2Comparison Float3Comparison Float4Comparison
+            Int2Comparison Int3Comparison Int4Comparison
+            UInt2Comparison UInt3Comparison UInt4Comparison
+            PairConversion TripleConversion QuadConversion
+            Int2Bits Int3Bits Int4Bits UInt2Bits UInt3Bits UInt4Bits
+            Int2Memory Int3Memory Int4Memory
+            UInt2Memory UInt3Memory UInt4Memory PackedBytes
+            IntDivision Int2Division Int3Division Int4Division
+            UIntDivision UInt2Division UInt3Division UInt4Division
+            MixedSignDivision BoolEquality
+            UniformLayout
+            Float2x2Product Float2x3Product Float2x4Product
+            Float3x2Product Float3x3Product Float3x4Product
+            Float4x2Product Float4x3Product Float4x4Product
+            Float2x2Value Float2x3Value Float2x4Value
+            Float3x2Value Float3x3Value Float3x4Value
+            Float4x2Value Float4x3Value Float4x4Value
+            PairDeterminant TripleDeterminant QuadDeterminant
+            FloatChained Float2Chained Float3Chained Float4Chained
+            ReassignedCalls NestedCalls InPlaceCalls
+            OwnElementCalls NeighbourCalls
+            FloatUniformLoopCalls Float3UniformLoopCalls
+            NestedLoopCalls ContinuingLoopCalls StagedSaturator
+            FloatNestedCircular Float3NestedCircular
+            FloatNestedHyperbolic Float3NestedHyperbolic
+            FloatNestedExponential Float3NestedExponential
+            FloatNestedPower Float3NestedPower
+            Oscillator Saturator InPlaceSaturator Subharmonics)
 
     if (TARGET eacp-gpuwidgets)
         list(APPEND generated_kernels Binning)
