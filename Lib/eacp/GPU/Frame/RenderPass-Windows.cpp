@@ -686,7 +686,7 @@ void RenderPass::drawIndexedInstanced(const BufferRange& indices,
 }
 
 // Leaves both the attachment and the resolved buffer in DEPTH_WRITE.
-void resolveDepthWithShader(CommandContext& commands, D3D12TextureData& texture)
+void resolveDepthToFirstSample(CommandContext& commands, D3D12TextureData& texture)
 {
     auto* list = commands.list.get();
     auto* context = commands.context;

@@ -153,9 +153,9 @@ TextureDescriptor describeTarget(int sampleCount, bool withStencil = false)
             .sampleCount = sampleCount};
 }
 
-TextureDescriptor describeSampleableTarget(int sampleCount)
+TextureDescriptor describeSampleableTarget(int sampleCount, bool withStencil = false)
 {
-    auto descriptor = describeTarget(sampleCount);
+    auto descriptor = describeTarget(sampleCount, withStencil);
     descriptor.sampleableDepth = true;
     return descriptor;
 }
@@ -360,6 +360,87 @@ struct DepthSampleView final : GPUView
     Texture scene;
     Texture copy;
     DepthQuadShader quad;
+    DepthCopyShader reader;
+
+    Array<float, targetSize * targetSize> depths {};
+};
+
+constexpr auto rampMiddleDepth = 0.5f;
+
+struct DepthRampShader final : ShaderProgram
+{
+    DepthRampShader() { compile(); }
+
+    void define() override
+    {
+        auto position = vertexInput(&QuadVertex::position);
+        auto depth = rampMiddleDepth + slope * position.x();
+
+        setPosition(float4(position, depth, 1.f));
+        setFragment(float4(depth, depth, depth, 1.f));
+    }
+
+    Uniform<Float> slope;
+
+    EACP_SHADER(slope)
+};
+
+struct DepthRampView final : GPUView
+{
+    DepthRampView(float slopeToUse, bool withStencil)
+        : slope(slopeToUse)
+        , scene(Device::shared().makeTexture(
+              describeSampleableTarget(samples, withStencil)))
+        , copy(Device::shared().makeTexture(describeFloatTarget()))
+    {
+        setSampleCount(1);
+        setBounds({0.f, 0.f, (float) targetSize, (float) targetSize});
+
+        ramp.slope = slope;
+        ramp.setVertices(fullQuad);
+        ramp.prepare({.colorFormat = pixelFormatFor(TextureFormat::RGBA8Unorm),
+                      .sampleCount = samples,
+                      .depth = true,
+                      .stencil = withStencil});
+
+        reader.setVertices(fullTexturedQuad);
+        reader.sceneDepth = scene;
+        reader.prepare({.colorFormat = pixelFormatFor(TextureFormat::R32Float),
+                        .sampleCount = 1});
+    }
+
+    void render(Frame& frame) override
+    {
+        {
+            auto into = frame.beginPass(scene, {.depthAction = DepthAction::Keep});
+            into.draw(ramp);
+        }
+
+        {
+            auto into = frame.beginPass(copy);
+            into.draw(reader);
+        }
+
+        frame.flush();
+        copy.read(depths.data());
+
+        frame.beginPass();
+    }
+
+    // Where in pixel (x, y) the ramp has the depth that was read: 0 is the
+    // pixel's left edge and 1 its right.
+    float sampledPlace(int x, int y) const
+    {
+        const auto depth = depths[y * targetSize + x];
+        const auto clipX = (depth - rampMiddleDepth) / slope;
+
+        return (clipX + 1.f) / 2.f * (float) targetSize - (float) x;
+    }
+
+    float slope;
+    Texture scene;
+    Texture copy;
+    DepthRampShader ramp;
     DepthCopyShader reader;
 
     Array<float, targetSize * targetSize> depths {};
@@ -573,6 +654,31 @@ auto tDepthResolvesForSampling =
 
     check(Maths::nearlyEqual(covered, quadDepth, 0.01f));
     check(Maths::nearlyEqual(empty, 1.f, 0.01f));
+};
+
+auto tDepthResolvesToTheFirstSample =
+    test("MultisampledTarget/theDepthPlaneResolvesToTheFirstSample") = []
+{
+    if (!supportsMultisampling()
+        || !Device::shared().supportsMultisampledSampleableDepth())
+        return;
+
+    constexpr auto firstSamplePlace = 0.375f;
+
+    for (auto withStencil: {false, true})
+    {
+        for (auto slope: {0.25f, -0.25f})
+        {
+            auto view = DepthRampView {slope, withStencil};
+            check(view.scene.hasSampleableDepth());
+
+            view.renderToImage(1.f);
+
+            for (auto x = 0; x < targetSize; ++x)
+                check(Maths::nearlyEqual(
+                    view.sampledPlace(x, targetSize / 2), firstSamplePlace, 0.02f));
+        }
+    }
 };
 
 // The control that says the number above is the multisampled path's rather than

@@ -60,12 +60,6 @@ DXGI_FORMAT depthShaderResourceFormat(bool withStencil)
                        : DXGI_FORMAT_R32_FLOAT;
 }
 
-DXGI_FORMAT depthResolveFormat(bool withStencil)
-{
-    return withStencil ? DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS
-                       : DXGI_FORMAT_R32_FLOAT;
-}
-
 D3D12_CLEAR_FLAGS depthClearFlags(bool withStencil)
 {
     return withStencil ? static_cast<D3D12_CLEAR_FLAGS>(D3D12_CLEAR_FLAG_DEPTH
@@ -269,43 +263,7 @@ void resolveMultisampledTarget(CommandContext& commands, D3D12TextureData& textu
                D3D12_RESOURCE_STATE_RENDER_TARGET);
     texture.msaaState = D3D12_RESOURCE_STATE_RENDER_TARGET;
 
-    if (texture.resolvedDepthResource == nullptr)
-        return;
-
-    if (getD3D12Shared().getDriverQuirks().noDepthResolve)
-    {
-        resolveDepthWithShader(commands, texture);
-        return;
-    }
-
-    winrt::com_ptr<ID3D12GraphicsCommandList1> list1;
-
-    if (FAILED(list->QueryInterface(__uuidof(ID3D12GraphicsCommandList1),
-                                    list1.put_void())))
-        return;
-
-    transition(list,
-               texture.depthResource.get(),
-               texture.msaaDepthState,
-               D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
-    texture.msaaDepthState = D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
-
-    transitionDepthForUse(list, texture, D3D12_RESOURCE_STATE_RESOLVE_DEST);
-
-    list1->ResolveSubresourceRegion(texture.resolvedDepthResource.get(),
-                                    0,
-                                    0,
-                                    0,
-                                    texture.depthResource.get(),
-                                    0,
-                                    nullptr,
-                                    depthResolveFormat(texture.depthHasStencil),
-                                    D3D12_RESOLVE_MODE_MAX);
-
-    transition(list,
-               texture.depthResource.get(),
-               D3D12_RESOURCE_STATE_RESOLVE_SOURCE,
-               D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    texture.msaaDepthState = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    if (texture.resolvedDepthResource != nullptr)
+        resolveDepthToFirstSample(commands, texture);
 }
 } // namespace eacp::GPU

@@ -145,68 +145,6 @@ struct ProbeResources
     Vector<winrt::com_ptr<ID3D12Resource>> resources;
 };
 
-bool recordDepthResolve(ID3D12Device* device,
-                        ID3D12GraphicsCommandList* list,
-                        ProbeResources& probe)
-{
-    constexpr auto size = UINT {8};
-    constexpr auto samples = UINT {4};
-
-    D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS levels = {};
-    levels.Format = DXGI_FORMAT_D32_FLOAT;
-    levels.SampleCount = samples;
-
-    if (FAILED(device->CheckFeatureSupport(
-            D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &levels, sizeof(levels)))
-        || levels.NumQualityLevels == 0)
-        return false;
-
-    D3D12_CLEAR_VALUE clear = {};
-    clear.Format = DXGI_FORMAT_D32_FLOAT;
-    clear.DepthStencil.Depth = 1.f;
-
-    auto multisampled =
-        makeProbeResource(device,
-                          probeTexture(size,
-                                       DXGI_FORMAT_D32_FLOAT,
-                                       samples,
-                                       D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
-                          D3D12_RESOURCE_STATE_RESOLVE_SOURCE,
-                          &clear);
-
-    auto resolved =
-        makeProbeResource(device,
-                          probeTexture(size,
-                                       DXGI_FORMAT_R32_TYPELESS,
-                                       1,
-                                       D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
-                          D3D12_RESOURCE_STATE_RESOLVE_DEST,
-                          &clear);
-
-    if (multisampled == nullptr || resolved == nullptr)
-        return false;
-
-    auto list1 = winrt::com_ptr<ID3D12GraphicsCommandList1>();
-
-    if (FAILED(list->QueryInterface(__uuidof(ID3D12GraphicsCommandList1),
-                                    list1.put_void())))
-        return false;
-
-    list1->ResolveSubresourceRegion(resolved.get(),
-                                    0,
-                                    0,
-                                    0,
-                                    multisampled.get(),
-                                    0,
-                                    nullptr,
-                                    DXGI_FORMAT_R32_FLOAT,
-                                    D3D12_RESOLVE_MODE_MAX);
-
-    probe.resources.add(std::move(multisampled));
-    probe.resources.add(std::move(resolved));
-    return true;
-}
-
 bool recordBoxedTextureCopy(ID3D12Device* device,
                             ID3D12GraphicsCommandList* list,
                             ProbeResources& probe)
@@ -407,7 +345,6 @@ DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
 
     if (getEnvFlag("EACP_D3D12_QUIRKS"))
     {
-        quirks.noDepthResolve = true;
         quirks.noBoxedTextureCopy = true;
         quirks.samplerTablesIgnoreOffset = !samplerTablesOverride().value_or(false);
         quirks.rayQueriesIgnoreTMin = true;
@@ -429,13 +366,8 @@ DriverQuirks probeDriverQuirks(bool onSoftwareRenderer)
         return quirks;
 
     quirks.samplerTablesIgnoreOffset = detectsSamplerTableBug(device.get());
-    quirks.noDepthResolve = !acceptsRecording(device.get(), recordDepthResolve);
     quirks.noBoxedTextureCopy =
         !acceptsRecording(device.get(), recordBoxedTextureCopy);
-
-    if (quirks.noDepthResolve)
-        LOG("D3D12: this driver refuses a multisampled depth resolve; "
-            "resolving through a shader instead");
 
     if (quirks.noBoxedTextureCopy)
         LOG("D3D12: this driver refuses a boxed texture read-back; "
@@ -892,15 +824,7 @@ float4 vertexMain(uint id : SV_VertexID) : SV_Position
 
 float pixelMain(float4 position : SV_Position) : SV_Depth
 {
-    uint width, height, samples;
-    source.GetDimensions(width, height, samples);
-
-    float depth = 0.0;
-
-    for (uint sample = 0; sample < samples; ++sample)
-        depth = max(depth, source.Load(int2(position.xy), sample));
-
-    return depth;
+    return source.Load(int2(position.xy), 0);
 }
 )";
 

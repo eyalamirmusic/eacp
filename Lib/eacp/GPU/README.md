@@ -2274,8 +2274,8 @@ On D3D12 a source is compiled at run time by FXC (`D3DCompile`, Shader Model
 the same HLSL to Shader Model 6.0 DXIL. Nothing else changes: the bytes land in
 the same `ID3DBlob`s, eacp builds its own root signatures so no reflection is
 read, and a precompiled blob still loads as before, without DXC being located.
-The backend's two internal shaders (the depth-resolve fallback and mip
-generation) stay on FXC. The device is asked for Shader Model 6.0 before the
+The backend's two internal shaders (the depth resolve and mip generation) stay
+on FXC. The device is asked for Shader Model 6.0 before the
 locator runs, so a device without it never triggers the download.
 
 The switch and the hook are in `eacp-gpu` (`Shader/Dxc.h`, namespace
@@ -2796,7 +2796,9 @@ what makes a suspended pass (`DepthAction::Resume`) and a mid-frame copy of the
 target work at 4 samples the same way they do at 1. `sampleableDepth` costs a
 second depth buffer here: the shaders eacp generates declare a `depth2d`, so the
 depth plane is resolved into a single-sampled twin and that is what
-`setFragmentDepthTexture` binds.
+`setFragmentDepthTexture` binds. The twin holds each pixel's first sample on
+every backend, which with the standard 4-sample pattern lies at (0.375, 0.125)
+in the pixel, not at its centre.
 
 ### Several targets at once
 
@@ -5929,11 +5931,10 @@ bgfx's model too.
 
 ## Driver quirks
 
-Two more D3D12 operations are known to be refused by a shipping driver — the
-Parallels virtual GPU fails a command list that resolves a multisampled depth
-plane, and removes the device outright on a region read-back — and the backend
-routes around both when it finds it is on such a driver. It finds out by
-trying: before the real device is created, a throwaway device records each
+One more D3D12 operation is known to be refused by a shipping driver — the
+Parallels virtual GPU removes the device outright on a region read-back — and
+the backend routes around it when it finds it is on such a driver. It finds out
+by trying: before the real device is created, a throwaway device records the
 operation and is asked to close the list, and a refusal sets the matching flag
 in `DriverQuirks`. Nothing is identified by name, so a fixed driver drops the
 workaround by itself and an unknown driver with the same gap picks it up.
@@ -6507,7 +6508,7 @@ Notes worth having:
   companion image and resolves through the attachment's resolve fields at the
   end of every pass, so the texture always holds the resolved picture; a
   sampleable depth on such a target resolves with `SAMPLE_ZERO`, which is what
-  Metal does and why the shader fallback D3D12 needed does not exist here.
+  Metal does. D3D12 has no such resolve mode, so it does the same in a shader.
 - **Barriers are hoisted to pass boundaries**, because Vulkan forbids one inside
   a rendering instance. Between passes every colour image rests in a layout a
   pass can sample (`SHADER_READ_ONLY_OPTIMAL`; `GENERAL` for a `computeWrite`
