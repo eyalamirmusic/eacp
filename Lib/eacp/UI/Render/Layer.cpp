@@ -1,6 +1,7 @@
 #include "Layer.h"
 
 #include "../Component/Component.h"
+#include "../Host/ComponentHost.h"
 
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/GPU/Device/Device.h>
@@ -25,6 +26,40 @@ int devicePixels(float points, float scale, float phase)
 float fractionOf(float pixels)
 {
     return pixels - std::floor(pixels);
+}
+
+constexpr float pixelSnapMargin = 2.f;
+
+Rect grown(const Rect& rect, float margin)
+{
+    return {rect.x - margin,
+            rect.y - margin,
+            rect.w + margin * 2.f,
+            rect.h + margin * 2.f};
+}
+
+Rect extentOf(const Rect& drawn,
+              const GPUWidgets::AffineTransform& transform,
+              Point ownerOrigin)
+{
+    auto turned = grown(
+        transform.apply(grown({0.f, 0.f, drawn.w, drawn.h}, pixelSnapMargin)),
+        pixelSnapMargin);
+
+    return {ownerOrigin.x + drawn.x + turned.x,
+            ownerOrigin.y + drawn.y + turned.y,
+            turned.w,
+            turned.h};
+}
+
+bool mayTouch(const Rect& extent, const Rect& surface)
+{
+    auto isFinite = std::isfinite(extent.x) && std::isfinite(extent.y)
+                    && std::isfinite(extent.w) && std::isfinite(extent.h);
+
+    return !isFinite
+           || (extent.x < surface.w && extent.right() > 0.f && extent.y < surface.h
+               && extent.bottom() > 0.f);
 }
 } // namespace
 
@@ -56,13 +91,61 @@ void Layer::setBounds(const Rect& newBounds)
 void Layer::setOpacity(float newOpacity)
 {
     opacity = std::clamp(newOpacity, 0.f, 1.f);
-    owner.invalidateHost();
+    placementChanged(mayShowInHost());
 }
 
 void Layer::setTransform(const GPUWidgets::AffineTransform& newTransform)
 {
+    auto mayHaveShown = mayShowInHost();
+
     transform = newTransform;
-    owner.invalidateHost();
+    placementChanged(mayHaveShown || mayShowInHost());
+}
+
+void Layer::placementChanged(bool mayShow)
+{
+    if (mayShow)
+        owner.invalidateHost();
+    else
+        owner.markCapturingLayersStale();
+}
+
+bool Layer::mayShowInHost() const
+{
+    const auto* host = owner.findHost();
+
+    if (host == nullptr || usedElsewhere)
+        return true;
+
+    auto origin = Point {};
+
+    for (const auto* current = &owner; current != nullptr; current = current->parent)
+    {
+        if (current->capturingLayer != nullptr)
+            return current->capturingLayer->mayShowInHost();
+
+        origin.x += current->bounds.x;
+        origin.y += current->bounds.y;
+    }
+
+    auto surface = host->getLocalBounds();
+    auto isDrawnByOwner = false;
+
+    for (const auto* list: {&owner.paintList, &owner.overList})
+    {
+        for (const auto& drawn: list->getLayers())
+        {
+            if (drawn.layer != this)
+                continue;
+
+            isDrawnByOwner = true;
+
+            if (mayTouch(extentOf(drawn.bounds, transform, origin), surface))
+                return true;
+        }
+    }
+
+    return !isDrawnByOwner;
 }
 
 void Layer::setContent(Component* subtreeRoot)
@@ -301,6 +384,7 @@ bool Layer::isEmpty() const
 
 const GPU::Texture& Layer::getTexture() const
 {
+    usedElsewhere = true;
     return *texture;
 }
 

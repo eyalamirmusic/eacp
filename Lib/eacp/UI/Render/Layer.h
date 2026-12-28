@@ -89,6 +89,11 @@ private:
 
     void contentChanged();
 
+    void placementChanged(bool mayShow);
+
+    // False only when nothing of the layer can reach the host's surface.
+    bool mayShowInHost() const;
+
     // Called by the host's walk while a frame is being built; asks for no frame.
     void syncFrameBounds(const Rect& newBounds);
 
@@ -137,6 +142,10 @@ private:
     bool ready = false;
     bool opaque = false;
     bool reportedTooLarge = false;
+
+    // Drawn by something other than the owner's paint(), or its texture handed
+    // out, so where the owner sits does not say where the layer shows.
+    mutable bool usedElsewhere = false;
 
     // Set by the GPUComponent that owns this layer.
     GPUComponent* frameComponent = nullptr;

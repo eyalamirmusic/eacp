@@ -1247,4 +1247,299 @@ auto tTransformedLayerKeepsItsTexture =
 
     check(fixture.host.getLastRenderedLayerCount() == 1, "untransformed it is not");
 };
+
+namespace
+{
+using Transform = GPUWidgets::AffineTransform;
+
+struct Scrolled final : Component
+{
+    Scrolled()
+    {
+        addAndMakeVisible(square);
+        square.setPaintingIsUnclipped(true);
+        square.layer.setBounds({0.f, 0.f, 20.f, 20.f});
+    }
+
+    void resized() override { square.setBounds({10.f, 10.f, 20.f, 20.f}); }
+
+    Square square;
+};
+
+struct ScrolledHost
+{
+    ScrolledHost()
+    {
+        host.setBounds({0.f, 0.f, 200.f, 200.f});
+        host.resized();
+        host.paintDirtyComponents();
+    }
+
+    void scrollTo(float y)
+    {
+        host.root.square.setBounds({10.f, 10.f - y, 20.f, 20.f});
+    }
+
+    bool fadingAsks(float opacity)
+    {
+        auto before = host.getFrameRequestCount();
+        host.root.square.layer.setOpacity(opacity);
+        return host.getFrameRequestCount() != before;
+    }
+
+    bool placingAsks(const Transform& transform)
+    {
+        auto before = host.getFrameRequestCount();
+        host.root.square.layer.setTransform(transform);
+        return host.getFrameRequestCount() != before;
+    }
+
+    bool movingAsks(float x, float y)
+    {
+        return placingAsks(Transform::translation(x, y));
+    }
+
+    HostFor<Scrolled> host {HostOptions {.background = Color::transparent()}};
+};
+} // namespace
+
+auto tOffScreenLayerAsksForNoFrame =
+    test("Layer/aChangeToALayerOutOfViewAsksForNoFrame") = []
+{
+    auto fixture = ScrolledHost {};
+
+    check(fixture.fadingAsks(0.5f), "in view");
+    check(fixture.movingAsks(5.f, 5.f));
+
+    for (auto y: {4000.f, -4000.f})
+    {
+        fixture.scrollTo(y);
+
+        check(!fixture.fadingAsks(0.25f), "out of view");
+        check(!fixture.movingAsks(3.f, 3.f));
+    }
+};
+
+auto tLayerCrossingTheEdgeAsksForAFrame =
+    test("Layer/aTransformThatCrossesTheEdgeOfTheHostAsksForAFrame") = []
+{
+    auto fixture = ScrolledHost {};
+
+    check(fixture.movingAsks(1000.f, 0.f), "out of view");
+    check(!fixture.movingAsks(1100.f, 0.f), "further out");
+    check(fixture.movingAsks(0.f, 0.f), "and back in");
+
+    fixture.scrollTo(4000.f);
+
+    check(fixture.movingAsks(0.f, 4000.f), "in by its transform");
+    check(fixture.fadingAsks(0.5f), "and in view there");
+
+    check(fixture.placingAsks(Transform::scaling(500.f, 500.f)));
+    check(fixture.fadingAsks(0.25f), "large enough to reach the host");
+};
+
+auto tRevealedLayerShowsItsValues =
+    test("Layer/aLayerBroughtBackShowsWhatChangedWhileItWasOut") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto fixture = ScrolledHost {};
+    fixture.host.renderToImage(1.f);
+
+    fixture.scrollTo(4000.f);
+    fixture.host.renderToImage(1.f);
+
+    check(!fixture.movingAsks(50.f, 0.f));
+
+    auto before = fixture.host.getFrameRequestCount();
+    fixture.scrollTo(0.f);
+    check(fixture.host.getFrameRequestCount() != before, "a scroll asks");
+
+    auto moved = fixture.host.renderToImage(1.f);
+
+    check(isRed(moved, 70, 20), "at its current transform");
+    check(isEmpty(moved, 20, 20));
+
+    fixture.scrollTo(4000.f);
+    fixture.host.renderToImage(1.f);
+
+    check(!fixture.fadingAsks(0.f));
+
+    fixture.scrollTo(0.f);
+
+    check(isEmpty(fixture.host.renderToImage(1.f), 70, 20), "at its opacity");
+};
+
+auto tGrownHostRevealsALayer =
+    test("Layer/aHostGrownToRevealALayerShowsItsCurrentTransform") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto fixture = ScrolledHost {};
+    check(fixture.movingAsks(0.f, 300.f), "out of view");
+    fixture.host.renderToImage(1.f);
+
+    check(!fixture.movingAsks(100.f, 300.f));
+
+    auto before = fixture.host.getFrameRequestCount();
+    fixture.host.setBounds({0.f, 0.f, 200.f, 400.f});
+    fixture.host.resized();
+
+    check(fixture.host.getFrameRequestCount() != before);
+    check(fixture.fadingAsks(1.f), "in view of the larger host");
+    check(isRed(fixture.host.renderToImage(1.f), 120, 320));
+};
+
+namespace
+{
+struct CapturedLayer final : Component
+{
+    CapturedLayer()
+        : capture(*this)
+    {
+        addAndMakeVisible(square);
+        square.layer.setBounds({0.f, 0.f, 20.f, 20.f});
+        capture.setContent(&square);
+    }
+
+    void resized() override
+    {
+        square.setBounds({10.f, 10.f, 20.f, 20.f});
+        capture.setBounds({0.f, 0.f, 60.f, 60.f});
+    }
+
+    void paint(UI::Graphics& g) override { g.drawLayer(capture); }
+
+    Square square;
+    Layer capture;
+};
+
+struct CapturedLayerHost
+{
+    CapturedLayerHost()
+    {
+        host.setBounds({0.f, 0.f, 200.f, 200.f});
+        host.resized();
+        host.paintDirtyComponents();
+    }
+
+    bool fadingAsksForAFrame(float opacity)
+    {
+        auto before = host.getFrameRequestCount();
+        host.root.square.layer.setOpacity(opacity);
+        return host.getFrameRequestCount() != before;
+    }
+
+    HostFor<CapturedLayer> host {HostOptions {.background = Color::transparent()}};
+};
+} // namespace
+
+auto tCapturedLayerJudgedByItsCapture =
+    test("Layer/aCapturedLayerIsJudgedByWhereTheCaptureLands") = []
+{
+    auto fixture = CapturedLayerHost {};
+    auto& root = fixture.host.root;
+
+    check(fixture.fadingAsksForAFrame(0.5f));
+
+    root.capture.setTransform(Transform::translation(1000.f, 0.f));
+    check(!fixture.fadingAsksForAFrame(0.6f), "carried out of view");
+
+    root.square.setBounds({1000.f, 10.f, 20.f, 20.f});
+    root.capture.setBounds({1000.f, 0.f, 60.f, 60.f});
+    fixture.host.paintDirtyComponents();
+    root.capture.setTransform(Transform::translation(-1000.f, 0.f));
+    check(fixture.fadingAsksForAFrame(0.7f), "carried into view");
+};
+
+auto tHiddenCaptureIsStale =
+    test("Layer/aLayerFadedInsideACaptureOutOfViewStillRendersTheCaptureAgain") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto fixture = CapturedLayerHost {};
+    auto& root = fixture.host.root;
+
+    root.capture.setTransform(Transform::translation(1000.f, 0.f));
+    fixture.host.renderToImage(1.f);
+    fixture.host.renderToImage(1.f);
+
+    check(fixture.host.getLastRenderedLayerCount() == 0, "settled");
+    check(!fixture.fadingAsksForAFrame(0.f));
+
+    root.capture.setTransform({});
+    auto revealed = fixture.host.renderToImage(1.f);
+
+    check(fixture.host.getLastRenderedLayerCount() == 1);
+    check(isEmpty(revealed, 20, 20), "faded out in the capture too");
+};
+
+namespace
+{
+struct TranslatedPaint final : Component
+{
+    TranslatedPaint()
+        : layer(*this)
+    {
+        layer.setBounds({0.f, 0.f, 20.f, 20.f});
+    }
+
+    void paint(UI::Graphics& g) override
+    {
+        g.translate(0.f, -4000.f);
+        g.drawLayer(layer);
+    }
+
+    Layer layer;
+};
+
+struct Borrower final : Component
+{
+    void paint(UI::Graphics& g) override { g.drawLayer(lender.layer); }
+
+    Square lender;
+};
+} // namespace
+
+auto tLayerJudgedByWhereItIsDrawn =
+    test("Layer/aLayerIsJudgedByWhereItsOwnerDrewIt") = []
+{
+    auto host = ComponentHost {};
+    auto root = TranslatedPaint {};
+
+    settle(host, root, 200.f);
+    root.layer.setBounds({0.f, 4000.f, 20.f, 20.f});
+    host.paintDirtyComponents();
+
+    auto before = host.getFrameRequestCount();
+    root.layer.setOpacity(0.5f);
+    check(host.getFrameRequestCount() != before, "translated into view");
+
+    root.layer.setBounds({0.f, 0.f, 20.f, 20.f});
+    host.paintDirtyComponents();
+
+    before = host.getFrameRequestCount();
+    root.layer.setOpacity(0.25f);
+    check(host.getFrameRequestCount() == before, "translated out of view");
+};
+
+auto tBorrowedLayerAlwaysAsks =
+    test("Layer/aLayerDrawnByAnotherComponentAlwaysAsksForAFrame") = []
+{
+    auto host = ComponentHost {};
+    auto root = Borrower {};
+
+    settle(host, root, 200.f);
+    root.lender.layer.setBounds({0.f, 0.f, 20.f, 20.f});
+    root.addAndMakeVisible(root.lender);
+    root.lender.setBounds({4000.f, 0.f, 20.f, 20.f});
+    host.paintDirtyComponents();
+
+    auto before = host.getFrameRequestCount();
+    root.lender.layer.setOpacity(0.5f);
+    check(host.getFrameRequestCount() != before);
+};
 } // namespace LayerTests

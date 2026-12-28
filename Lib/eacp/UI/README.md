@@ -205,6 +205,16 @@ transform are applied where it is composited, so animating them costs a frame
 and no pass. Past 4096 device pixels a side (8192 for a `GPUComponent`) a layer
 draws nothing and logs once.
 
+Changing the opacity or transform of a layer that is outside the host both
+before and after the change asks for no frame, so an animation scrolled out of
+view keeps its ticks and draws nothing; the frame that brings the layer back
+shows its current values. A layer inside a captured subtree is judged by where
+the capturing layer lands. A frame is still asked for when the owner's
+position does not say where the layer shows: it is drawn by another component
+or in another layer's `onPaint`, it is not drawn by its owner's `paint()`, or
+its `getTexture()` has been called. `ComponentHost::getFrameRequestCount()`
+counts what the tree has asked for.
+
 Layers render in the order they registered, so a layer that draws or samples
 another must be constructed after it. A layer rendered again in a frame brings
 the later layers of the same component with it.
