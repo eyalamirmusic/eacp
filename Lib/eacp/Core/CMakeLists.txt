@@ -29,6 +29,7 @@ target_sources(eacp-core PRIVATE
         Maths/Quat.cpp
         Maths/Vec.cpp
         Platform/AppInfo.cpp
+        Platform/MachineUsage.cpp
         Platform/Platform.cpp
         Plugins/DynamicLibrary.cpp
         Plugins/HotReloadLoop.cpp
@@ -78,6 +79,8 @@ if (APPLE)
             Apple/CFStrings.cpp
             ObjC/AutoReleasePool.mm
             ObjC/Strings.mm
+            Platform/MachineUsage-Apple.cpp
+            Platform/MachineUsage-Posix.cpp
             Platform/ScopedAutoReleasePool-Apple.mm
             Plugins/DynamicLibrary-Apple.cpp
             Plugins/DynamicLibrary-Posix.cpp
@@ -154,6 +157,7 @@ elseif (WIN32)
             App/LoginItem-Windows.cpp
             App/MediaPicker-Default.cpp
             App/ScreenAwake-Windows.cpp
+            Platform/MachineUsage-Windows.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Windows.cpp
             Plugins/ModuleInfo-Windows.cpp
@@ -182,6 +186,7 @@ elseif (EMSCRIPTEN)
             App/LoginItem-Linux.cpp
             App/MediaPicker-Default.cpp
             App/ScreenAwake-Web.cpp
+            Platform/MachineUsage-Default.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Web.cpp
             Plugins/ModuleInfo-Web.cpp
@@ -250,6 +255,8 @@ elseif (UNIX AND NOT APPLE)
             App/Haptics-Default.cpp
             App/LoginItem-Linux.cpp
             App/MediaPicker-Default.cpp
+            Platform/MachineUsage-Linux.cpp
+            Platform/MachineUsage-Posix.cpp
             Platform/ScopedAutoReleasePool-Default.cpp
             Plugins/DynamicLibrary-Linux.cpp
             Plugins/DynamicLibrary-Posix.cpp

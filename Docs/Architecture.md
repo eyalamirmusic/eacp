@@ -1041,6 +1041,21 @@ directly.
   how a game tells a LAN peer from one across the internet; the form taking
   a list checks against one the caller already holds.
 
+### Platform/ - CPU and memory use (`eacp::Platform`)
+
+- `getMemoryUsage()` and `CpuLoadMeter` (`Platform/MachineUsage.h`, not in
+  `Core.h`) read this process's and the whole machine's use. Every figure is
+  a `std::optional`: 0 is a real reading, empty means there is none.
+- `processBytes` is `phys_footprint` on Apple, resident pages on Linux and
+  Android, and the private working set on Windows; Windows before the 22H2
+  updates of September 2023 gives the whole working set, shared pages included.
+- `CpuLoadMeter` keeps the reading each figure is measured from. A failed
+  reading, or a process reading with no time elapsed, leaves it in place, so
+  the next load covers the longer span; a system tick total that went back
+  gives an empty load and becomes the new start.
+- Android reports no `systemFraction`, and the web
+  (`MachineUsage-Default.cpp`) no figure at all.
+
 ### Process/ - Child process launch and control (`eacp::Processes`)
 
 - `Process`: launch an executable with args/env/working dir; captures stdout and
