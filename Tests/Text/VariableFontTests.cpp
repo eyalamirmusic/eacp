@@ -217,6 +217,43 @@ auto tAWeightOutsideTheAxisClamps =
     check(advanceIs(*thin, 40.f), "below the axis is its bottom, 200");
 };
 
+auto tTheAxisIsTheSameAtEverySize =
+    test("VariableFont/theAxisAnswersTheSameAtEverySizeAndScale") = []
+{
+    const auto registered =
+        registerMemoryFont(variableTestFont, sizeof(variableTestFont));
+
+    if (!registered)
+        return;
+
+    for (const auto pointSize: {50.f, 100.f, 200.f})
+    {
+        for (const auto scale: {1.f, 2.f})
+        {
+            const auto request = FontRequest {.family = registered->family,
+                                              .pointSize = pointSize,
+                                              .scale = scale};
+            const auto rasterizer = GlyphRasterizer {request};
+
+            if (!rasterizer.isValid())
+                return;
+
+            const auto percentOfEm = 100.f / (pointSize * scale);
+            const auto advanceAt = [&](int weight)
+            {
+                const auto run = rasterizer.shape("A", FontVariant {weight, false});
+
+                return run.advance * percentOfEm;
+            };
+
+            check(advanceIs(advanceAt(100), 40.f));
+            check(advanceIs(advanceAt(400), 60.f));
+            check(advanceIs(advanceAt(600), 76.f));
+            check(advanceIs(advanceAt(900), 100.f));
+        }
+    }
+};
+
 // The glyph ids are the same at every weight - one file, one glyf table - so
 // nothing but the variant tells two weights of a variable face apart, and an
 // atlas keyed on the face alone would hand one weight's pixels to another.
