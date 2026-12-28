@@ -16,6 +16,14 @@ namespace
 {
 constexpr auto maximumPathPasses = 9;
 
+constexpr auto mostPathBatchBytesWithoutContent = std::int64_t {1} << 20;
+
+void releaseIfLarge(std::optional<GPUWidgets::CoverageBatch>& batch)
+{
+    if (batch->getReservedBytes() > mostPathBatchBytesWithoutContent)
+        batch.emplace();
+}
+
 // In points.
 constexpr auto unclippedReach = 1.0e6f;
 
@@ -146,6 +154,36 @@ void ComponentHost::setRootComponent(Component& newRoot)
     subtreeAttached(*root);
 
     repaint();
+}
+
+void ComponentHost::forgetContent()
+{
+    if (auto* leaving = root)
+    {
+        componentDeleted(*leaving);
+        leaving->host = nullptr;
+    }
+
+    if (paths.has_value())
+    {
+        paths.emplace();
+        paths->setQuietWalksToShrink(atlasQuietWalks);
+    }
+
+    if (ramps.has_value() && ramps->getRowCount() > 0)
+        ramps.emplace();
+
+    if (text.has_value() && text->hasBeenUsed())
+        text.reset();
+
+    masks.clear();
+    imageCache.clear();
+    releaseIfLarge(pathBatch);
+    releaseIfLarge(paintPathBatch);
+
+    lastPathScale = 0.f;
+    lastRecordScale = 0.f;
+    pathsSetWhilePainting = false;
 }
 
 Rect ComponentHost::getRootBounds() const

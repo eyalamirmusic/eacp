@@ -9,6 +9,7 @@ target_sources(eacp-svg PRIVATE
         SVGGeometry.cpp
         SVGGradient.cpp
         SVGImage.cpp
+        SVGImageHost.cpp
         SVGPathParser.cpp
         XMLParser.cpp)
 

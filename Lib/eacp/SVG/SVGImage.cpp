@@ -1,34 +1,44 @@
 #include "SVGImage.h"
 
 #include "SVGComponent.h"
+#include "SVGImageHost.h"
 #include "XMLParser.h"
 
 #include <eacp/GPU/Device/Device.h>
 #include <eacp/Graphics/Image/Image.h>
-#include <eacp/UI/Host/ComponentHost.h>
 
 namespace eacp::SVG
 {
+namespace
+{
+constexpr auto mostShapesInAKeptHost = 1024;
+
+bool growsBuffersOfItsHost(const SVGComponent& document)
+{
+    return document.getMeshedShapeCount() > 0
+           || document.getShapeCount() + document.getImageCount()
+                  > mostShapesInAKeptHost;
+}
+} // namespace
+
 Graphics::Image renderToImage(const SVGElement& root, int width, int height)
 {
     if (width <= 0 || height <= 0 || !GPU::Device::shared().isValid())
         return {};
 
-    // Declared first: the host holds it by bare pointer.
+    auto lease = Detail::ImageHostLease {width, height};
+    auto& host = lease.getHost();
     auto document = SVGComponent {};
-    auto host = UI::ComponentHost {};
-
-    host.setBackgroundColour({0.f, 0.f, 0.f, 0.f});
-    host.setBounds(
-        {0.f, 0.f, static_cast<float>(width), static_cast<float>(height)});
-
-    // Builds the host's renderers; a view outside a window is never laid out.
-    host.resized();
 
     host.setRootComponent(document);
     document.setDocument(root);
 
-    return host.renderToImage(1.f);
+    auto image = host.renderToImage(1.f);
+
+    if (image.isValid() && !growsBuffersOfItsHost(document))
+        lease.keepHost();
+
+    return image;
 }
 
 Graphics::Image renderToImage(std::string_view markup, int width, int height)

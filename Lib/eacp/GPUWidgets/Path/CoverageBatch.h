@@ -33,6 +33,9 @@ public:
     constexpr int getDispatchCount() const { return dispatches; }
     constexpr int getBufferUpdateCount() const { return bufferUpdates; }
 
+    // Held for the largest batch so far.
+    std::int64_t getReservedBytes() const;
+
 private:
     void upload();
     void buildTiles(GPU::ComputePass& pass);
