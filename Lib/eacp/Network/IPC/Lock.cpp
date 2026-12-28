@@ -44,7 +44,8 @@ struct Lock::Impl
 
     Threads::Mutex mutex;
     detail::NativeFile file = detail::invalidFile;
-    bool held = false;
+    LockMode heldMode = LockMode::Exclusive;
+    int holders = 0;
 };
 
 Lock::Lock(std::string_view name)
@@ -55,27 +56,36 @@ Lock::Lock(std::string_view name)
 
 Lock::~Lock() = default;
 
-bool Lock::tryAcquire()
+bool Lock::tryAcquire(LockMode mode)
 {
     auto guard = Threads::ScopedLock {impl->mutex};
 
-    if (impl->held)
+    if (impl->holders > 0)
+    {
+        auto bothShared =
+            mode == LockMode::Shared && impl->heldMode == LockMode::Shared;
+
+        if (bothShared)
+            ++impl->holders;
+
+        return bothShared;
+    }
+
+    if (!detail::lockFileTryLock(impl->file, mode))
         return false;
 
-    if (!detail::lockFileTryLock(impl->file))
-        return false;
-
-    impl->held = true;
+    impl->heldMode = mode;
+    impl->holders = 1;
     return true;
 }
 
-bool Lock::tryAcquire(Time::MS timeout)
+bool Lock::tryAcquire(Time::MS timeout, LockMode mode)
 {
     auto deadline = Time::Deadline {timeout};
 
     for (;;)
     {
-        if (tryAcquire())
+        if (tryAcquire(mode))
             return true;
 
         if (deadline.expired())
@@ -90,23 +100,23 @@ void Lock::release()
 {
     auto guard = Threads::ScopedLock {impl->mutex};
 
-    if (!impl->held)
+    if (impl->holders == 0)
         return;
 
-    detail::lockFileUnlock(impl->file);
-    impl->held = false;
+    if (--impl->holders == 0)
+        detail::lockFileUnlock(impl->file);
 }
 
-ScopedLock::ScopedLock(Lock& lockToUse)
+ScopedLock::ScopedLock(Lock& lockToUse, LockMode mode)
     : lock(lockToUse)
 {
-    locked = lock.tryAcquire();
+    locked = lock.tryAcquire(mode);
 }
 
-ScopedLock::ScopedLock(Lock& lockToUse, Time::MS timeout)
+ScopedLock::ScopedLock(Lock& lockToUse, Time::MS timeout, LockMode mode)
     : lock(lockToUse)
 {
-    locked = lock.tryAcquire(timeout);
+    locked = lock.tryAcquire(timeout, mode);
 }
 
 ScopedLock::~ScopedLock()

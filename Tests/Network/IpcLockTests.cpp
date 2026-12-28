@@ -3,6 +3,7 @@
 
 using namespace nano;
 using eacp::IPC::Lock;
+using eacp::IPC::LockMode;
 using eacp::IPC::ScopedLock;
 namespace Proc = eacp::Processes;
 
@@ -27,6 +28,17 @@ Proc::Process holdInAnotherProcess(const std::string& name, int ms)
 {
     return Proc::Process {EACP_IPC_LOCK_HARNESS,
                           {name, "hold", eacp::Strings::toString(ms)}};
+}
+
+int trySharedInAnotherProcess(const std::string& name)
+{
+    return Proc::run(EACP_IPC_LOCK_HARNESS, {name, "try", "shared"}).exitCode;
+}
+
+Proc::Process holdSharedInAnotherProcess(const std::string& name, int ms)
+{
+    return Proc::Process {EACP_IPC_LOCK_HARNESS,
+                          {name, "hold", eacp::Strings::toString(ms), "shared"}};
 }
 
 // The harness prints "locked" once it genuinely holds the lock.
@@ -160,6 +172,118 @@ auto tTimeoutGivesUp = test("Ipc/Lock/timeoutGivesUp") = []
     check(guard.isLocked());
 
     check(runHarness("eacp.tests.ipc.givesUp", "wait", 50).exitCode == contended);
+};
+
+auto tSharedObjectsCoexist = test("Ipc/Lock/sharedLockObjectsCoexist") = []
+{
+    auto name = std::string {"eacp.tests.ipc.sharedObjects"};
+    auto first = Lock {name};
+    auto second = Lock {name};
+
+    auto firstGuard = ScopedLock {first, LockMode::Shared};
+    auto secondGuard = ScopedLock {second, LockMode::Shared};
+
+    check(firstGuard.isLocked());
+    check(secondGuard.isLocked());
+};
+
+auto tSharedGuardsOnOneLock =
+    test("Ipc/Lock/sharedGuardsOnOneLockReleaseWithTheLast") = []
+{
+    auto name = std::string {"eacp.tests.ipc.sharedGuards"};
+    auto lock = Lock {name};
+
+    {
+        auto first = ScopedLock {lock, LockMode::Shared};
+        check(first.isLocked());
+
+        {
+            auto second = ScopedLock {lock, LockMode::Shared};
+            check(second.isLocked());
+        }
+
+        check(runHarness(name, "try").exitCode == contended);
+        check(trySharedInAnotherProcess(name) == acquired);
+    }
+
+    check(runHarness(name, "try").exitCode == acquired);
+
+    auto exclusive = ScopedLock {lock};
+    check(exclusive.isLocked());
+};
+
+auto tNoModeChange = test("Ipc/Lock/guardsOnOneLockNeverChangeItsMode") = []
+{
+    auto name = std::string {"eacp.tests.ipc.noModeChange"};
+    auto lock = Lock {name};
+
+    {
+        auto shared = ScopedLock {lock, LockMode::Shared};
+        check(shared.isLocked());
+
+        auto exclusive = ScopedLock {lock};
+        check(!exclusive.isLocked());
+        check(trySharedInAnotherProcess(name) == acquired);
+    }
+
+    auto exclusive = ScopedLock {lock};
+    check(exclusive.isLocked());
+
+    auto shared = ScopedLock {lock, LockMode::Shared};
+    check(!shared.isLocked());
+    check(trySharedInAnotherProcess(name) == contended);
+};
+
+auto tSharedAcrossProcesses =
+    test("Ipc/Lock/sharedHoldersInTwoProcessesExcludeExclusive") = []
+{
+    auto name = std::string {"eacp.tests.ipc.sharedProcesses"};
+    auto harness = holdSharedInAnotherProcess(name, 60000);
+    check(waitUntilHeld(harness));
+
+    auto lock = Lock {name};
+
+    {
+        auto exclusive = ScopedLock {lock};
+        check(!exclusive.isLocked());
+    }
+
+    auto shared = ScopedLock {lock, LockMode::Shared};
+    check(shared.isLocked());
+
+    harness.kill();
+    harness.wait();
+
+    check(runHarness(name, "try").exitCode == contended);
+};
+
+auto tExclusiveBlocksShared =
+    test("Ipc/Lock/exclusiveHolderExcludesSharedInAnotherProcess") = []
+{
+    auto name = std::string {"eacp.tests.ipc.exclusiveBlocksShared"};
+    auto lock = Lock {name};
+
+    {
+        auto guard = ScopedLock {lock};
+        check(guard.isLocked());
+        check(trySharedInAnotherProcess(name) == contended);
+    }
+
+    check(trySharedInAnotherProcess(name) == acquired);
+};
+
+auto tExclusiveWaitsForShared =
+    test("Ipc/Lock/exclusiveTimeoutWaitsForSharedHolder") = []
+{
+    auto name = std::string {"eacp.tests.ipc.exclusiveWaits"};
+    auto harness = holdSharedInAnotherProcess(name, 100);
+    check(waitUntilHeld(harness));
+
+    auto lock = Lock {name};
+    auto guard = ScopedLock {lock, eacp::Time::MS {10000}};
+
+    check(guard.isLocked());
+    check(harness.wait() == acquired);
 };
 
 auto tEmptyNameThrows = test("Ipc/Lock/emptyNameThrows") = []

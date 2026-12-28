@@ -429,7 +429,8 @@ The servers, `TCP`, `UDP` and `IPC` (here and under HTTP above) need
 - `NetworkInterfaces::list` / `isOnLocalSubnet` — local interfaces, addresses,
   netmasks; is a peer on the LAN
 - `IPC::Messenger` / `MessageServer` — named local message channel
-- `IPC::Lock` / `ScopedLock` — named cross-process lock
+- `IPC::Lock` / `ScopedLock` — named cross-process lock, exclusive or
+  `LockMode::Shared`
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
 
 ## Colour — `Graphics/Primitives/Primitives.h` (`eacp::Graphics::Color`)
