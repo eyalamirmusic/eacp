@@ -94,6 +94,9 @@ public:
 
     int getLastRenderedLayerCount() const;
 
+    // Times a component or layer in the tree has asked for a frame, ever.
+    int getFrameRequestCount() const;
+
     // Disjoint; a GPUComponent on screen with nothing new to render is in none.
     int getLastRenderedGPUComponentCount() const;
     int getLastCulledGPUComponentCount() const;
@@ -238,6 +241,12 @@ private:
     void recordTree();
     void recordDirtyTree();
     void record(Component& component);
+
+    // A null painter is a layer's own onPaint.
+    static void markLayersUsedElsewhere(const DrawList& list,
+                                        const Component* painter);
+
+    void requestFrame();
 
     void playComponent(Component& component,
                        DrawPlayer& player,
@@ -406,6 +415,7 @@ private:
     int lastMeshedPaths = 0;
     int lastSharedMasks = 0;
     int lastRenderedLayers = 0;
+    int frameRequests = 0;
     int lastRenderedGPUComponents = 0;
     int lastCulledGPUComponents = 0;
     int lastHiddenGPUComponents = 0;

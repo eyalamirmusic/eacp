@@ -575,7 +575,24 @@ void ComponentHost::record(Component& component)
 
     painting = false;
 
+    markLayersUsedElsewhere(component.paintList, &component);
+    markLayersUsedElsewhere(component.overList, &component);
+
     ++paintedThisWalk;
+}
+
+void ComponentHost::markLayersUsedElsewhere(const DrawList& list,
+                                            const Component* painter)
+{
+    for (const auto& drawn: list.getLayers())
+        if (&drawn.layer->owner != painter)
+            drawn.layer->usedElsewhere = true;
+}
+
+void ComponentHost::requestFrame()
+{
+    ++frameRequests;
+    repaint();
 }
 
 bool ComponentHost::recordComponent(Component& component)
@@ -880,6 +897,8 @@ void ComponentHost::recordLayer(Layer& layer, DrawList& list)
     g.translate(-bounds.x, -bounds.y);
 
     layer.onPaint(g);
+
+    markLayersUsedElsewhere(list, nullptr);
 }
 
 void ComponentHost::renderLayer(Layer& layer,
@@ -914,7 +933,7 @@ void ComponentHost::renderLayer(Layer& layer,
     auto descriptor = GPU::RenderPassDescriptor {};
     descriptor.clearColor = Color::black(0.f);
 
-    auto pass = frame.beginPass(layer.getTexture(), descriptor);
+    auto pass = frame.beginPass(*layer.texture, descriptor);
 
     auto area = layer.getContentArea();
     pass.setViewport(area);
@@ -1000,7 +1019,7 @@ void ComponentHost::renderOwnPass(Layer& layer, GPU::Frame& frame)
     auto area = layer.getContentArea();
 
     {
-        auto pass = frame.beginPass(layer.getTexture(), descriptor);
+        auto pass = frame.beginPass(*layer.texture, descriptor);
         pass.setViewport(area);
 
         layer.onRender(pass, area);
@@ -1037,7 +1056,7 @@ bool ComponentHost::renderFrameLayer(Layer& layer,
         return false;
 
     {
-        auto& target = layer.getTexture();
+        const auto& target = *layer.texture;
         auto redirect = GPU::Frame::Redirect {
             frame, target, backingScale(), component.timingLabel()};
         component.renderFrame(frame, target);
@@ -2105,6 +2124,11 @@ int ComponentHost::getLastRendererSwitchCount() const
 int ComponentHost::getLastRenderedLayerCount() const
 {
     return lastRenderedLayers;
+}
+
+int ComponentHost::getFrameRequestCount() const
+{
+    return frameRequests;
 }
 
 int ComponentHost::getLastRenderedGPUComponentCount() const

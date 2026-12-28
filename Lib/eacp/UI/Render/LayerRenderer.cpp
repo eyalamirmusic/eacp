@@ -159,7 +159,7 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
                placement.ty + inset.y - (turnedInset.y - placement.ty)};
 
     program->clip.set(clip, atlas.getOpaqueUV());
-    program->content = layer.getTexture();
+    program->content = *layer.texture;
     program->clipAtlas = atlas.getTexture();
 
     pass.draw(*program);

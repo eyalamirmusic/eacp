@@ -343,7 +343,7 @@ void Component::invalidateHost()
     markCapturingLayersStale();
 
     if (auto* found = findHost())
-        found->repaint();
+        found->requestFrame();
 }
 
 void Component::markCapturingLayersStale()
