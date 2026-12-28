@@ -64,7 +64,14 @@ if (EACP_HAS_CONTEXT OR ANDROID OR LINUX OR EMSCRIPTEN)
 endif ()
 
 if (EACP_HAS_CONTEXT)
-    list(APPEND graphics_test_sources RenderToImageTests.cpp)
+    set(graphics_icon_containers
+            "${PROJECT_SOURCE_DIR}/Lib/eacp/Graphics/IconTool/IconContainers.cpp")
+    set_source_files_properties("${graphics_icon_containers}" PROPERTIES
+            SKIP_UNITY_BUILD_INCLUSION ON)
+    list(APPEND graphics_test_sources
+            "${graphics_icon_containers}"
+            IconContainerTests.cpp
+            RenderToImageTests.cpp)
 endif ()
 
 # The Linux tables with no portable half: the commands a Path records, the
