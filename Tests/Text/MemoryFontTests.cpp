@@ -160,6 +160,21 @@ auto tTheFaceShapes = test("MemoryFont/aRegisteredFaceShapesWithItsOwnAdvances")
     check(approx(metrics.descent, 20.f));
 };
 
+auto tAStaticFaceHasNoWeightToMove =
+    test("MemoryFont/aFaceWithNoAxesKeepsItsAdvanceAtEveryLighterWeight") = []
+{
+    const auto registered = registerMemoryFont(testFont, sizeof(testFont));
+
+    if (!registered)
+        return;
+
+    const auto rasterizer = GlyphRasterizer {requestFor(registered->family)};
+
+    for (const auto weight: {100, 300, 400, 500})
+        check(approx(rasterizer.shape("A", FontVariant {weight, false}).advance,
+                     60.f));
+};
+
 auto tRegisteringAgainIsNotAnError =
     test("MemoryFont/registeringTheSameFaceAgainReportsItAsItWas") = []
 {

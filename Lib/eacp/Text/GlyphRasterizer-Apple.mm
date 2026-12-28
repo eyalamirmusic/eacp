@@ -10,8 +10,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 
 namespace eacp::Text
 {
@@ -66,42 +68,64 @@ struct VariationAxes
     std::optional<AxisRange> opticalSize;
 };
 
-std::optional<float> axisNumber(CFDictionaryRef axis, CFStringRef key)
+struct AxisTable
 {
-    auto number = (CFNumberRef) CFDictionaryGetValue(axis, key);
+    bool has(std::size_t offset, std::size_t length) const
+    {
+        return offset <= bytes.size() && length <= bytes.size() - offset;
+    }
 
-    if (number == nullptr)
-        return std::nullopt;
+    std::uint16_t u16(std::size_t offset) const
+    {
+        return (std::uint16_t) ((bytes[offset] << 8) | bytes[offset + 1]);
+    }
 
-    auto value = 0.f;
-    CFNumberGetValue(number, kCFNumberFloatType, &value);
+    std::uint32_t u32(std::size_t offset) const
+    {
+        return ((std::uint32_t) u16(offset) << 16) | u16(offset + 2);
+    }
 
-    return value;
-}
+    // To the four decimals CTFontCopyVariationAxes reports.
+    float fixed(std::size_t offset) const
+    {
+        const auto value = (std::int32_t) u32(offset) / 65536.0;
+
+        return (float) (std::trunc(value * 10000.0) / 10000.0);
+    }
+
+    std::span<const std::uint8_t> bytes;
+};
 
 VariationAxes variationAxesOf(CTFontRef font)
 {
-    auto result = VariationAxes {};
-    CFRef<CFArrayRef> axes(CTFontCopyVariationAxes(font));
+    constexpr auto headerLength = std::size_t {16};
+    constexpr auto axisLength = std::size_t {20};
 
-    if (!axes)
+    auto result = VariationAxes {};
+    CFRef<CFDataRef> data(
+        CTFontCopyTable(font, kCTFontTableFvar, kCTFontTableOptionNoOptions));
+
+    if (!data)
         return result;
 
-    for (auto index = CFIndex {0}; index < CFArrayGetCount(axes.get()); ++index)
+    const auto table = AxisTable {
+        {CFDataGetBytePtr(data.get()), (std::size_t) CFDataGetLength(data.get())}};
+
+    if (!table.has(0, headerLength))
+        return result;
+
+    const auto axes = (std::size_t) table.u16(4);
+    const auto count = (std::size_t) table.u16(8);
+    const auto stride = (std::size_t) table.u16(10);
+
+    if (stride < axisLength || !table.has(axes, count * stride))
+        return result;
+
+    for (auto index = std::size_t {0}; index < count; ++index)
     {
-        auto axis = (CFDictionaryRef) CFArrayGetValueAtIndex(axes.get(), index);
-        auto identifier = (CFNumberRef) CFDictionaryGetValue(
-            axis, kCTFontVariationAxisIdentifierKey);
-        const auto minimum = axisNumber(axis, kCTFontVariationAxisMinimumValueKey);
-        const auto maximum = axisNumber(axis, kCTFontVariationAxisMaximumValueKey);
-
-        if (identifier == nullptr || !minimum || !maximum)
-            continue;
-
-        auto tag = 0L;
-        CFNumberGetValue(identifier, kCFNumberLongType, &tag);
-
-        const auto range = AxisRange {*minimum, *maximum};
+        const auto axis = axes + index * stride;
+        const auto tag = (long) table.u32(axis);
+        const auto range = AxisRange {table.fixed(axis + 4), table.fixed(axis + 12)};
 
         if (tag == weightAxis)
             result.weight = range;
