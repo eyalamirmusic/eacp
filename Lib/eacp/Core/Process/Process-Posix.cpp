@@ -127,14 +127,16 @@ struct Process::Native
 
     void kill() { end(SIGKILL); }
 
-    bool requestStop()
+    bool requestStop() { return sendSignal(SIGTERM); }
+
+    bool sendSignal(int signal)
     {
         auto lock = Threads::ScopedLock {reapMutex};
 
         if (pid <= 0 || hasExited())
             return false;
 
-        return ::kill(leadsItsOwnGroup ? -pid : pid, SIGTERM) == 0;
+        return ::kill(leadsItsOwnGroup ? -pid : pid, signal) == 0;
     }
 
     void end(int signal)
@@ -537,6 +539,10 @@ void Process::kill()
 bool Process::requestStop()
 {
     return impl->requestStop();
+}
+bool Process::sendSignal(int signal)
+{
+    return impl->sendSignal(signal);
 }
 
 std::string Process::output() const

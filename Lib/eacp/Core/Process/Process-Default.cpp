@@ -17,6 +17,7 @@ struct Process::Native
     void terminate() {}
     void kill() {}
     bool requestStop() { return false; }
+    bool sendSignal(int) { return false; }
 
     std::string output() const { return {}; }
     std::string errorOutput() const { return {}; }
@@ -72,6 +73,11 @@ void Process::kill()
 bool Process::requestStop()
 {
     return impl->requestStop();
+}
+
+bool Process::sendSignal(int signal)
+{
+    return impl->sendSignal(signal);
 }
 
 std::string Process::output() const

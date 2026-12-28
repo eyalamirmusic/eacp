@@ -7,6 +7,8 @@
 
 #include <eacp/Core/Utils/WinInclude.h>
 
+#include <csignal>
+
 using namespace nano;
 namespace Proc = eacp::Processes;
 
@@ -80,4 +82,24 @@ auto tRequestStopWithoutHandler =
 
     check((DWORD) ProcessStopping::exitCodeOnceStopped(process)
           == (DWORD) STATUS_CONTROL_C_EXIT);
+};
+
+auto tSendSignalIsRefused =
+    test("Process/sendSignal/refusedAndLeavesTheChildRunning") = []
+{
+    auto dir = scratchDirectory("process-send-signal");
+    auto marker = dir / "stopped.txt";
+
+    auto options = ProcessStopping::stoppableChild(marker);
+    options.newProcessGroup = true;
+
+    auto process = Proc::Process {std::move(options)};
+    check(ProcessStopping::becomesReady(process));
+
+    check(!process.sendSignal(SIGINT));
+    check(!process.sendSignal(SIGTERM));
+    check(stillRunsUnsignalled(process, marker));
+
+    process.kill();
+    process.wait();
 };

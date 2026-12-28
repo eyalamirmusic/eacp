@@ -307,7 +307,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `run(options)` / `run(executable, args)` — blocking, returns `ProcessResult`
 - `runAsync(options)` — `Async<ProcessResult>` resolved on the main thread
-- `Process` — `writeToInput`, `closeInput`, `wait`, `terminate`, `kill`, `output`
+- `Process` — `writeToInput`, `closeInput`, `wait`, `terminate`, `kill`,
+  `requestStop`, `sendSignal` (any signal, POSIX only), `output`
 - `ProcessOptions` — `executable`, `arguments`, `workingDirectory`, `environment`,
   `commandLine`, `captureOutput`, `mergeErrorOutput`, `onOutput`,
   `newProcessGroup`, `killDescendants` (terminate/kill end the whole tree)

@@ -20,6 +20,7 @@ void recordRequest(int)
 void installHandler()
 {
     std::signal(SIGTERM, recordRequest);
+    std::signal(SIGINT, recordRequest);
 }
 
 bool wasRequested()

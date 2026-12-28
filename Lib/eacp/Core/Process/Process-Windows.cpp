@@ -315,6 +315,8 @@ struct Process::Native
         return GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, processId) != FALSE;
     }
 
+    bool sendSignal(int) { return false; }
+
     bool writeToInput(const std::string& data)
     {
         if (!inputWrite)
@@ -605,6 +607,10 @@ void Process::kill()
 bool Process::requestStop()
 {
     return impl->requestStop();
+}
+bool Process::sendSignal(int signal)
+{
+    return impl->sendSignal(signal);
 }
 
 std::string Process::output() const

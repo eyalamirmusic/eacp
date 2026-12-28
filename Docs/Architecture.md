@@ -1064,9 +1064,9 @@ directly.
   is not reaped until the launcher exits. `noWindow` (Windows only) keeps a
   console-subsystem child started from a GUI app from opening a console
 - `newProcessGroup` starts the child in a group of its own, which
-  `requestStop()` signals as a whole. On Windows the child then starts with
-  Ctrl+C disabled (`SetConsoleCtrlHandler(nullptr, FALSE)` turns it back on);
-  on POSIX the group is a background group of the terminal, so a child reading
+  `requestStop()` and `sendSignal()` signal as a whole. On Windows the child
+  then starts with Ctrl+C disabled (`SetConsoleCtrlHandler(nullptr, FALSE)`
+  turns it back on); on POSIX the group is a background group of the terminal, so a child reading
   the terminal it inherited is stopped by `SIGTTIN`
 - `killDescendants` makes `terminate()`, `kill()` and destroying the
   `Process` before `wait()` end everything the child started, even after the
@@ -1099,6 +1099,10 @@ directly.
   `awaitStopRequestWithGrandchild` child modes (`StopRequest-<platform>.cpp`).
   The Windows signalling cases need the runner to have a console of its own:
   run from a GUI app or detached, they fail and pop console windows
+- `sendSignal(signal)` is `requestStop()` with a signal of the caller's choice,
+  for a wrapper that forwards the one it received (`wait()` then returns 128
+  plus the signal if it ended the child). POSIX only: false on Windows. It takes
+  the reap lock, so call it from a thread, never from a signal handler
 - Tests: the `ProcessTests` binary (`Tests/Core/Process/`), whose own `main`
   runs it as a child in a mode (`--process-child echoInput`, ...) so the cases
   need no shell; `ProcessTests.cpp` (POSIX), `ProcessTests-Windows.cpp` (the
