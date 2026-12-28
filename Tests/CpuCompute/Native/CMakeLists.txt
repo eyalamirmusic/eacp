@@ -24,8 +24,14 @@ if (NOT CMAKE_CROSSCOMPILING)
 
     # As in forEachGeneratedKernel.
     set(generated_kernels Crossfade Smooth Unsigned Signed Selection Rounding
-            Conversion Naming Branching Looping Jumping UniformJumps Remembering
-            Repeating Reading UnevenLoop Atomic AtomicLoad Vector Scatter)
+            Trigonometry Exponential Shaping Composite Conversion Naming Branching
+            Looping Jumping UniformJumps Remembering Repeating Reading UnevenLoop
+            Atomic AtomicLoad Vector Scatter VectorArithmetic2 VectorArithmetic3
+            VectorArithmetic4 VectorMath2 VectorMath3 VectorMath4 VectorInteger2
+            VectorInteger3 VectorInteger4 VectorLocals VectorGeometry2
+            VectorGeometry3 VectorGeometry4 UniformGeometry DotNormalize Pow
+            SineExp DampedSine Staged TwoArgument VectorStages InPlace ReadBack
+            SharedOutput)
 
     if (TARGET eacp-gpuwidgets)
         list(APPEND generated_kernels Binning)
@@ -47,8 +53,8 @@ if (NOT CMAKE_CROSSCOMPILING)
             COMMENT "Generating native kernels"
             VERBATIM)
 
-    target_sources(CpuComputeNativeKernels PRIVATE
-            ${generated_sources} "${generated_stamp}")
+    target_sources(CpuComputeNativeKernels PRIVATE "${generated_stamp}")
+    eacp_add_tiered_kernel_sources(CpuComputeNativeKernels ${generated_sources})
     target_compile_definitions(CpuComputeNativeKernels
             PUBLIC EACP_GENERATED_KERNELS=1)
 endif ()

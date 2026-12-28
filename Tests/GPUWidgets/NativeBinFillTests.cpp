@@ -1,3 +1,4 @@
+#include "BaselineExecutor.h"
 #include "CpuPathKernels.h"
 #include "PathScenes.h"
 
@@ -81,6 +82,7 @@ struct Filling
     {
         check(!interpreted.usesNativeKernel());
         check(generated.usesNativeKernel());
+        check(baseline.usesNativeKernel());
         countTiles();
     }
 
@@ -179,6 +181,7 @@ struct Filling
     BinKernel kernel;
     CpuComputeTests::InterpretedExecutor interpreted {kernel};
     Executor generated {kernel};
+    CpuComputeTests::BaselineExecutor baseline {kernel};
 };
 } // namespace
 
@@ -188,12 +191,18 @@ auto tScenes = test("NativeBinFill/everyTileOfEverySceneHoldsItsSegments") = []
     {
         auto filling = Filling {named};
         auto expected = filling.run(filling.interpreted, filling.whole);
-        auto output = filling.run(filling.generated, filling.whole);
-
         check(filling.entryCount > 0);
-        cpu::expectSame(output.tileCounts, expected.tileCounts, filling.name);
-        cpu::expectSame(output.cells, expected.cells, filling.name);
-        filling.expectRuns(output, expected, filling.entryCount, filling.name);
+
+        auto expectSame = [&](Executor& native, const std::string& what)
+        {
+            auto output = filling.run(native, filling.whole);
+            cpu::expectSame(output.tileCounts, expected.tileCounts, what);
+            cpu::expectSame(output.cells, expected.cells, what);
+            filling.expectRuns(output, expected, filling.entryCount, what);
+        };
+
+        expectSame(filling.generated, filling.name);
+        expectSame(filling.baseline, "baseline " + filling.name);
     }
 };
 

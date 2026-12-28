@@ -371,6 +371,7 @@ public:
 
     int stepCount() const;
     const Step& step(int id) const { return steps[id]; }
+    int blockCount() const { return blocks.size(); }
     const BlockRange& block(int id) const { return blocks[id]; }
     int blockStep(int position) const { return blockSteps[position]; }
     constexpr int rootBlock() const { return 0; }

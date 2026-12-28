@@ -11,6 +11,7 @@ target_sources(eacp-cpu-compute PRIVATE
         Executor.cpp
         Helpers.cpp
         LaneDispatch.cpp
+        NativeKernelBlocks.cpp
         NativeKernelEmitter.cpp
         NativeKernelRegistry.cpp
         NativeKernelShards.cpp

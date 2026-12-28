@@ -1793,6 +1793,28 @@ app's code does not change. A host tool, `MyApp-cpu-kernel-generator`, spreads
 the kernels over eight files in `<binary dir>/MyApp-CpuKernels`; editing one
 kernel recompiles only its own file.
 
+An x86-64 build compiles each kernel twice, at the target's own instruction set
+and for AVX2, and an executor runs the widest this CPU does, with the same
+results from both. Everywhere else, an Apple universal build included, there is
+one compile. The AVX2 one is registered by the baseline one
+(`CpuCompute/NativeKernelTiers.h`), so no AVX2 code runs before the CPU has been
+asked, and `findRegisteredNativeKernel(identity).baseline` is the function to
+hand `setNativeKernel` to run the narrower one.
+
+A generated kernel computes one register of threads at a time, or blocks of 128
+threads when it calls `sin`, `cos`, `tan`, `atan`, `atan2`, `tanh`, `exp`,
+`exp2`, `log`, `log2`, `log10` or `pow`: loops over the block's registers with
+ESIMD's array functions between them, the values that cross one kept in arrays
+of at most 16 KB on the stack. Only straight-line code runs in blocks. A kernel
+keeps to registers if it has a branch, a loop or an atomic, if such calls take
+only uniforms and constants, if it reads an output after a store to any output,
+or if it stores to a buffer it reads, unless each thread reads and stores its
+own element alone. Each statement using a buffer's value reads it again unless a
+`var` holds it. `runsInBlocks` (`CpuCompute/NativeKernelBlocks.h`) decides, and
+the results are the same bits either way, also with one buffer bound to several
+outputs. The exception is an input bound to an output's memory, which is
+unsupported ("What it will not tell you").
+
 A kernel the generator refuses is interpreted as before and never fails the
 build, which prints `CPU kernels: 2 generated, 1 interpreted` and lists each
 refused kernel with its reason in `InterpretedKernels.txt` in that directory.
@@ -1800,9 +1822,10 @@ It refuses:
 
 - a dispatch or group of more than one dimension, a barrier, threadgroup
   memory, group reductions, and the group and local ids;
-- math functions other than `abs`, `floor`, `ceil`, `min`, `max` and `mix`: no
-  `sin`, `sqrt`, `pow` or `clamp`;
-- arithmetic on vectors, which can only be read, built, swizzled and stored;
+- the math functions `asin`, `acos`, `sinh`, `cosh`, `asinh`, `acosh`, `atanh`,
+  `erf`, `erfc` and `quantizeToF16`, and the bit-counting and packing helpers;
+- vector uniforms, vectors of `Bool` or `Half`, and reading or storing an
+  integer vector with `read2` to `read4` or `write2` to `write4`;
 - signed integer division and remainder, and unsigned by anything but a uniform
   or a constant;
 - `switch`, functions, private and constant arrays, structs, matrices and
@@ -5523,10 +5546,11 @@ with no contraction, so cross-checks compare within each suite's tolerance.
 Binding the same memory to an input slot and an output slot is unsupported on
 both — the GPU keeps a read hoisted across another slot's store
 (`InPlace/aReadIsNotRefreshedByAnotherSlotsStore`), the CPU re-reads it per
-statement. The CPU is not a race detector either: lockstep with every
-statement evaluated before it commits turns a race inside a group into a
-defined answer, the last lane winning. Across groups, serial groups look
-sequential, a wide batch interleaves its groups by statement — so a different
+statement, except in a generated kernel that runs in blocks, which reads a
+block's inputs ahead of its stores. The CPU is not a race detector either:
+lockstep with every statement evaluated before it commits turns a race inside a
+group into a defined answer, the last lane winning. Across groups, serial groups
+look sequential, a wide batch interleaves its groups by statement — so a different
 `targetBatchLanes` can change a racy kernel's answer — and `dispatchGroups` on
 several threads makes the order as real and as nondeterministic as a GPU's. A
 race-free kernel gives the same bits every way. A barrier under divergent

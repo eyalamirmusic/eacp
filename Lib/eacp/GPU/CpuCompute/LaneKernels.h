@@ -51,6 +51,11 @@ struct LaneKernels
     Zip subtractProduct;
     Zip addSquaredDifference;
 
+    // out = LaneMath's function of (out, a, b), (out, a, b, c) and (a, b).
+    Zip reflect;
+    Zip3 refract;
+    Zip faceForward;
+
     Map negateI;
     Map absS;
     Map bitNot;

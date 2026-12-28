@@ -25,6 +25,7 @@ EACP_SHADER_SET()
 {
     visit<PrecompiledKernels::ScaleKernel,
           PrecompiledKernels::SoftClipKernel,
-          PrecompiledKernels::SineKernel>();
+          PrecompiledKernels::SineKernel,
+          PrecompiledKernels::ArcsineKernel>();
     visit(recordTriangleShader().graph());
 }

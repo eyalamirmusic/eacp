@@ -1,3 +1,4 @@
+#include "BenchKernels.h"
 #include "Common.h"
 #include "ControlFlowKernels.h"
 #include "InterpretedExecutor.h"
@@ -420,6 +421,15 @@ Vector<NamedNative> smoothNatives()
     };
 }
 
+Vector<NamedNative> generatedNative()
+{
+#if EACP_GENERATED_KERNELS
+    return {NamedNative {"generated"}};
+#else
+    return {};
+#endif
+}
+
 // The rows of an executor running `native` in place of the interpreter.
 template <typename Kernel, typename Bind, typename Match>
 void benchNativeStream(const std::string& name,
@@ -817,23 +827,6 @@ void benchMatrixVector()
         });
 }
 
-struct DotNormalizeKernel final : ComputeKernel
-{
-    DotNormalizeKernel() { compile(); }
-
-    void define() override
-    {
-        auto i = threadId();
-        auto normal = normalize(normals.read4(i).xyz());
-        write(output, i, dot(normal, lights.read4(i).xyz()));
-    }
-
-    Uniform<InputBuffer> normals;
-    Uniform<InputBuffer> lights;
-    Uniform<OutputBuffer> output;
-    EACP_SHADER(normals, lights, output)
-};
-
 void benchDotNormalize()
 {
     auto normals = randomFloats(streamCount, 0.1f, 2.f, 3);
@@ -862,7 +855,8 @@ void benchDotNormalize()
                 output[i] =
                     n[0] * scale * l[0] + n[1] * scale * l[1] + n[2] * scale * l[2];
             }
-        });
+        },
+        generatedNative());
 }
 
 struct RoundingKernel final : ComputeKernel
@@ -1224,21 +1218,54 @@ void benchTranscendental()
         });
 }
 
-struct PowKernel final : ComputeKernel
+void benchSineExp()
 {
-    PowKernel() { compile(); }
+    auto input = randomFloats(streamCount, -10.f, 10.f, 9);
+    auto kernel = SineExpKernel {};
 
-    void define() override
-    {
-        auto i = threadId();
-        write(output, i, pow(bases[i], exponents[i]));
-    }
+    benchOperation<float, TranscendentalMatch>(
+        "Math/SineExp",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.input, input);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] = std::exp(std::sin(input[i]));
+        },
+        generatedNative());
+}
 
-    Uniform<InputBuffer> bases;
-    Uniform<InputBuffer> exponents;
-    Uniform<OutputBuffer> output;
-    EACP_SHADER(bases, exponents, output)
-};
+void benchDampedSine()
+{
+    auto as = randomFloats(streamCount, 0.1f, 1.5f, 12);
+    auto bs = randomFloats(streamCount, 0.1f, 2.f, 13);
+    auto kernel = DampedSineKernel {};
+
+    benchOperation<float, TranscendentalMatch>(
+        "Math/DampedSine",
+        elements(streamCount),
+        kernel,
+        [&](Bindings& bindings, Floats& output)
+        {
+            bindings.set(kernel.as, as);
+            bindings.set(kernel.bs, bs);
+            bindings.set(kernel.output, output);
+        },
+        dispatchOf(streamCount),
+        [&](Floats& output)
+        {
+            for (auto i = 0; i < streamCount; ++i)
+                output[i] =
+                    as[i] * std::exp(-bs[i] * as[i]) + std::sin(as[i] * bs[i]);
+        },
+        generatedNative());
+}
 
 void benchPow()
 {
@@ -1261,7 +1288,8 @@ void benchPow()
         {
             for (auto i = 0; i < streamCount; ++i)
                 output[i] = std::pow(bases[i], exponents[i]);
-        });
+        },
+        generatedNative());
 }
 
 struct GatherKernel final : ComputeKernel
@@ -1522,15 +1550,6 @@ constexpr auto shortTrips = 4u;
 constexpr auto longTrips = 200u;
 constexpr auto oneInTwenty = 20u;
 
-Vector<NamedNative> unevenLoopNatives()
-{
-#if EACP_GENERATED_KERNELS
-    return {NamedNative {"generated"}};
-#else
-    return {};
-#endif
-}
-
 void benchUnevenLoop()
 {
     auto input = randomFloats(unevenLoopThreads, -1.f, 1.f, 16);
@@ -1564,7 +1583,7 @@ void benchUnevenLoop()
                 output[i] = value;
             }
         },
-        unevenLoopNatives());
+        generatedNative());
 }
 
 struct GroupSumKernel final : ComputeKernel
@@ -1766,6 +1785,8 @@ void benchOperations()
     benchTranscendental<LogOperation>();
     benchTranscendental<Log2Operation>();
     benchTranscendental<TanhOperation>();
+    benchSineExp();
+    benchDampedSine();
     benchPow();
     benchGather();
     benchHalf();

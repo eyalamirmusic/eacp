@@ -26,8 +26,9 @@ add_custom_command(
         COMMENT "Generating CPU kernels for ${kernel_app}"
         VERBATIM)
 
-add_library(${kernel_objects} OBJECT ${shards} "${stamp}")
+add_library(${kernel_objects} OBJECT "${stamp}")
 target_link_libraries(${kernel_objects} PRIVATE eacp-cpu-compute ESIMD)
+eacp_add_tiered_kernel_sources(${kernel_objects} ${shards})
 target_compile_features(${kernel_objects} PRIVATE cxx_std_20)
 set_target_properties(${kernel_objects} PROPERTIES
         CXX_SCAN_FOR_MODULES OFF

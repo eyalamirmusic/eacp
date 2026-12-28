@@ -347,7 +347,7 @@ NativeKernel executorFindNativeKernel(const ShaderGraph& graph,
         return nullptr;
 
     auto identity = identifyNativeKernel(graph, plan);
-    return identity ? findRegisteredNativeKernel(*identity) : nullptr;
+    return identity ? findRegisteredNativeKernel(*identity).widest : nullptr;
 }
 } // namespace
 
@@ -519,10 +519,11 @@ bool Executor::dispatchGroups(const PreparedDispatch& prepared,
 
     if (nativeKernel != nullptr)
     {
-        auto dispatch = NativeDispatch {prepared.slots,
-                                        prepared.uniforms,
-                                        prepared.extents,
-                                        prepared.groupsPerAxis};
+        auto dispatch =
+            NativeDispatch {prepared.slots.data(), prepared.uniforms.data()};
+        std::ranges::copy(prepared.extents, dispatch.extents);
+        std::ranges::copy(prepared.groupsPerAxis, dispatch.groupsPerAxis);
+
         nativeKernel(
             dispatch,
             {static_cast<std::uint64_t>(begin), static_cast<std::uint64_t>(end)});

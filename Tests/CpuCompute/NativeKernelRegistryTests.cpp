@@ -1,8 +1,12 @@
+#include "BaselineExecutor.h"
+#include "BenchKernels.h"
 #include "Common.h"
 #include "CountingHeap.h"
 #include "InterpretedExecutor.h"
 #include "StreamKernels.h"
 
+#include <ESIMD/KernelTiers.h>
+#include <eacp/GPU/CpuCompute/LaneKernels.h>
 #include <eacp/GPU/CpuCompute/NativeKernelEmitter.h>
 #include <eacp/GPU/CpuCompute/NativeKernelRegistry.h>
 
@@ -95,7 +99,7 @@ struct UnsupportedKernel final : ComputeKernel
     void define() override
     {
         auto i = threadId();
-        write(output, i, sin(input[i]));
+        write(output, i, asin(input[i]));
     }
 
     Uniform<InputBuffer> input;
@@ -220,7 +224,7 @@ auto tRemoval = test("NativeKernelRegistry/aRegistrationEndsWithItsObject") = []
     check(firstOutputOf(executor, kernel) == otherAnswer);
 
     second.reset();
-    check(findRegisteredNativeKernel(identity) == nullptr);
+    check(findRegisteredNativeKernel(identity).widest == nullptr);
     check(!findsNative(ScaleKernel {}));
     check(executor.usesNativeKernel());
 };
@@ -264,6 +268,16 @@ auto tGenerated = test("NativeKernelRegistry/aGeneratedKernelIsFound") = []
     check(findsNative(SmoothKernel {}));
 };
 
+auto tTiers = test("NativeKernelRegistry/aGeneratedKernelHasTheTiersTheCpuRuns") = []
+{
+    auto tiers = findTiers(CrossfadeKernel {});
+    auto laneTiers = esimd::runnableKernels<LaneKernels>().size();
+
+    check(tiers.baseline != nullptr);
+    check(tiers.widest != nullptr);
+    check((tiers.baseline != tiers.widest) == (laneTiers > 1));
+};
+
 auto tNoAllocation =
     test("NativeKernelRegistry/aDispatchOfAFoundKernelAllocatesNothing") = []
 {
@@ -292,6 +306,33 @@ auto tNoAllocation =
     check(ran);
     check(allocationsCounted.load() == 0);
     check(releasesCounted.load() == 0);
+};
+
+auto tNoBlockAllocation =
+    test("NativeKernelRegistry/aDispatchCallingArrayFunctionsAllocatesNothing") = []
+{
+    using ExecutorTests::allocationsCounted;
+    using ExecutorTests::countingHeap;
+
+    auto kernel = DampedSineKernel {};
+    auto executor = Executor {kernel};
+    check(executor.usesNativeKernel());
+
+    auto as = makeFloats(elementCount, 1.f);
+    auto bs = makeFloats(elementCount, 2.f);
+    auto output = makeFloats(elementCount, 0.f);
+    auto bindings = Bindings {};
+    bindings.set(kernel.as, as);
+    bindings.set(kernel.bs, bs);
+    bindings.set(kernel.output, output);
+
+    allocationsCounted = 0;
+    countingHeap = true;
+    auto ran = executor.dispatch(bindings, elementCount);
+    countingHeap = false;
+
+    check(ran);
+    check(allocationsCounted.load() == 0);
 };
 #endif
 } // namespace NativeKernelRegistryTests

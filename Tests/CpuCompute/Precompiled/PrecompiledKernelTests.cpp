@@ -2,6 +2,7 @@
 #include "LibraryKernel.h"
 
 #include "../Common.h"
+#include "../Native/BaselineExecutor.h"
 #include "../Native/InterpretedExecutor.h"
 
 #include <NanoTest/NanoTest.h>
@@ -44,11 +45,16 @@ template <typename Kernel>
 void checkAgainstInterpreter(Kernel kernel, bool isGenerated)
 {
     auto executor = Executor {kernel};
+    auto baseline = BaselineExecutor {kernel};
     auto interpreter = InterpretedExecutor {kernel};
 
     check(executor.usesNativeKernel() == isGenerated);
+    check(baseline.usesNativeKernel() == isGenerated);
     check(!interpreter.usesNativeKernel());
-    check(run(executor, kernel) == run(interpreter, kernel));
+
+    auto expected = run(interpreter, kernel);
+    check(run(executor, kernel) == expected);
+    check(run(baseline, kernel) == expected);
 }
 } // namespace
 
@@ -57,10 +63,11 @@ auto tExecutableKernels =
 {
     checkAgainstInterpreter(ScaleKernel {}, true);
     checkAgainstInterpreter(SoftClipKernel {}, true);
+    checkAgainstInterpreter(SineKernel {}, true);
 };
 
 auto tRefusedKernel = test("PrecompiledKernels/aRefusedKernelInterprets") = []
-{ checkAgainstInterpreter(SineKernel {}, false); };
+{ checkAgainstInterpreter(ArcsineKernel {}, false); };
 
 auto tLibraryKernel =
     test("PrecompiledKernels/anExecutableRunsTheKernelsOfALibraryItLinks") = []

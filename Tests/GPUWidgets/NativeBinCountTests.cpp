@@ -1,3 +1,4 @@
+#include "BaselineExecutor.h"
 #include "CpuPathKernels.h"
 #include "NativeBinCount.h"
 #include "PathScenes.h"
@@ -74,16 +75,19 @@ struct Binning
         check(!interpreted.usesNativeKernel());
 #if EACP_GENERATED_KERNELS
         check(generated.usesNativeKernel());
+        check(baseline.usesNativeKernel());
 #endif
     }
 
-    // Calls body(executor, name) for the hand-written kernel and the generated one.
+    // Calls body(executor, name) for the hand-written kernel and each generated
+    // tier.
     template <typename Body>
     void forEachNative(const Body& body)
     {
         body(handWritten, "hand-written ");
 #if EACP_GENERATED_KERNELS
         body(generated, "generated ");
+        body(baseline, "baseline ");
 #endif
     }
 
@@ -136,6 +140,7 @@ struct Binning
     CpuComputeTests::InterpretedExecutor interpreted {kernel};
     Executor handWritten {kernel};
     Executor generated {kernel};
+    CpuComputeTests::BaselineExecutor baseline {kernel};
 };
 
 Input inputOf(const cpu::Scene& scene)

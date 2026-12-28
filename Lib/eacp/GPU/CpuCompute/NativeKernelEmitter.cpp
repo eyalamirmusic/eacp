@@ -1,6 +1,7 @@
 #include "NativeKernelEmitter.h"
 
 #include "Lanes.h"
+#include "NativeKernelBlocks.h"
 #include "NativeNames.h"
 #include "NativeSourceText.h"
 #include "Plan.h"
@@ -61,6 +62,12 @@ constexpr OperationSpelling operationSpellings[] = {
     {Op::MaxS, OperationForm::Call, "I32::max", "greatest"},
     {Op::MinU, OperationForm::Call, "U32::min", "least"},
     {Op::MaxU, OperationForm::Call, "U32::max", "greatest"},
+    {Op::Pow, OperationForm::Call, "esimd::pow", "power"},
+    {Op::Atan2, OperationForm::Call, "esimd::atan2", "angle"},
+    {Op::Step, OperationForm::Call, "step", "stepped"},
+    {Op::Clamp, OperationForm::Call, "clamp", "clamped"},
+    {Op::Smoothstep, OperationForm::Call, "smoothstep", "smoothed"},
+    {Op::Fma, OperationForm::Call, "fusedMultiplyAdd", "fused"},
 };
 
 struct MathSpelling
@@ -74,6 +81,22 @@ constexpr MathSpelling mathSpellings[] = {
     {MathFunction::Abs, "F32::abs", "magnitude"},
     {MathFunction::Floor, "F32::floor", "roundedDown"},
     {MathFunction::Ceil, "F32::ceil", "roundedUp"},
+    {MathFunction::Trunc, "F32::trunc", "truncated"},
+    {MathFunction::Round, "roundHalfAway", "rounded"},
+    {MathFunction::Fract, "fract", "fraction"},
+    {MathFunction::Sign, "sign", "signOf"},
+    {MathFunction::Sqrt, "F32::sqrt", "root"},
+    {MathFunction::Rsqrt, "inverseSqrt", "inverseRoot"},
+    {MathFunction::Sin, "esimd::fastSin", "sine"},
+    {MathFunction::Cos, "esimd::fastCos", "cosine"},
+    {MathFunction::Tan, "esimd::tan", "tangent"},
+    {MathFunction::Atan, "esimd::atan", "angle"},
+    {MathFunction::Tanh, "esimd::tanh", "hyperbolicTangent"},
+    {MathFunction::Exp, "esimd::exp", "exponential"},
+    {MathFunction::Exp2, "esimd::exp2", "powerOfTwo"},
+    {MathFunction::Log, "esimd::log", "logarithm"},
+    {MathFunction::Log2, "esimd::log2", "logarithm"},
+    {MathFunction::Log10, "esimd::log10", "logarithm"},
 };
 
 struct RelationSpelling
@@ -215,6 +238,29 @@ bool isFloat32Vector(ValueType type)
            || type == ValueType::Float4;
 }
 
+bool isWordFamily(ValueType type)
+{
+    return getValueFamily(type) == ValueFamily::Float || isSignedInteger(type)
+           || isUnsignedInteger(type);
+}
+
+bool isLaneVector(ValueType type)
+{
+    return isWordFamily(type) && !isMatrix(type) && componentCount(type) > 1;
+}
+
+// The type of a lane vector's components; any other type is its own.
+ValueType getElementType(ValueType type)
+{
+    if (!isLaneVector(type))
+        return type;
+
+    if (isFloat32Vector(type))
+        return ValueType::Float;
+
+    return isSignedInteger(type) ? ValueType::Int : ValueType::UInt;
+}
+
 std::string_view getTypeSuffix(ValueType type)
 {
     if (type == ValueType::Float)
@@ -239,9 +285,28 @@ std::string getVectorName(ValueType type)
             return "Float3Lanes";
         case ValueType::Float4:
             return "Float4Lanes";
+        case ValueType::Int2:
+            return "Int2Lanes";
+        case ValueType::Int3:
+            return "Int3Lanes";
+        case ValueType::Int4:
+            return "Int4Lanes";
+        case ValueType::UInt2:
+            return "UInt2Lanes";
+        case ValueType::UInt3:
+            return "UInt3Lanes";
+        case ValueType::UInt4:
+            return "UInt4Lanes";
         default:
             return "Mask";
     }
+}
+
+NativeLaneType describeType(ValueType type)
+{
+    return {getVectorName(type),
+            getVectorName(getElementType(type)),
+            isLaneVector(type) ? componentCount(type) : 1};
 }
 
 std::string_view getVectorReader(ValueType type)
@@ -359,17 +424,27 @@ struct LaneFrame
     bool hasShrunk = false;
 };
 
+// The threads of one call of the generated run(). Block needs a kernel that
+// runsInBlocks.
+enum class RunLength
+{
+    Register,
+    Block
+};
+
 class NativeKernelEmitter
 {
 public:
     NativeKernelEmitter(const ShaderGraph& graphToRead,
                         const Plan& planToRead,
                         const NativeKernelName& nameToUse,
-                        std::optional<std::uint64_t> identityToRegister)
+                        std::optional<std::uint64_t> identityToRegister,
+                        RunLength lengthToRun)
         : graph(graphToRead)
         , plan(planToRead)
         , name(nameToUse)
         , registeredIdentity(identityToRegister)
+        , runLength(lengthToRun)
     {
     }
 
@@ -413,6 +488,13 @@ private:
         const LaneFrame* frame = nullptr;
     };
 
+    // Of what the constructor computes, run() can name only the members.
+    enum class Holder
+    {
+        Variable,
+        Member
+    };
+
     // A value the generated code can name again, while the local variables it was
     // computed from are not assigned.
     struct KnownValue
@@ -420,6 +502,14 @@ private:
         NativeExpression expression;
         std::string name;
         int scope = 0;
+        Holder holder = Holder::Variable;
+    };
+
+    // The name is what a variable holding the value is called.
+    struct Operation
+    {
+        std::string_view name;
+        NativeExpression value;
     };
 
     void refuse(std::string_view construct);
@@ -429,6 +519,20 @@ private:
     void nameResources();
     void emitConstructor();
     void emitRun();
+
+    bool isInBlocks() const { return runLength == RunLength::Block; }
+    void nameBlock();
+    void arrangeBlock();
+
+    // The generated code for the register's first thread and its active lanes.
+    std::string threadText() const;
+    std::string activeLanesText() const;
+    std::string runParameters() const;
+
+    void declareValue(const std::string& variable,
+                      ValueType type,
+                      const NativeExpression& value);
+    void addStore(const NativeExpression& store);
 
     // True when the generated block ends by jumping past the code after it.
     bool emitBlock(int block, LaneFrame& frame, bool frameOutlivesBlock);
@@ -444,6 +548,7 @@ private:
     // zero.
     int countRecordStores(int at, int end) const;
     bool isComponentStore(const Plan::Step& first, int at, int component) const;
+    void findMergedStores();
     void emitRecordStore(int at, int count, LaneFrame& frame);
     void emitDeclare(const Plan::Step& step, const LaneFrame& frame);
     void emitAssign(const Plan::Step& step, LaneFrame& frame);
@@ -469,7 +574,7 @@ private:
     bool isSameInEveryLane(int id) const;
     bool isConstantTrue(int id) const;
     bool isLocalRead(int slot) const;
-    bool isUsedOnlyBy(int id, const Plan::Step& step) const;
+    bool isUsedOnlyByMergedStores(int id) const;
 
     std::string maskOf(const LaneFrame& frame);
     std::string narrow(const LaneFrame& frame, int condition);
@@ -481,27 +586,64 @@ private:
     }
 
     void emitNode(int id);
-    bool emitSpelled(int id);
-    void emitMath(int id);
-    void emitCopyBits(int id);
-    void emitShift(int id);
-    void emitUniformDivision(int id);
-    void emitComparison(int id);
-    void emitSelect(int id);
-    void emitFromMask(int id);
-    void emitMix(int id);
     void emitRead(int id);
     void emitAtomicLoad(int id);
-    void emitVectorNode(int id);
     void emitVectorRead(int id);
     void emitConstruct(int id);
     void emitSwizzle(int id);
+
+    // Any other node: one operation on scalars for each component of its value,
+    // in which a scalar argument is the same for them all.
+    void emitComponentwise(int id);
+    NativeExpression makeVector(int id,
+                                std::string_view operation,
+                                const Vector<NativeExpression>& components);
+
+    // The variable that has `value`, a part of node `id`'s own.
+    std::string
+        declarePart(int id, std::string_view wanted, const NativeExpression& value);
+
+    // Those that can be empty are where there is no C++ for the operation.
+    std::optional<Operation> describeOperation(int id, int component);
+    std::optional<Operation> describeSpelled(int id, int component);
+    std::optional<Operation>
+        describeMath(int id, int component, MathFunction function);
+    std::optional<Operation> describeHelper(int id, int component);
+    std::optional<Operation> describeCopyBits(int id, int component);
+    Operation describeShift(int id, int component);
+    Operation describeUniformDivision(int id, int component);
+    Operation describeComparison(int id);
+    std::optional<Operation> describeSelect(int id, int component);
+    Operation describeFromMask(int id);
+    Operation describeMix(int id, int component);
+
+    // What the components share is declared for the first and found by the rest.
+    Operation describeGeometric(int id, int component);
+    std::string declareShared(int id,
+                              std::string_view wanted,
+                              const NativeExpression& value);
+    std::string declareSquaredLength(int id);
+
+    // Over the components of the node's vectors, added in order.
+    NativeExpression makeDot(int id, int left, int right);
+    NativeExpression makeSquaredDistance(int id);
+    template <typename MakeTerm>
+    NativeExpression makeSum(int id, const MakeTerm& makeTerm);
+
     void define(int id, std::string_view operation, const NativeExpression& value);
 
     // False when a known value serves instead.
     bool defineAs(int id, std::string_view wanted, const NativeExpression& value);
 
     bool isRepeatable(int id) const;
+
+    // A value in a member serves where a variable is asked for.
+    const KnownValue*
+        findKnown(int id, const NativeExpression& value, Holder holder) const;
+    void remember(int id,
+                  const std::string& variable,
+                  const NativeExpression& value,
+                  Holder holder);
     void forgetValuesOf(const std::string& variable);
     void forgetValuesAssignedIn(const Plan::Step& loop);
     void enterScope() { ++scope; }
@@ -522,9 +664,14 @@ private:
 
     std::string valueOf(int id);
     std::string valueAs(int id, ValueType type);
+    std::string convert(const std::string& value, ValueType given, ValueType type);
     std::string readingMask();
-    std::string argumentAs(int id, int which, ValueType type);
-    NativeExpression makeInfix(int id, ValueType type, std::string_view operation);
+
+    // The component is ignored for a scalar.
+    std::string componentOf(int id, int component);
+    std::string argumentAs(int id, int which, ValueType type, int component = 0);
+    NativeExpression
+        makeInfix(int id, ValueType type, std::string_view operation, int component);
     std::string uniformValue(int slot);
     std::string uniformDivisorOf(int id);
     std::string constantValue(ValueType type, Word word);
@@ -545,6 +692,11 @@ private:
     const Plan& plan;
     NativeKernelName name;
     std::optional<std::uint64_t> registeredIdentity;
+    RunLength runLength;
+    NativeBlockNames blockNames;
+
+    // Of a kernel in blocks, in place of lines.
+    Vector<NativeStatement> statements;
 
     std::string reason;
     NativeNames names;
@@ -566,6 +718,12 @@ private:
     // Those besides the buffers.
     Vector<Member> members;
 
+    // The ids of the steps whose component an earlier step's store writes.
+    Vector<int> mergedStores;
+
+    // The indices of those stores alone, by node id, which need no variable.
+    Vector<int> unusedIndices;
+
     // The name a node's value has at this point of the kernel, by node id.
     Vector<std::string> values;
 
@@ -581,12 +739,19 @@ NativeKernelSource NativeKernelEmitter::emit()
         return {{}, reason};
 
     nameResources();
+    findMergedStores();
+
+    if (isInBlocks())
+        nameBlock();
 
     emitConstructor();
     emitRun();
 
     if (!hasStore)
         refuse("a kernel that stores nothing");
+
+    if (isInBlocks() && !isRefused())
+        arrangeBlock();
 
     if (isRefused())
         return {{}, reason};
@@ -620,6 +785,81 @@ void NativeKernelEmitter::emitRun()
     root.isWhole = true;
     root.exit = "return";
     emitBlock(plan.rootBlock(), root, false);
+}
+
+void NativeKernelEmitter::nameBlock()
+{
+    blockNames = {names.claim("lane"),
+                  names.claim("activeThreads"),
+                  names.claim("count"),
+                  names.claim("blockLength")};
+    runLines = NativeSourceBlock {runLines.innerIndentation()};
+}
+
+void NativeKernelEmitter::arrangeBlock()
+{
+    auto all = Vector<NativeStatement> {};
+
+    for (const auto& constant: constants)
+        if (constant.usedByRun)
+            all.add({constant.name,
+                     describeType(constant.type),
+                     makeText(getConstantText(constant.type, constant.word))});
+
+    if (usesActiveMask)
+        all.add({"active",
+                 describeType(ValueType::Bool),
+                 makeText(Strings::format("leadingLanes({})", activeLanesText()))});
+
+    if (usesThreadLanes)
+        all.add({"threadLanes",
+                 describeType(ValueType::UInt),
+                 makeText(Strings::format("U32::laneIndices({})", threadText()))});
+
+    for (const auto& statement: statements)
+        all.add(statement);
+
+    if (auto body = describeBlocks(all, blockNames, names, runIndent))
+        runLines = *body;
+    else
+        refuse("this many values in blocks");
+}
+
+std::string NativeKernelEmitter::threadText() const
+{
+    return isInBlocks() ? "thread + " + blockNames.lane : "thread";
+}
+
+std::string NativeKernelEmitter::activeLanesText() const
+{
+    return isInBlocks() ? Strings::format("lesser({} - {}, laneCount)",
+                                          blockNames.activeThreads,
+                                          blockNames.lane)
+                        : "activeLanes";
+}
+
+std::string NativeKernelEmitter::runParameters() const
+{
+    return Strings::format("Word thread, Word {}",
+                           isInBlocks() ? blockNames.activeThreads : "activeLanes");
+}
+
+void NativeKernelEmitter::declareValue(const std::string& variable,
+                                       ValueType type,
+                                       const NativeExpression& value)
+{
+    if (isInBlocks() && !isConstructing)
+        statements.add({variable, describeType(type), value});
+    else
+        lines().declare(variable, value);
+}
+
+void NativeKernelEmitter::addStore(const NativeExpression& store)
+{
+    if (isInBlocks())
+        statements.add({{}, {}, store});
+    else
+        lines().addStatement(store);
 }
 
 void NativeKernelEmitter::refuse(std::string_view construct)
@@ -800,7 +1040,7 @@ void NativeKernelEmitter::emitDeclare(const Plan::Step& step, const LaneFrame& f
         refuse("a private array");
     else if (graph.variableStructType(step.slot) >= 0)
         refuse("a struct variable");
-    else if (!isLaneType(type) && !isFloat32Vector(type))
+    else if (!isLaneType(type) && !isLaneVector(type))
         refuse(Strings::format("a local variable of type {}", typeName(type)));
 
     if (isRefused())
@@ -811,11 +1051,12 @@ void NativeKernelEmitter::emitDeclare(const Plan::Step& step, const LaneFrame& f
     auto& local = locals[step.slot];
     local.name = names.claim("variable");
     local.frame = &frame;
-    lines().declare(local.name, makeText(value));
+    declareValue(local.name, type, makeText(value));
 }
 
 // A lane outside the frame the variable was declared in never reads it again, so
-// an assignment by the whole of that frame needs no mask.
+// an assignment by the whole of that frame needs no mask. In a block, where a
+// variable is declared again in each loop, it makes a new variable.
 void NativeKernelEmitter::emitAssign(const Plan::Step& step, LaneFrame& frame)
 {
     const auto& variable = localName(step.slot);
@@ -825,6 +1066,13 @@ void NativeKernelEmitter::emitAssign(const Plan::Step& step, LaneFrame& frame)
 
     emitSchedule(step);
     auto value = valueOf(step.value);
+
+    if (isInBlocks())
+    {
+        locals[step.slot].name = names.claim("variable");
+        declareValue(variable, graph.variables()[step.slot], makeText(value));
+        return;
+    }
 
     if (locals[step.slot].frame == &frame)
         lines().assign(variable, makeText(value));
@@ -1107,7 +1355,7 @@ bool NativeKernelEmitter::isLocalRead(int slot) const
     return false;
 }
 
-bool NativeKernelEmitter::isUsedOnlyBy(int id, const Plan::Step& step) const
+bool NativeKernelEmitter::isUsedOnlyByMergedStores(int id) const
 {
     for (auto user = 0; user < graph.nodeCount(); ++user)
         if (plan.node(user).used && graph.expr(user).args.contains(id))
@@ -1117,8 +1365,8 @@ bool NativeKernelEmitter::isUsedOnlyBy(int id, const Plan::Step& step) const
     {
         const auto& other = plan.step(which);
 
-        if (&other != &step
-            && (other.index == id || other.value == id || other.compare == id))
+        if ((other.index == id || other.value == id || other.compare == id)
+            && !mergedStores.contains(which))
             return false;
     }
 
@@ -1181,12 +1429,11 @@ void NativeKernelEmitter::emitStore(const Plan::Step& step, LaneFrame& frame)
     hasStore = true;
 
     if (isAtomic || !isThreadId(step.index))
-        lines().addStatement(
+        addStore(
             {isAtomic ? "atomicStore" : "scatterActive",
              {output, valueAs(step.index, ValueType::UInt), value, maskOf(frame)}});
     else if (frame.isWhole)
-        lines().addStatement(
-            {"storeLanes", {output, "thread", value, "activeLanes"}});
+        addStore({"storeLanes", {output, threadText(), value, activeLanesText()}});
     else
         lines().addStatement(
             {"storeActive", {output, "thread", value, maskOf(frame)}});
@@ -1205,8 +1452,7 @@ void NativeKernelEmitter::emitVectorStore(const Plan::Step& step,
     auto value = valueOf(vector);
     hasStore = true;
     lines().separate();
-    lines().addStatement(
-        {"scatterVector", {buffer(step.slot), elements, value, maskOf(frame)}});
+    addStore({"scatterVector", {buffer(step.slot), elements, value, maskOf(frame)}});
 }
 
 int NativeKernelEmitter::countRecordStores(int at, int end) const
@@ -1256,8 +1502,29 @@ bool NativeKernelEmitter::isComponentStore(const Plan::Step& first,
     return offset.kind == ExprKind::Constant && offset.index == component;
 }
 
-// The steps after the first repeat its schedule's values that are not pure, and
-// add an index the one store has no need of.
+void NativeKernelEmitter::findMergedStores()
+{
+    for (auto block = 0; block < plan.blockCount(); ++block)
+    {
+        const auto& range = plan.block(block);
+
+        for (auto at = range.begin; at < range.end; ++at)
+        {
+            auto stores = countRecordStores(at, range.end);
+
+            for (auto merged = 1; merged < stores; ++merged)
+                mergedStores.add(plan.blockStep(at + merged));
+
+            at += std::max(stores - 1, 0);
+        }
+    }
+
+    for (auto which: mergedStores)
+        if (auto index = plan.step(which).index; isUsedOnlyByMergedStores(index))
+            unusedIndices.add(index);
+}
+
+// The steps after the first repeat its schedule's values that are not pure.
 void NativeKernelEmitter::emitRecordStore(int at, int count, LaneFrame& frame)
 {
     const auto& first = plan.step(plan.blockStep(at));
@@ -1269,10 +1536,7 @@ void NativeKernelEmitter::emitRecordStore(int at, int count, LaneFrame& frame)
 
         for (auto i = step.scheduleBegin; i < step.scheduleEnd && !isRefused(); ++i)
         {
-            auto id = plan.schedule()[i];
-            auto isUnused = id == step.index && isUsedOnlyBy(id, step);
-
-            if (graph.isPure(id) && !isUnused)
+            if (auto id = plan.schedule()[i]; graph.isPure(id))
                 emitNode(id);
         }
     }
@@ -1317,80 +1581,19 @@ void NativeKernelEmitter::emitAtomic(const Plan::Step& step, LaneFrame& frame)
 
 void NativeKernelEmitter::emitNode(int id)
 {
+    if (unusedIndices.contains(id))
+        return;
+
     const auto& node = plan.node(id);
     const auto& expr = graph.expr(id);
 
-    if (isFloat32Vector(expr.type))
-    {
-        emitVectorNode(id);
-        return;
-    }
-
-    if (!isLaneType(expr.type))
+    if (!isLaneType(expr.type) && !isLaneVector(expr.type))
     {
         refuse(Strings::format("a value of type {}", typeName(expr.type)));
         return;
     }
 
-    if (emitSpelled(id))
-        return;
-
     switch (node.op)
-    {
-        case Op::UnaryMath:
-            emitMath(id);
-            return;
-        case Op::AbsS:
-        {
-            auto value = argumentAs(id, 0, ValueType::Int);
-            define(id, "magnitude", {"I32::max", {value, "-" + value}});
-            return;
-        }
-        case Op::CopyBits:
-            emitCopyBits(id);
-            return;
-        case Op::Shl:
-        case Op::ShrU:
-        case Op::ShrS:
-            emitShift(id);
-            return;
-        case Op::DivU:
-        case Op::RemU:
-            emitUniformDivision(id);
-            return;
-        case Op::CmpF:
-        case Op::CmpU:
-        case Op::CmpS:
-            emitComparison(id);
-            return;
-        case Op::Select:
-            emitSelect(id);
-            return;
-        case Op::FloatFromMask:
-        case Op::IntFromMask:
-            emitFromMask(id);
-            return;
-        case Op::Mix:
-            emitMix(id);
-            return;
-        case Op::BufferRead:
-            emitRead(id);
-            return;
-        case Op::AtomicLoad:
-            emitAtomicLoad(id);
-            return;
-        case Op::Swizzle:
-            emitSwizzle(id);
-            return;
-        default:
-            refuse(describeExpression(expr));
-            return;
-    }
-}
-
-void NativeKernelEmitter::emitVectorNode(int id)
-{
-    switch (plan.node(id).op)
     {
         case Op::Construct:
             emitConstruct(id);
@@ -1398,139 +1601,288 @@ void NativeKernelEmitter::emitVectorNode(int id)
         case Op::Swizzle:
             emitSwizzle(id);
             return;
+        case Op::BufferRead:
+            emitRead(id);
+            return;
         case Op::BufferVectorRead:
             emitVectorRead(id);
             return;
-        default:
-            refuse(Strings::format("a computed value of type {}",
-                                   typeName(graph.expr(id).type)));
+        case Op::AtomicLoad:
+            emitAtomicLoad(id);
             return;
+        case Op::CopyBits:
+            if (argumentType(id, 0) == expr.type)
+            {
+                values[id] = valueOf(argumentOf(id, 0));
+                return;
+            }
+
+            break;
+        default:
+            break;
+    }
+
+    emitComponentwise(id);
+}
+
+void NativeKernelEmitter::emitComponentwise(int id)
+{
+    const auto& expr = graph.expr(id);
+    auto wanted = std::string_view {};
+    auto components = Vector<NativeExpression> {};
+
+    for (auto component = 0; component < componentCount(expr.type); ++component)
+    {
+        auto operation = describeOperation(id, component);
+
+        if (!operation)
+        {
+            refuse(describeExpression(expr));
+            return;
+        }
+
+        wanted = operation->name;
+        components.add(operation->value);
+    }
+
+    if (components.size() == 1)
+        define(id, wanted, components[0]);
+    else
+        define(id, wanted, makeVector(id, wanted, components));
+}
+
+// Components too long for a line of their own are variables, as are a block's calls
+// of array functions.
+NativeExpression NativeKernelEmitter::makeVector(
+    int id, std::string_view operation, const Vector<NativeExpression>& components)
+{
+    auto type = getVectorName(graph.expr(id).type);
+    auto vector = NativeExpression {type, {}, true};
+
+    for (const auto& component: components)
+        vector.parts.add(component.flat());
+
+    auto callsArrays =
+        isInBlocks() && !isConstructing
+        && std::ranges::any_of(components,
+                               [](const NativeExpression& component)
+                               { return isArrayFunction(component.callee); });
+
+    if (!callsArrays && lines().canWrap(vector))
+        return vector;
+
+    auto ofVariables = NativeExpression {type, {}, true};
+
+    for (auto which = 0; which < components.size(); ++which)
+    {
+        auto wanted = Strings::format("{}{}{}",
+                                      operation,
+                                      operationCount + 1,
+                                      Strings::toUpperAscii(componentNames[which]));
+        ofVariables.parts.add(declarePart(id, wanted, components[which]));
+    }
+
+    return ofVariables;
+}
+
+std::string NativeKernelEmitter::declarePart(int id,
+                                             std::string_view wanted,
+                                             const NativeExpression& value)
+{
+    if (const auto* known = findKnown(id, value, Holder::Variable))
+        return known->name;
+
+    auto part = names.claim(wanted);
+    remember(id, part, value, Holder::Variable);
+    declareValue(part, getElementType(graph.expr(id).type), value);
+    return part;
+}
+
+std::optional<NativeKernelEmitter::Operation>
+    NativeKernelEmitter::describeOperation(int id, int component)
+{
+    const auto& node = plan.node(id);
+
+    switch (node.op)
+    {
+        case Op::UnaryMath:
+            return describeMath(id, component, static_cast<MathFunction>(node.sub));
+        case Op::Helper:
+            return describeHelper(id, component);
+        case Op::AbsS:
+        {
+            auto value = argumentAs(id, 0, ValueType::Int, component);
+            return Operation {"magnitude", {"I32::max", {value, "-" + value}}};
+        }
+        case Op::CopyBits:
+            return describeCopyBits(id, component);
+        case Op::Shl:
+        case Op::ShrU:
+        case Op::ShrS:
+            return describeShift(id, component);
+        case Op::DivU:
+        case Op::RemU:
+            return describeUniformDivision(id, component);
+        case Op::CmpF:
+        case Op::CmpU:
+        case Op::CmpS:
+            return describeComparison(id);
+        case Op::Select:
+            return describeSelect(id, component);
+        case Op::FloatFromMask:
+        case Op::IntFromMask:
+            return describeFromMask(id);
+        case Op::Mix:
+            return describeMix(id, component);
+        case Op::Dot:
+        case Op::Length:
+        case Op::Distance:
+        case Op::Normalize:
+        case Op::Cross:
+        case Op::Reflect:
+        case Op::Refract:
+        case Op::FaceForward:
+            return describeGeometric(id, component);
+        default:
+            return describeSpelled(id, component);
     }
 }
 
-bool NativeKernelEmitter::emitSpelled(int id)
+std::optional<NativeKernelEmitter::Operation>
+    NativeKernelEmitter::describeSpelled(int id, int component)
 {
     const auto& node = plan.node(id);
     const auto* spelling =
         findIn(operationSpellings, node.op, &OperationSpelling::op);
-    auto type = graph.expr(id).type;
+    auto type = getElementType(graph.expr(id).type);
     auto isBoolToggle = node.op == Op::Xor && type == ValueType::Bool;
 
     if (spelling == nullptr || isBoolToggle)
-        return false;
+        return std::nullopt;
 
     auto value = NativeExpression {};
 
     switch (spelling->form)
     {
         case OperationForm::Infix:
-            value = makeInfix(id, type, spelling->text);
+            value = makeInfix(id, type, spelling->text, component);
             break;
         case OperationForm::Prefix:
-            value = makeText(std::string {spelling->text} + argumentAs(id, 0, type));
+            value = makeText(std::string {spelling->text}
+                             + argumentAs(id, 0, type, component));
             break;
         case OperationForm::Member:
-            value = makeText(Strings::format(
-                "{}.{}()", valueOf(argumentOf(id, 0)), spelling->text));
+            value =
+                makeText(Strings::format("{}.{}()",
+                                         componentOf(argumentOf(id, 0), component),
+                                         spelling->text));
             break;
         case OperationForm::Call:
-            value = {std::string {spelling->text},
-                     {argumentAs(id, 0, type), argumentAs(id, 1, type)}};
+            value.callee = spelling->text;
+
+            for (auto which = 0; which < graph.expr(id).args.size(); ++which)
+                value.parts.add(argumentAs(id, which, type, component));
+
             break;
     }
 
-    define(id, spelling->name, value);
-    return true;
+    return Operation {spelling->name, value};
 }
 
-void NativeKernelEmitter::emitMath(int id)
+std::optional<NativeKernelEmitter::Operation>
+    NativeKernelEmitter::describeMath(int id, int component, MathFunction function)
 {
-    auto function = static_cast<MathFunction>(plan.node(id).sub);
     const auto* spelling = findIn(mathSpellings, function, &MathSpelling::function);
 
     if (spelling == nullptr)
-        refuse(describeExpression(graph.expr(id)));
-    else
-        define(
-            id,
-            spelling->name,
-            {std::string {spelling->text}, {argumentAs(id, 0, ValueType::Float)}});
+        return std::nullopt;
+
+    auto value = argumentAs(id, 0, ValueType::Float, component);
+    return Operation {spelling->name, {std::string {spelling->text}, {value}}};
 }
 
-void NativeKernelEmitter::emitCopyBits(int id)
+std::optional<NativeKernelEmitter::Operation>
+    NativeKernelEmitter::describeHelper(int id, int component)
 {
-    auto source = argumentType(id, 0);
-    auto target = graph.expr(id).type;
-    auto value = valueOf(argumentOf(id, 0));
+    auto helper = static_cast<HelperFunction>(plan.node(id).sub);
 
-    if (!isWordType(source) || !isWordType(target))
-        refuse(describeExpression(graph.expr(id)));
-    else if (source == target)
-        values[id] = value;
-    else if (target == ValueType::Float)
-        define(id, "bits", {"F32::fromBits", {value}});
-    else
-        define(id,
-               "bits",
-               makeText(
-                   value
-                   + (target == ValueType::Int ? ".asSigned()" : ".asUnsigned()")));
+    if (helper != HelperFunction::SaturatingTanh)
+        return std::nullopt;
+
+    return describeMath(id, component, MathFunction::Tanh);
 }
 
-void NativeKernelEmitter::emitShift(int id)
+std::optional<NativeKernelEmitter::Operation>
+    NativeKernelEmitter::describeCopyBits(int id, int component)
 {
-    auto type = graph.expr(id).type;
+    auto target = getElementType(graph.expr(id).type);
+
+    if (!isWordType(getElementType(argumentType(id, 0))) || !isWordType(target))
+        return std::nullopt;
+
+    auto value = componentOf(argumentOf(id, 0), component);
+
+    if (target == ValueType::Float)
+        return Operation {"bits", {"F32::fromBits", {value}}};
+
+    auto conversion = target == ValueType::Int ? ".asSigned()" : ".asUnsigned()";
+    return Operation {"bits", makeText(value + conversion)};
+}
+
+NativeKernelEmitter::Operation NativeKernelEmitter::describeShift(int id,
+                                                                  int component)
+{
+    auto type = getElementType(graph.expr(id).type);
     auto operation = plan.node(id).op == Op::Shl ? "<<" : ">>";
     const auto& amount = graph.expr(argumentOf(id, 1));
 
     if (amount.kind != ExprKind::Constant)
-    {
-        define(id, "shifted", makeInfix(id, type, operation));
-        return;
-    }
+        return {"shifted", makeInfix(id, type, operation, component)};
 
-    auto shifted = argumentAs(id, 0, type);
-    define(id,
-           "shifted",
-           {{}, {shifted, Strings::format("{} {}", operation, amount.index & 31)}});
+    auto shifted = argumentAs(id, 0, type, component);
+    return {"shifted",
+            {{}, {shifted, Strings::format("{} {}", operation, amount.index & 31)}}};
 }
 
-void NativeKernelEmitter::emitUniformDivision(int id)
+NativeKernelEmitter::Operation
+    NativeKernelEmitter::describeUniformDivision(int id, int component)
 {
     auto isRemainder = plan.node(id).op == Op::RemU;
-    auto dividend = argumentAs(id, 0, ValueType::UInt);
+    auto dividend = argumentAs(id, 0, ValueType::UInt, component);
     auto divisor = uniformDivisorOf(argumentOf(id, 1));
 
-    define(id,
-           isRemainder ? "remainder" : "quotient",
-           {{}, {dividend, (isRemainder ? "% " : "/ ") + divisor}});
+    return {isRemainder ? "remainder" : "quotient",
+            {{}, {dividend, (isRemainder ? "% " : "/ ") + divisor}}};
 }
 
-void NativeKernelEmitter::emitComparison(int id)
+NativeKernelEmitter::Operation NativeKernelEmitter::describeComparison(int id)
 {
     auto relation = static_cast<Relation>(plan.node(id).sub);
     const auto* spelling =
         findIn(relationSpellings, relation, &RelationSpelling::relation);
 
-    define(id, spelling->name, makeInfix(id, argumentType(id, 0), spelling->text));
+    return {spelling->name, makeInfix(id, argumentType(id, 0), spelling->text, 0)};
 }
 
-void NativeKernelEmitter::emitSelect(int id)
+std::optional<NativeKernelEmitter::Operation>
+    NativeKernelEmitter::describeSelect(int id, int component)
 {
-    auto type = graph.expr(id).type;
+    auto type = getElementType(graph.expr(id).type);
 
     if (type == ValueType::Bool)
+    {
         refuse("a select between two Bools");
-    else
-        define(id,
-               "selected",
-               {"select",
-                {argumentAs(id, 0, ValueType::Bool),
-                 argumentAs(id, 1, type),
-                 argumentAs(id, 2, type)}});
+        return std::nullopt;
+    }
+
+    return Operation {"selected",
+                      {"select",
+                       {argumentAs(id, 0, ValueType::Bool),
+                        argumentAs(id, 1, type, component),
+                        argumentAs(id, 2, type, component)}}};
 }
 
-void NativeKernelEmitter::emitFromMask(int id)
+NativeKernelEmitter::Operation NativeKernelEmitter::describeFromMask(int id)
 {
     auto type = graph.expr(id).type;
     auto one = type == ValueType::Float ? Lanes::toWord(1.0f) : Word {1};
@@ -1538,22 +1890,136 @@ void NativeKernelEmitter::emitFromMask(int id)
     auto whenTrue = constantValue(type, one);
     auto whenFalse = constantValue(type, 0);
 
-    define(id, "converted", {"select", {condition, whenTrue, whenFalse}});
+    return {"converted", {"select", {condition, whenTrue, whenFalse}}};
 }
 
-void NativeKernelEmitter::emitMix(int id)
+NativeKernelEmitter::Operation NativeKernelEmitter::describeMix(int id,
+                                                                int component)
 {
-    auto from = argumentAs(id, 0, ValueType::Float);
-    auto to = argumentAs(id, 1, ValueType::Float);
-    auto amount = argumentAs(id, 2, ValueType::Float);
+    auto from = argumentAs(id, 0, ValueType::Float, component);
+    auto to = argumentAs(id, 1, ValueType::Float, component);
+    auto amount = argumentAs(id, 2, ValueType::Float, component);
 
-    define(id,
-           "mixed",
-           {{},
-            {from,
-             Strings::format("+ ({}", to),
-             Strings::format("- {})", from),
-             Strings::format("* {}", amount)}});
+    return {"mixed",
+            {{},
+             {from,
+              Strings::format("+ ({}", to),
+              Strings::format("- {})", from),
+              Strings::format("* {}", amount)}}};
+}
+
+NativeKernelEmitter::Operation NativeKernelEmitter::describeGeometric(int id,
+                                                                      int component)
+{
+    auto valueFrom = [&](int which, int from)
+    { return argumentAs(id, which, ValueType::Float, from); };
+
+    auto value = valueFrom(0, component);
+
+    switch (plan.node(id).op)
+    {
+        case Op::Dot:
+            return {"dot", makeDot(id, 0, 1)};
+
+        case Op::Length:
+            return {"length", {"F32::sqrt", {declareSquaredLength(id)}}};
+
+        case Op::Distance:
+        {
+            auto squared =
+                declareShared(id, "squaredDistance", makeSquaredDistance(id));
+            return {"distance", {"F32::sqrt", {squared}}};
+        }
+
+        case Op::Normalize:
+        {
+            auto inverse = declareShared(
+                id, "inverseLength", {"inverseSqrt", {declareSquaredLength(id)}});
+            return {"normalized", {{}, {value, "* " + inverse}}};
+        }
+
+        case Op::Cross:
+        {
+            auto next = (component + 1) % 3;
+            auto last = (component + 2) % 3;
+
+            return {
+                "cross",
+                {{},
+                 {Strings::format("{} * {}", valueFrom(0, next), valueFrom(1, last)),
+                  Strings::format(
+                      "- {} * {}", valueFrom(0, last), valueFrom(1, next))}}};
+        }
+
+        case Op::Reflect:
+        {
+            auto cosine = declareShared(id, "cosine", makeDot(id, 1, 0));
+            return {"reflected",
+                    {"reflect", {cosine, value, valueFrom(1, component)}}};
+        }
+
+        case Op::Refract:
+        {
+            auto cosine = declareShared(id, "cosine", makeDot(id, 1, 0));
+            return {"refracted",
+                    {"refract",
+                     {cosine, value, valueFrom(1, component), valueFrom(2, 0)}}};
+        }
+
+        default:
+        {
+            auto cosine = declareShared(id, "cosine", makeDot(id, 2, 1));
+            return {"facing", {"faceForward", {cosine, value}}};
+        }
+    }
+}
+
+std::string NativeKernelEmitter::declareShared(int id,
+                                               std::string_view wanted,
+                                               const NativeExpression& value)
+{
+    return declarePart(id, Strings::concat(wanted, operationCount + 1), value);
+}
+
+std::string NativeKernelEmitter::declareSquaredLength(int id)
+{
+    return declareShared(id, "squaredLength", makeDot(id, 0, 0));
+}
+
+NativeExpression NativeKernelEmitter::makeDot(int id, int left, int right)
+{
+    return makeSum(id,
+                   [&](int component)
+                   {
+                       return Strings::format(
+                           "{} * {}",
+                           argumentAs(id, left, ValueType::Float, component),
+                           argumentAs(id, right, ValueType::Float, component));
+                   });
+}
+
+NativeExpression NativeKernelEmitter::makeSquaredDistance(int id)
+{
+    return makeSum(id,
+                   [&](int component)
+                   {
+                       return Strings::format(
+                           "squaredDifference({}, {})",
+                           argumentAs(id, 0, ValueType::Float, component),
+                           argumentAs(id, 1, ValueType::Float, component));
+                   });
+}
+
+template <typename MakeTerm>
+NativeExpression NativeKernelEmitter::makeSum(int id, const MakeTerm& makeTerm)
+{
+    auto sum = NativeExpression {{}, {makeTerm(0)}};
+
+    for (auto component = 1; component < componentCount(argumentType(id, 0));
+         ++component)
+        sum.parts.add("+ " + makeTerm(component));
+
+    return sum;
 }
 
 void NativeKernelEmitter::emitRead(int id)
@@ -1579,7 +2045,7 @@ void NativeKernelEmitter::emitRead(int id)
             getReader("gatherActive", type),
             {source, argumentAs(id, 0, ValueType::UInt), maskOf(*readingFrame)}};
     else if (isOwnElement)
-        value = {getReader("loadLanes", type), {source, "thread"}};
+        value = {getReader("loadLanes", type), {source, threadText()}};
     else
         value = {getReader("gatherLanes", type),
                  {source, argumentAs(id, 0, ValueType::UInt)}};
@@ -1618,25 +2084,15 @@ void NativeKernelEmitter::emitVectorRead(int id)
 
 void NativeKernelEmitter::emitConstruct(int id)
 {
+    auto type = graph.expr(id).type;
     auto components = Vector<std::string> {};
 
     for (auto which = 0; which < plan.node(id).argCount; ++which)
-    {
-        auto type = argumentType(id, which);
+        for (auto component = 0; component < componentCount(argumentType(id, which));
+             ++component)
+            components.add(argumentAs(id, which, getElementType(type), component));
 
-        if (!isFloat32Vector(type))
-        {
-            components.add(argumentAs(id, which, ValueType::Float));
-            continue;
-        }
-
-        auto vector = valueOf(argumentOf(id, which));
-
-        for (auto component: componentNames.substr(0, componentCount(type)))
-            components.add(Strings::format("{}.{}", vector, component));
-    }
-
-    define(id, "vector", {getVectorName(graph.expr(id).type), components, true});
+    define(id, "vector", {getVectorName(type), components, true});
 }
 
 void NativeKernelEmitter::emitSwizzle(int id)
@@ -1644,20 +2100,17 @@ void NativeKernelEmitter::emitSwizzle(int id)
     const auto& node = plan.node(id);
     auto source = argumentType(id, 0);
 
-    if (!isFloat32Vector(source))
+    if (!isLaneVector(source))
     {
         refuse(Strings::format("a component of a {}", typeName(source)));
         return;
     }
 
-    auto vector = valueOf(argumentOf(id, 0));
     auto components = Vector<std::string> {};
 
     for (auto which = 0; which < node.components; ++which)
-    {
-        auto component = node.swizzle[static_cast<std::size_t>(which)];
-        components.add(Strings::format("{}.{}", vector, componentNames[component]));
-    }
+        components.add(componentOf(argumentOf(id, 0),
+                                   node.swizzle[static_cast<std::size_t>(which)]));
 
     if (node.components == 1)
         values[id] = components[0];
@@ -1678,33 +2131,28 @@ bool NativeKernelEmitter::defineAs(int id,
                                    std::string_view wanted,
                                    const NativeExpression& value)
 {
-    if (isRepeatable(id))
+    auto holder = isConstructing ? Holder::Member : Holder::Variable;
+
+    if (const auto* known = findKnown(id, value, holder))
     {
-        auto isSame = [text = value.flat()](const KnownValue& known)
-        { return known.expression.flat() == text; };
-
-        auto known = std::ranges::find_if(knownValues, isSame);
-
-        if (known != knownValues.end())
-        {
-            values[id] = known->name;
-            return false;
-        }
+        values[id] = known->name;
+        return false;
     }
 
-    values[id] = names.claim(wanted);
+    const auto* part = findKnown(id, value, Holder::Variable);
+    auto definition = part != nullptr ? makeText(part->name) : value;
 
-    if (isRepeatable(id))
-        knownValues.add({value, values[id], scope});
+    values[id] = names.claim(wanted);
+    remember(id, values[id], value, holder);
 
     if (!isConstructing)
     {
-        lines().declare(values[id], value);
+        declareValue(values[id], graph.expr(id).type, definition);
         return true;
     }
 
     members.add({getVectorName(graph.expr(id).type), values[id], {}});
-    lines().assign(values[id], value);
+    lines().assign(values[id], definition);
     return true;
 }
 
@@ -1716,6 +2164,31 @@ bool NativeKernelEmitter::isRepeatable(int id) const
 
     return node.op != Op::AtomicLoad
            && (!readsBuffer || plan.access(node.immediate) == BufferAccess::Read);
+}
+
+const NativeKernelEmitter::KnownValue* NativeKernelEmitter::findKnown(
+    int id, const NativeExpression& value, Holder holder) const
+{
+    if (!isRepeatable(id))
+        return nullptr;
+
+    auto text = value.flat();
+
+    for (const auto& known: knownValues)
+        if ((holder == Holder::Variable || known.holder == Holder::Member)
+            && known.expression.flat() == text)
+            return &known;
+
+    return nullptr;
+}
+
+void NativeKernelEmitter::remember(int id,
+                                   const std::string& variable,
+                                   const NativeExpression& value,
+                                   Holder holder)
+{
+    if (isRepeatable(id))
+        knownValues.add({value, variable, scope, holder});
 }
 
 void NativeKernelEmitter::forgetValuesOf(const std::string& variable)
@@ -1748,8 +2221,7 @@ std::string NativeKernelEmitter::valueOf(int id)
     if (plan.node(id).op != Op::Leaf)
         return values[id];
 
-    auto isVectorLocal =
-        isFloat32Vector(expr.type) && expr.kind == ExprKind::VarRead;
+    auto isVectorLocal = isLaneVector(expr.type) && expr.kind == ExprKind::VarRead;
 
     if ((!isLaneType(expr.type) && !isVectorLocal)
         || (expr.type == ValueType::Bool && expr.kind == ExprKind::Uniform))
@@ -1777,10 +2249,11 @@ std::string NativeKernelEmitter::valueOf(int id)
 
 NativeExpression NativeKernelEmitter::makeInfix(int id,
                                                 ValueType type,
-                                                std::string_view operation)
+                                                std::string_view operation,
+                                                int component)
 {
-    auto left = argumentAs(id, 0, type);
-    auto right = argumentAs(id, 1, type);
+    auto left = argumentAs(id, 0, type, component);
+    auto right = argumentAs(id, 1, type, component);
     return {{}, {left, Strings::format("{} {}", operation, right)}};
 }
 
@@ -1790,16 +2263,35 @@ std::string NativeKernelEmitter::readingMask()
                                    : constantValue(ValueType::Bool, 1);
 }
 
-std::string NativeKernelEmitter::argumentAs(int id, int which, ValueType type)
+std::string NativeKernelEmitter::componentOf(int id, int component)
 {
-    return valueAs(argumentOf(id, which), type);
+    if (!isLaneVector(graph.expr(id).type))
+        return valueOf(id);
+
+    return Strings::format("{}.{}", valueOf(id), componentNames[component]);
+}
+
+std::string
+    NativeKernelEmitter::argumentAs(int id, int which, ValueType type, int component)
+{
+    auto argument = argumentOf(id, which);
+    auto given = graph.expr(argument).type;
+
+    if (!isLaneVector(given))
+        return valueAs(argument, type);
+
+    return convert(componentOf(argument, component), getElementType(given), type);
 }
 
 std::string NativeKernelEmitter::valueAs(int id, ValueType type)
 {
-    auto given = graph.expr(id).type;
-    auto value = valueOf(id);
+    return convert(valueOf(id), graph.expr(id).type, type);
+}
 
+std::string NativeKernelEmitter::convert(const std::string& value,
+                                         ValueType given,
+                                         ValueType type)
+{
     if (given == type)
         return value;
 
@@ -1842,7 +2334,7 @@ std::string NativeKernelEmitter::uniformDivisorOf(int id)
     const auto& expr = graph.expr(id);
     auto isUniform = expr.kind == ExprKind::Uniform;
 
-    if (!isUniform && expr.kind != ExprKind::Constant)
+    if ((!isUniform && expr.kind != ExprKind::Constant) || !isWordType(expr.type))
     {
         refuse("an integer division by anything but a uniform or a constant");
         return {};
@@ -1945,7 +2437,7 @@ NativeSourceBlock NativeKernelEmitter::describeStruct() const
     text.append(constructor);
     text.closeBrace();
     text.separate();
-    text.add("void run(Word thread, Word activeLanes) const;");
+    text.add(Strings::format("void run({}) const;", runParameters()));
     text.separate();
     text.append(declarations);
     text.closeBrace(";");
@@ -1956,9 +2448,16 @@ NativeSourceBlock NativeKernelEmitter::describeStruct() const
 NativeSourceBlock NativeKernelEmitter::describeRun() const
 {
     auto text = NativeSourceBlock {0};
-    text.add(Strings::format("void {}::run(Word thread, Word activeLanes) const",
-                             structName()));
+    text.add(
+        Strings::format("void {}::run({}) const", structName(), runParameters()));
     text.openBrace();
+
+    if (isInBlocks())
+    {
+        text.append(runLines);
+        text.closeBrace();
+        return text;
+    }
 
     for (const auto& constant: constants)
         if (constant.usedByRun)
@@ -1996,9 +2495,20 @@ NativeSourceBlock NativeKernelEmitter::describeFunction() const
     text.openBrace();
     text.add("auto threads = takeThreadRow(groups, dispatch, groupWidth);");
     text.separate();
-    text.add("forEachRegister(threads,");
-    text.add("                [&](Word thread, Word activeLanes)");
-    text.add("                { kernel.run(thread, activeLanes); });");
+
+    if (isInBlocks())
+    {
+        text.add(Strings::format("forEachBlock<{}>(threads,", nativeBlockLength));
+        text.add("                  [&](Word thread, Word activeThreads)");
+        text.add("                  { kernel.run(thread, activeThreads); });");
+    }
+    else
+    {
+        text.add("forEachRegister(threads,");
+        text.add("                [&](Word thread, Word activeLanes)");
+        text.add("                { kernel.run(thread, activeLanes); });");
+    }
+
     text.closeBrace();
     text.closeBrace();
 
@@ -2008,11 +2518,9 @@ NativeSourceBlock NativeKernelEmitter::describeFunction() const
 NativeSourceBlock NativeKernelEmitter::describeRegistration() const
 {
     auto text = NativeSourceBlock {0};
-    auto identity = Strings::formatHex(*registeredIdentity);
-    text.declare(name.function + "Registration",
-                 {"NativeKernelRegistration",
-                  {Strings::format("0x{}ull", identity), name.function},
-                  true});
+    text.add(Strings::format("EACP_REGISTER_NATIVE_KERNEL(0x{}ull, {})",
+                             Strings::formatHex(*registeredIdentity),
+                             name.function));
     return text;
 }
 
@@ -2022,10 +2530,11 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
 
     file.add("// Generated from a compute kernel; do not edit.");
 
-    if (registeredIdentity)
-        file.add("#include <eacp/GPU/CpuCompute/NativeKernelRegistry.h>");
-
     file.add("#include <eacp/GPU/CpuCompute/NativeKernelSupport.h>");
+
+    if (registeredIdentity)
+        file.add("#include <eacp/GPU/CpuCompute/NativeKernelTiers.h>");
+
     file.separate();
     file.add(Strings::format("namespace {}", name.enclosingNamespace));
     file.add("{");
@@ -2042,8 +2551,6 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
     {
         file.separate();
         file.append(describeFunction());
-        file.separate();
-        file.append(describeRegistration());
         file.add("} // namespace");
     }
     else
@@ -2054,6 +2561,12 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
     }
 
     file.add(Strings::format("}} // namespace {}", name.enclosingNamespace));
+
+    if (registeredIdentity)
+    {
+        file.separate();
+        file.append(describeRegistration());
+    }
 
     return file;
 }
@@ -2067,7 +2580,17 @@ NativeKernelSource
     if (graph.functionCount() > 0 || graph.usesRayQueries())
         return {{}, "the native kernel generator does not support a function call"};
 
-    return NativeKernelEmitter {graph, plan, name, identityToRegister}.emit();
+    auto emit = [&](RunLength length)
+    {
+        return NativeKernelEmitter {graph, plan, name, identityToRegister, length}
+            .emit();
+    };
+
+    if (runsInBlocks(graph, plan))
+        if (auto source = emit(RunLength::Block); source.isValid())
+            return source;
+
+    return emit(RunLength::Register);
 }
 
 // As long for every identity, so that a name never decides whether lines fit.
