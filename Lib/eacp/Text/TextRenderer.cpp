@@ -64,6 +64,7 @@ void TextRenderer::rebuildIfNeeded()
 int TextRenderer::faceFor(const Font& font)
 {
     rebuildIfNeeded();
+    used = true;
 
     return atlas->findOrAddFace(font);
 }

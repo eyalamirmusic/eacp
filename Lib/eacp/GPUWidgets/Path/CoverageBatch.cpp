@@ -222,4 +222,23 @@ void CoverageBatch::dispatch(GPU::ComputePass& pass)
     pass.dispatch(kernel, gridColumns * blockSize, gridRows * blockSize);
     ++dispatches;
 }
+
+std::int64_t CoverageBatch::getReservedBytes() const
+{
+    auto total = std::int64_t {0};
+
+    for (const auto* buffer: {&segmentBuffer,
+                              &segmentStartBuffer,
+                              &scanStartBuffer,
+                              &recordBuffer,
+                              &blockBuffer,
+                              &cellBuffer,
+                              &tileCountBuffer,
+                              &tileOffsetBuffer,
+                              &entryBuffer})
+        if (buffer->has_value())
+            total += (*buffer)->size();
+
+    return total;
+}
 } // namespace eacp::GPUWidgets

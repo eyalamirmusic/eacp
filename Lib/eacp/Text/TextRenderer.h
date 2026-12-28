@@ -113,6 +113,9 @@ public:
                    const Graphics::Color& color,
                    Graphics::Point offset = {});
 
+    // Whether anything was ever drawn, laid out or measured.
+    bool hasBeenUsed() const { return used; }
+
     // Ticks when the atlas is cleared, invalidating any GlyphSlot a caller kept.
     std::uint32_t generation() const;
 
@@ -155,6 +158,7 @@ private:
 
     Font defaultFont;
     float builtAtScale = 0.0f;
+    bool used = false;
 
     Graphics::Point viewportSize {0.0f, 0.0f};
     float deviceScale = 1.0f;

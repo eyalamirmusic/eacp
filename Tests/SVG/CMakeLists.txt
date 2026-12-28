@@ -13,6 +13,7 @@ nano_add_executable(SVGImageTests
         NO_MAIN
         SOURCES
             SVGImageElementTests.cpp
+            SVGImageHostTests.cpp
             SVGImageTests.cpp
             TestMain.cpp
         TARGETS eacp-svg)

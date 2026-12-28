@@ -21,7 +21,10 @@ the root counts as none, falling back to the viewBox or to 300x150.
 
 `SVG::renderToImage(markup, width, height)` draws a document into a
 straight-alpha RGBA image on the main thread, and returns an invalid image
-without a GPU device or valid markup.
+without a GPU device or valid markup. Pictures under 256x256 pixels share one
+`ComponentHost`, kept until the app shuts down and emptied after each picture;
+a larger one, one with more than 1024 shapes, or one drawn while another is
+being drawn takes a host of its own.
 
 ## Cost
 

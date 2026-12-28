@@ -37,6 +37,11 @@ public:
     void setRespectsSafeArea(bool shouldRespect);
     bool getRespectsSafeArea() const;
 
+    // Lets go of the root and of every mask, glyph, gradient and image drawn for
+    // it. The next root draws as in a new host, without building the renderers
+    // again. Never while rendering.
+    void forgetContent();
+
     // In the view's coordinates.
     Rect getRootBounds() const;
 
