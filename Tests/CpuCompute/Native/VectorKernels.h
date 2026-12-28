@@ -350,4 +350,79 @@ struct VectorLocalsKernel final : ComputeKernel
                 theLowerEdgeOfTheSmoothedPartOfARange,
                 theUpperEdgeOfTheSmoothedPartOfARange)
 };
+
+// Values of the uniforms alone that part of an earlier such value computes. Each
+// pair has operands of its own, so that no other pair computes them first.
+struct UniformGeometryKernel final : ComputeKernel
+{
+    static constexpr auto results = 14;
+
+    UniformGeometryKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        auto next = 0u;
+        auto put = [&](const auto& value)
+        { write(output, i * (unsigned) results + next++, value * first[i]); };
+
+        auto measured = float3(gain, other, 1.0f);
+        auto measuredLength = length(measured);
+        put(measuredLength);
+        put(dot(measured, measured));
+        put(dot(measured, measured) + length(measured));
+
+        auto scaled = float3(other, gain, 2.0f);
+        auto scaledUnit = normalize(scaled);
+        put(scaledUnit.x());
+        put(dot(scaled, scaled));
+
+        auto inverted = float2(gain, other);
+        auto invertedSquare = dot(inverted, inverted);
+        auto invertedUnit = normalize(inverted);
+        put(invertedUnit.y());
+        put(rsqrt(invertedSquare));
+
+        auto mirrored = float3(gain, 3.0f, other);
+        auto mirror = float3(other, 0.5f, gain);
+        auto reflected = reflect(mirrored, mirror);
+        put(reflected.z());
+        put(dot(mirror, mirrored));
+
+        auto bent = float4(gain, other, 0.25f, gain);
+        auto surface = float4(0.5f, gain, other, 0.25f);
+        auto refracted = refract(bent, surface, other);
+        put(refracted.w());
+        put(dot(surface, bent));
+
+        auto incident = float2(other, 4.0f);
+        auto facing = float2(5.0f, gain);
+        auto turned = faceforward(measured.xy(), incident, facing);
+        put(turned.x() + dot(facing, incident));
+
+        auto position = float3(gain, other, 6.0f);
+        auto smoothed = smoothstep(theLowerEdgeOfTheSmoothedPartOfARange,
+                                   theUpperEdgeOfTheSmoothedPartOfARange,
+                                   position);
+        put(smoothed.y());
+        put(smoothstep(theLowerEdgeOfTheSmoothedPartOfARange,
+                       theUpperEdgeOfTheSmoothedPartOfARange,
+                       position.x()));
+    }
+
+    Uniform<InputBuffer> first;
+    Uniform<InputBuffer> second;
+    Uniform<OutputBuffer> output;
+    Uniform<Float> gain;
+    Uniform<Float> other;
+    Uniform<Float> theLowerEdgeOfTheSmoothedPartOfARange;
+    Uniform<Float> theUpperEdgeOfTheSmoothedPartOfARange;
+    EACP_SHADER(first,
+                second,
+                output,
+                gain,
+                other,
+                theLowerEdgeOfTheSmoothedPartOfARange,
+                theUpperEdgeOfTheSmoothedPartOfARange)
+};
 } // namespace CpuComputeTests

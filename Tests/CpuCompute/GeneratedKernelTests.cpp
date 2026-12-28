@@ -636,4 +636,24 @@ auto tVectorLocals =
     generated.kernel.theUpperEdgeOfTheSmoothedPartOfARange = 2.5f;
     generated.checkAllSizes();
 };
+
+auto tUniformGeometry =
+    test("GeneratedKernel/geometricFunctionsOfUniformsShareValuesAndMatch") = []
+{
+    auto bind =
+        [](Bindings& bindings, UniformGeometryKernel& kernel, OutputWords& words)
+    { bindings.set(kernel.output, words.asArithmetic(0)); };
+
+    auto generated = makeGenerated<UniformGeometryKernel>(bind);
+    generated.wordsPerThread = UniformGeometryKernel::results;
+    generated.kernel.theLowerEdgeOfTheSmoothedPartOfARange = -0.5f;
+    generated.kernel.theUpperEdgeOfTheSmoothedPartOfARange = 2.5f;
+
+    for (auto gain: {0.3f, -0.0f, std::numeric_limits<float>::infinity()})
+    {
+        generated.kernel.gain = gain;
+        generated.kernel.other = 0.7f - gain;
+        generated.checkAllSizes();
+    }
+};
 } // namespace GeneratedKernelTests

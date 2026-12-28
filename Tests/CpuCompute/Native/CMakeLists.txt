@@ -29,7 +29,8 @@ if (NOT CMAKE_CROSSCOMPILING)
             Atomic AtomicLoad Vector Scatter VectorArithmetic2 VectorArithmetic3
             VectorArithmetic4 VectorMath2 VectorMath3 VectorMath4 VectorInteger2
             VectorInteger3 VectorInteger4 VectorLocals VectorGeometry2
-            VectorGeometry3 VectorGeometry4 DotNormalize Pow SineExp)
+            VectorGeometry3 VectorGeometry4 UniformGeometry DotNormalize Pow
+            SineExp)
 
     if (TARGET eacp-gpuwidgets)
         list(APPEND generated_kernels Binning)

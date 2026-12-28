@@ -2,6 +2,7 @@
 #include "GeneratedKernels.h"
 
 #include <eacp/GPU/CpuCompute/NativeKernelEmitter.h>
+#include <eacp/GPU/CpuCompute/NativeSourceText.h>
 
 #include <NanoTest/NanoTest.h>
 
@@ -75,6 +76,24 @@ bool hasOnce(const NativeKernelSource& source, std::string_view text)
 {
     auto at = source.text.find(text);
     return at != std::string::npos && at == source.text.rfind(text);
+}
+
+Vector<std::string> getDeclaredVariables(std::string_view code)
+{
+    constexpr auto declaration = std::string_view {"auto "};
+    auto variables = Vector<std::string> {};
+
+    Strings::forEachLine(
+        code,
+        [&](std::string_view line)
+        {
+            auto statement = Strings::trimmedView(line);
+
+            if (statement.starts_with(declaration))
+                variables.add(std::string {Strings::split(statement, ' ')[1]});
+        });
+
+    return variables;
 }
 } // namespace
 
@@ -262,6 +281,51 @@ auto tGeometricFunction = test(
     check(hasOnce(source, "inverseSqrt("), source.text);
     check(hasOnce(source, "F32::sqrt("), source.text);
     check(hasOnce(source, "auto cosine"), source.text);
+};
+
+auto tConstructorVariables =
+    test("NativeKernelEmitter/runNamesNoVariableOfTheConstructor") = []
+{
+    forEachGeneratedKernel(
+        [](const ComputeKernel& kernel, std::string_view name)
+        {
+            auto source = emitNativeKernel(kernel.graph(),
+                                           {"CpuComputeTests", std::string {name}});
+            auto text = std::string_view {source.text};
+            auto runBegin = text.find("Kernel::run(");
+            check(runBegin != std::string_view::npos);
+
+            auto constructor = text.substr(0, runBegin);
+            auto run = NativeExpression {{}, {std::string {text.substr(runBegin)}}};
+
+            for (const auto& variable: getDeclaredVariables(constructor))
+                check(!run.names(variable)
+                          || run.names(Strings::concat("auto ", variable)),
+                      Strings::concat(name, ": ", variable));
+        });
+};
+
+auto tUnsharedConstructorValue =
+    test("NativeKernelEmitter/onlyASharedConstructorValueBecomesAMember") = []
+{
+    auto emitLength = [](bool sharesSquare)
+    {
+        return emitBody(
+            [=](BodyKernel& kernel)
+            {
+                auto i = kernel.threadId();
+                auto vector = float2(kernel.gain, 2.0f);
+                auto scale = length(vector);
+
+                if (sharesSquare)
+                    scale = scale + dot(vector, vector);
+
+                kernel.write(kernel.output, i, kernel.input[i] * scale);
+            });
+    };
+
+    check(!Strings::contains(emitLength(false).text, "F32 dot"));
+    check(hasOnce(emitLength(true), "F32 dot"));
 };
 
 auto tMaskedVectorStore =

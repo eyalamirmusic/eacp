@@ -52,6 +52,7 @@ void forEachGeneratedKernel(const Visit& visit)
     visit(VectorGeometryKernel<2> {}, "VectorGeometry2");
     visit(VectorGeometryKernel<3> {}, "VectorGeometry3");
     visit(VectorGeometryKernel<4> {}, "VectorGeometry4");
+    visit(UniformGeometryKernel {}, "UniformGeometry");
     visit(DotNormalizeKernel {}, "DotNormalize");
     visit(PowKernel {}, "Pow");
     visit(SineExpKernel {}, "SineExp");

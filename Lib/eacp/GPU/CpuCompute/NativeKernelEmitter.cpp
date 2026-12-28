@@ -470,6 +470,13 @@ private:
         const LaneFrame* frame = nullptr;
     };
 
+    // Of what the constructor computes, run() can name only the members.
+    enum class Holder
+    {
+        Variable,
+        Member
+    };
+
     // A value the generated code can name again, while the local variables it was
     // computed from are not assigned.
     struct KnownValue
@@ -477,6 +484,7 @@ private:
         NativeExpression expression;
         std::string name;
         int scope = 0;
+        Holder holder = Holder::Variable;
     };
 
     // The name is what a variable holding the value is called.
@@ -596,9 +604,14 @@ private:
     bool defineAs(int id, std::string_view wanted, const NativeExpression& value);
 
     bool isRepeatable(int id) const;
-    const KnownValue* findKnown(int id, const NativeExpression& value) const;
-    void
-        remember(int id, const std::string& variable, const NativeExpression& value);
+
+    // A value in a member serves where a variable is asked for.
+    const KnownValue*
+        findKnown(int id, const NativeExpression& value, Holder holder) const;
+    void remember(int id,
+                  const std::string& variable,
+                  const NativeExpression& value,
+                  Holder holder);
     void forgetValuesOf(const std::string& variable);
     void forgetValuesAssignedIn(const Plan::Step& loop);
     void enterScope() { ++scope; }
@@ -1545,11 +1558,11 @@ std::string NativeKernelEmitter::declarePart(int id,
                                              std::string_view wanted,
                                              const NativeExpression& value)
 {
-    if (const auto* known = findKnown(id, value))
+    if (const auto* known = findKnown(id, value, Holder::Variable))
         return known->name;
 
     auto part = names.claim(wanted);
-    remember(id, part, value);
+    remember(id, part, value, Holder::Variable);
     lines().declare(part, value);
     return part;
 }
@@ -1987,23 +2000,28 @@ bool NativeKernelEmitter::defineAs(int id,
                                    std::string_view wanted,
                                    const NativeExpression& value)
 {
-    if (const auto* known = findKnown(id, value))
+    auto holder = isConstructing ? Holder::Member : Holder::Variable;
+
+    if (const auto* known = findKnown(id, value, holder))
     {
         values[id] = known->name;
         return false;
     }
 
+    const auto* part = findKnown(id, value, Holder::Variable);
+    auto definition = part != nullptr ? makeText(part->name) : value;
+
     values[id] = names.claim(wanted);
-    remember(id, values[id], value);
+    remember(id, values[id], value, holder);
 
     if (!isConstructing)
     {
-        lines().declare(values[id], value);
+        lines().declare(values[id], definition);
         return true;
     }
 
     members.add({getVectorName(graph.expr(id).type), values[id], {}});
-    lines().assign(values[id], value);
+    lines().assign(values[id], definition);
     return true;
 }
 
@@ -2017,23 +2035,29 @@ bool NativeKernelEmitter::isRepeatable(int id) const
            && (!readsBuffer || plan.access(node.immediate) == BufferAccess::Read);
 }
 
-const NativeKernelEmitter::KnownValue*
-    NativeKernelEmitter::findKnown(int id, const NativeExpression& value) const
+const NativeKernelEmitter::KnownValue* NativeKernelEmitter::findKnown(
+    int id, const NativeExpression& value, Holder holder) const
 {
     if (!isRepeatable(id))
         return nullptr;
 
-    return findIn(knownValues,
-                  value.flat(),
-                  [](const KnownValue& known) { return known.expression.flat(); });
+    auto text = value.flat();
+
+    for (const auto& known: knownValues)
+        if ((holder == Holder::Variable || known.holder == Holder::Member)
+            && known.expression.flat() == text)
+            return &known;
+
+    return nullptr;
 }
 
 void NativeKernelEmitter::remember(int id,
                                    const std::string& variable,
-                                   const NativeExpression& value)
+                                   const NativeExpression& value,
+                                   Holder holder)
 {
     if (isRepeatable(id))
-        knownValues.add({value, variable, scope});
+        knownValues.add({value, variable, scope, holder});
 }
 
 void NativeKernelEmitter::forgetValuesOf(const std::string& variable)
