@@ -1442,21 +1442,21 @@ void HairlineKernel::define()
     // Canvas's cornerArea: floor((run * run + slope) / (2 * slope)) in words.
     auto cornerArea = function<UInt(UInt, UInt)>(
         "hairlineCornerArea",
-        [&](UInt run, UInt slope)
+        [&](UInt run, UInt slopeToUse)
         {
             auto high = var(run >> 12u);
             auto low = var(run & 0xFFFu);
-            auto top = var(high.get() * high.get());
+            auto highPart = var(high.get() * high.get());
             auto middle = var(2u * high.get() * low.get());
-            auto bottom = var(low.get() * low.get() + slope);
-            auto lowWord = var(bottom.get() + ((middle.get() & 0xFFFFFu) << 12u));
-            auto carry = var(select(lowWord.get() < bottom.get(), 1u, 0u));
-            auto withTop = var(lowWord.get() + ((top.get() & 0xFFu) << 24u));
-            carry += select(withTop.get() < lowWord.get(), 1u, 0u);
-            lowWord = withTop.get();
+            auto lowPart = var(low.get() * low.get() + slopeToUse);
+            auto lowWord = var(lowPart.get() + ((middle.get() & 0xFFFFFu) << 12u));
+            auto carry = var(select(lowWord.get() < lowPart.get(), 1u, 0u));
+            auto withHigh = var(lowWord.get() + ((highPart.get() & 0xFFu) << 24u));
+            carry += select(withHigh.get() < lowWord.get(), 1u, 0u);
+            lowWord = withHigh.get();
             auto highWord =
-                var((middle.get() >> 20u) + (top.get() >> 8u) + carry.get());
-            auto divisor = var(2u * slope);
+                var((middle.get() >> 20u) + (highPart.get() >> 8u) + carry.get());
+            auto divisor = var(2u * slopeToUse);
             auto quotient = var(highWord.get() / divisor.get());
             auto rest = var(highWord.get() % divisor.get());
 
@@ -1472,10 +1472,10 @@ void HairlineKernel::define()
             return quotient.get();
         });
 
-    auto areaBelow = [&](const Int& offset, const Int& slope)
+    auto areaBelow = [&](const Int& offset, const Int& slopeToUse)
     {
-        auto low = var(offset - (slope >> 1));
-        auto high = var(low.get() + slope);
+        auto low = var(offset - (slopeToUse >> 1));
+        auto high = var(low.get() + slopeToUse);
         auto area = var(offset);
 
         ifThen(
@@ -1492,8 +1492,8 @@ void HairlineKernel::define()
                             low.get() < 0,
                             [&]
                             {
-                                area = toInt(
-                                    cornerArea(toUInt(high.get()), toUInt(slope)));
+                                area = toInt(cornerArea(toUInt(high.get()),
+                                                        toUInt(slopeToUse)));
                             },
                             [&]
                             {
@@ -1503,7 +1503,7 @@ void HairlineKernel::define()
                                            area = one
                                                   - toInt(cornerArea(
                                                       toUInt(one - low.get()),
-                                                      toUInt(slope)));
+                                                      toUInt(slopeToUse)));
                                        });
                             });
                     });
@@ -1632,12 +1632,12 @@ void HairlineKernel::define()
                             isLevel.get(),
                             [&]
                             {
-                                auto top = var(fraction.get() + one / 2);
-                                auto upperRow = var(((top.get() + (one - 1))
+                                auto upper = var(fraction.get() + one / 2);
+                                auto upperRow = var(((upper.get() + (one - 1))
                                                      >> Canvas::hairlinePositionBits)
                                                     - 1);
                                 auto upperArea =
-                                    var(top.get() - upperRow.get() * one);
+                                    var(upper.get() - upperRow.get() * one);
                                 auto upperValue =
                                     var(select(upperArea.get() >= one,
                                                integer(256),

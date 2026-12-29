@@ -158,7 +158,7 @@ std::array<int, 2> TransformedImageGrid::Axis::samplesFor(const PixelBox& box) c
 {
     auto low = at(box.left, box.top);
     auto high = low;
-    auto samples = stepping.samples;
+    auto sampleCount = stepping.samples;
 
     for (auto position: {low,
                          at(box.right, box.top),
@@ -166,15 +166,15 @@ std::array<int, 2> TransformedImageGrid::Axis::samplesFor(const PixelBox& box) c
                          at(box.right, box.bottom)})
     {
         if (!isWithinPositions(position))
-            return {0, samples};
+            return {0, sampleCount};
 
         low = std::min(low, position);
         high = std::max(high, position);
     }
 
     auto margin = 2.0 + samplesAcrossPixel;
-    return {floorWithin(low - margin, 0, samples - 1),
-            ceilWithin(high + margin, 1, samples)};
+    return {floorWithin(low - margin, 0, sampleCount - 1),
+            ceilWithin(high + margin, 1, sampleCount)};
 }
 
 TransformedImageGrid::SampleMatrix::SampleMatrix(int width,
@@ -211,26 +211,26 @@ std::array<TransformedImageGrid::Axis, 2>
     TransformedImageGrid::SampleMatrix::inverted(int width, int height) const
 {
     auto inverseArea = 1.0 / (product(across.x, down.y) - product(down.x, across.y));
-    auto columns = Axis {
+    auto columnAxis = Axis {
         width, product(down.y, inverseArea), -product(down.x, inverseArea), origin};
-    auto rows = Axis {height,
-                      -product(across.y, inverseArea),
-                      product(across.x, inverseArea),
-                      origin};
-    auto isLevel = isNoStep(columns.perRow) && isNoStep(rows.perColumn);
-    auto isTurned = isNoStep(columns.perColumn) && isNoStep(rows.perRow);
+    auto rowAxis = Axis {height,
+                         -product(across.y, inverseArea),
+                         product(across.x, inverseArea),
+                         origin};
+    auto isLevel = isNoStep(columnAxis.perRow) && isNoStep(rowAxis.perColumn);
+    auto isTurned = isNoStep(columnAxis.perColumn) && isNoStep(rowAxis.perRow);
     auto isExact = isLevel ? isLostInOne(across.y) && isLostInOne(down.x)
                            : isLostInOne(across.x) && isLostInOne(down.y);
     auto areColumnsUnit = isLevel ? isUnit(across.x) : isTurned && isUnit(across.y);
     auto areRowsUnit = isLevel ? isUnit(down.y) : isTurned && isUnit(down.x);
 
     if (areColumnsUnit && (isExact || areRowsUnit))
-        columns.leaveOutSmallestShare();
+        columnAxis.leaveOutSmallestShare();
 
     if (areRowsUnit && (isExact || areColumnsUnit))
-        rows.leaveOutSmallestShare();
+        rowAxis.leaveOutSmallestShare();
 
-    return {columns, rows};
+    return {columnAxis, rowAxis};
 }
 
 bool TransformedImageGrid::canSample(const ImageView& image,

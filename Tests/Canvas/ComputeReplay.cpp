@@ -95,9 +95,9 @@ int main(int argc, char* argv[])
     auto backend =
         useDevice ? CanvasGPU::Backend::device : CanvasGPU::Backend::executor;
 
-    if (auto dxc = std::getenv("EACP_CANVAS_DXC_DIRECTORY"))
+    if (auto dxc = getEnv("EACP_CANVAS_DXC_DIRECTORY"))
         GPU::Dxc::setOptions(
-            {.enabled = true, .locateLibrary = [dxc] { return FilePath {dxc}; }});
+            {.enabled = true, .locateLibrary = [dxc] { return FilePath {*dxc}; }});
 
     if (useDevice && !CanvasGPU::ComputeCanvas::hasDevice())
     {
@@ -118,11 +118,11 @@ int main(int argc, char* argv[])
     auto computeTime = 0.0;
     auto limits = CanvasGPU::CoverageLimits {};
 
-    if (auto fuel = std::getenv("EACP_CANVAS_THREAD_FUEL"))
-        limits.threadFuel = std::atoll(fuel);
+    if (auto fuel = getEnv("EACP_CANVAS_THREAD_FUEL"))
+        limits.threadFuel = std::atoll(fuel->c_str());
 
-    if (auto fuel = std::getenv("EACP_CANVAS_SUBMISSION_FUEL"))
-        limits.submissionFuel = std::atoll(fuel);
+    if (auto fuel = getEnv("EACP_CANVAS_SUBMISSION_FUEL"))
+        limits.submissionFuel = std::atoll(fuel->c_str());
 
     auto total = CanvasGPU::CoverageStatistics {};
     auto longestScene = std::string {};

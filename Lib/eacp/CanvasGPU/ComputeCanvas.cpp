@@ -2669,11 +2669,11 @@ void ComputeCanvas::castMask(const Mask& caster,
         for (auto x = box.left; x < box.right; ++x)
             words.add(caster.at(x - casterBox.left, y - casterBox.top));
 
-    auto width = (std::uint32_t) (box.right - box.left);
-    auto corner = (std::uint32_t) box.top * width + (std::uint32_t) box.left;
+    auto boxWidth = (std::uint32_t) (box.right - box.left);
+    auto corner = (std::uint32_t) box.top * boxWidth + (std::uint32_t) box.left;
     auto blur = PaintCall {};
     blur.blurSource = BlurSource::uploaded;
-    castPixels({.base = 0u - corner, .width = width, .ink = box},
+    castPixels({.base = 0u - corner, .width = boxWidth, .ink = box},
                blur,
                shadowShiftOf(shadow),
                weights,

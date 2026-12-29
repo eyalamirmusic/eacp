@@ -950,7 +950,7 @@ struct GlyphRasterizer::Native
 
             // Palette index 0xffff paints the layer in the text colour.
             entry.color = layer->paletteIndex == 0xffff
-                              ? DWRITE_COLOR_F {1.f, 1.f, 1.f, 1.f}
+                              ? DWRITE_COLOR_F {{1.f}, {1.f}, {1.f}, {1.f}}
                               : layer->runColor;
 
             if (entry.analysis && measure(entry.analysis.Get(), entry.bounds))

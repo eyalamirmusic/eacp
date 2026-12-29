@@ -400,7 +400,8 @@ WindowsLayoutFace windowsAtOpticalSize(const WindowsLayoutFace& source,
         || FAILED(reference->CreateFontFace(face.GetAddressOf())))
         return source;
 
-    auto pinned = WindowsLayoutFace {.face = face};
+    auto pinned = WindowsLayoutFace {};
+    pinned.face = face;
     pinned.collection = windowsCollectionOf(reference.Get());
 
     if (pinned.collection)

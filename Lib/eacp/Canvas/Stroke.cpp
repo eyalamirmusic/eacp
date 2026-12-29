@@ -781,17 +781,17 @@ private:
 
     void dashSegment(const SegmentMeasure& measure)
     {
-        auto total = measure.getLength();
+        auto length = measure.getLength();
         auto position = 0.0;
 
         while (true)
         {
-            auto left = total - position;
+            auto left = length - position;
 
             if (remaining >= left)
             {
                 if (isOn() && left > 0.0)
-                    draw(measure, position, total);
+                    draw(measure, position, length);
 
                 remaining -= left;
                 return;
