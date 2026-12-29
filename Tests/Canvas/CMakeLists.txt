@@ -48,7 +48,7 @@ if (TARGET eacp-canvas-gpu)
             SOURCES ComputeTests.cpp ComputeBadInputTests.cpp ComputeBlendTests.cpp
                 ComputeBoundTests.cpp ComputeCrossingTests.cpp
                 ComputeGradientTests.cpp ComputeImageTests.cpp
-                ComputeLayerTests.cpp ComputeShadowTests.cpp
+                ComputeLayerTests.cpp ComputeMaskTests.cpp ComputeShadowTests.cpp
                 ComputeSharedKernelTests.cpp ComputeThinTests.cpp
                 ComputeTieTests.cpp ComputeWaitTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu eacp-test-support

@@ -11,6 +11,7 @@ target_sources(eacp-canvas-gpu PRIVATE
         ImageKernels.cpp
         ImageReductionKernels.cpp
         LayerKernels.cpp
+        MaskKernels.cpp
         ShadowKernels.cpp
         SubmissionQueue.cpp)
 

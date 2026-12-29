@@ -21,7 +21,8 @@ auto bitmap = colour.getBitmap();
 and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
 all 28 blend modes, `setAlpha`, clips, `save` and `restore`, and transparency
 layers (`beginLayer`, `endLayer`; Layers, below), and shadows from all of them
-(`setShadow`, `clearShadow`; Shadows, below), and images (Images, below). The bitmap
+(`setShadow`, `clearShadow`; Shadows, below), and images (Images, below). `fillMasks`
+is its own (Masks from a texture, below). The bitmap
 always keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear,
 without layers, the bytes are also those of the `opaque` format.
 
@@ -290,6 +291,47 @@ pipeline is built at first use.
 An image joins the batch, its words among those uploaded, while these stay within
 2^24 and its pixels and reductions within the paint budget; a larger one flushes the
 batch and reduces and paints in submissions of its own. `CoverageStatistics::images` counts them.
+
+## Masks from a texture
+
+`ComputeColorCanvas::fillMasks(texture, masks)` fills a list of masks from an
+`R8Unorm` texture, such as the glyphs of a run of text from their atlas, in the fill
+colour and under the clip, global alpha, blend mode, layers and shadow in force:
+
+```cpp
+auto glyphs = Vector<CanvasGPU::MaskPlacement> {
+    {.sourceLeft = 16, .sourceTop = 0, .width = 8, .height = 12, .left = 40, .top = 30}};
+
+if (!canvas.fillMasks(atlasPage, glyphs))
+    return;
+```
+
+- A texel is the coverage of one canvas pixel, counted from the top left: masks land
+  on whole pixels, neither scaled nor filtered. A mask blends as a glyph's outline of
+  that coverage does, and masks that overlap blend one after another.
+- The parts of a mask outside the texture or the canvas are left out.
+- It returns false, with the canvas as it was, on `Backend::executor` and for an
+  invalid texture, one of another format, or one that is not plain 2D.
+- With a shadow the list casts a single one, of all its masks together, under them.
+
+**When the texture is read.** The canvas keeps the texture's address in the batch and
+reads the texels in the submission that holds the masks. Drawing submits the batch
+when it is full, `drawInto` submits what is left without waiting for the GPU, and
+`flush`, `getBitmap` and `statistics` submit it and wait. So commit the texels a list
+needs before `fillMasks`, and before changing or destroying the texture call
+`drawInto`, or outside a frame `flush`. A batch may read any number of textures.
+
+`MaskPlan` lays out up to 256 masks, and `MaskCopyKernel`, one thread per texel, copies
+them all in one dispatch into the batch's coverage words, a byte each, where
+`PaintKernel` or `AdvancedPaintKernel` reads them like a fill's. Its records, six words a
+mask, are among the uploaded words, and a thread finds its own by a binary search.
+Masks with none before them that they overlap have depth 0, others one more than the
+deepest of those. The masks of a depth share **windows**, each painted by one dispatch,
+while a window's words are at most four for each texel plus 2^14; the windows are zeroed
+first, unless the masks fill them, and painted by increasing depth. Lines of masks that
+are apart take a clear, a copy and a paint or a few; where each mask overlaps the one
+before it, a line takes a paint for each. A mask larger than 256 pixels along a side is drawn
+in tiles. A texel, a word zeroed and a pixel painted cost a unit of `submissionFuel` each.
 
 ## Windows and batches
 

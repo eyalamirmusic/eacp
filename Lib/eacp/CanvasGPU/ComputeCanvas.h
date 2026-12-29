@@ -13,7 +13,8 @@
 namespace eacp::GPU
 {
 class Frame;
-}
+class Texture;
+} // namespace eacp::GPU
 
 namespace eacp::CanvasGPU
 {
@@ -22,6 +23,19 @@ struct GradientPaint;
 struct PreparedGradient;
 struct CasterPixels;
 struct ImagePlan;
+class MaskPlan;
+
+// Texels of a texture and the canvas pixel, counted from the top left, that the
+// first of them covers.
+struct MaskPlacement
+{
+    int sourceLeft = 0;
+    int sourceTop = 0;
+    int width = 0;
+    int height = 0;
+    int left = 0;
+    int top = 0;
+};
 
 enum class Backend
 {
@@ -226,6 +240,9 @@ private:
 
         // Whether a caster's shape took a rectangle route.
         bool holdsBox = false;
+
+        // Whether a caster holds masks, which may overlap.
+        bool holdsMasks = false;
     };
 
     // The words of the clip buffer from `first` on that hold a clip's coverage of
@@ -366,6 +383,10 @@ private:
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen,
                    Paint how);
+    void drawMasks(const GPU::Texture& texture,
+                   const Vector<MaskPlacement>& masks,
+                   Paint how);
+    void enqueueMasks(const GPU::Texture& texture, MaskPlan& plan, const Paint& how);
     unsigned clipRuleFor(bool coverageIsBox) const;
     // Coverage counted from the corner of `box`, its rows from the bottom in
     // [fromRow, toRow) alone.
@@ -503,6 +524,14 @@ public:
     void fillGlyph(const Canvas::Path& outline,
                    const Canvas::GlyphStyle& style,
                    Canvas::Point pen);
+
+    // Fills `masks` in order, each texel of an R8Unorm texture the coverage of a
+    // pixel, casting one shadow. False, with the canvas as it was, on
+    // Backend::executor or for any other texture.
+    // The texture is read when the canvas submits: by the end of the next flush or
+    // drawInto, or in any call before. Until then keep it, its address and its texels.
+    [[nodiscard]] bool fillMasks(const GPU::Texture& texture,
+                                 const Vector<MaskPlacement>& masks);
 
     // CGContextDrawLinearGradient and CGContextDrawRadialGradient as
     // ColorCanvas draws them. A refused gradient (GradientKernels.h,
