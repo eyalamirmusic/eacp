@@ -8,11 +8,20 @@
 #include <cstddef>
 #include <string>
 
+namespace eacp::Testing
+{
+inline void enableGPUBasedValidation()
+{
+    auto debug = winrt::com_ptr<ID3D12Debug1> {};
+
+    if (SUCCEEDED(D3D12GetDebugInterface(__uuidof(ID3D12Debug1), debug.put_void())))
+        debug->SetEnableGPUBasedValidation(TRUE);
+}
+
 // Null without the D3D12 debug layer, which only a debug build turns on.
 inline winrt::com_ptr<ID3D12InfoQueue> debugLayerQueue()
 {
-    auto* device =
-        eacp::GPU::getD3D12Context(eacp::GPU::Device::shared()).getDevice();
+    auto* device = GPU::getD3D12Context(GPU::Device::shared()).getDevice();
     auto queue = winrt::com_ptr<ID3D12InfoQueue> {};
 
     if (device != nullptr)
@@ -37,7 +46,7 @@ inline std::string takeFirstError(ID3D12InfoQueue* queue)
         if (FAILED(queue->GetMessage(index, nullptr, &bytes)))
             continue;
 
-        auto storage = eacp::Vector<std::byte> {};
+        auto storage = Vector<std::byte> {};
         storage.resize((int) bytes);
         auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
 
@@ -49,3 +58,4 @@ inline std::string takeFirstError(ID3D12InfoQueue* queue)
     queue->ClearStoredMessages();
     return first;
 }
+} // namespace eacp::Testing

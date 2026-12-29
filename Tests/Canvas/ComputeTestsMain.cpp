@@ -1,5 +1,6 @@
 #include "ComputeCommon.h"
 
+#include <eacp/TestSupport/GPUValidation.h>
 #include <NanoTest/NanoTest.h>
 
 #include <cstdio>
@@ -42,6 +43,12 @@ bool computeTestsArgumentsAreKnown(int argc, char* argv[])
 
     return true;
 }
+
+bool runsOneInFrameCase(int argc, char* argv[])
+{
+    return argc == 3 && std::string_view {argv[1]} == "--test"
+           && std::string_view {argv[2]}.ends_with("InFrame");
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -50,5 +57,9 @@ int main(int argc, char* argv[])
         return 2;
 
     CanvasComputeCommon::requireWarpForBasicRenderDriver();
+
+    if (runsOneInFrameCase(argc, argv))
+        eacp::Testing::validateShaderReads();
+
     return nano::run(argc, argv);
 }

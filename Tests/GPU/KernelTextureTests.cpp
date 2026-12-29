@@ -1,11 +1,7 @@
 #include "Buffers.h"
 #include "Common.h"
 
-#if defined(_WIN32)
-#include "DebugLayerErrors-Windows.h"
-#endif
-
-#include <eacp/TestSupport/LogCapture.h>
+#include <eacp/TestSupport/GPUValidation.h>
 
 #include <cstdint>
 #include <optional>
@@ -300,23 +296,10 @@ void drawInto(Frame& frame, const Texture& target, TexelQuad& quad)
     pass.draw(quad);
 }
 
-// Fails on what D3D12's debug layer or, with EACP_VK_VALIDATION=1, Vulkan's
-// validation layer reports. Metal's (MTL_DEBUG_LAYER=1) aborts by itself.
 void runValidated(const Callback& work)
 {
-#if defined(_WIN32)
-    auto queue = debugLayerQueue();
-    getD3D12Context(Device::shared()).waitIdle();
-    takeFirstError(queue.get());
-    work();
-    getD3D12Context(Device::shared()).waitIdle();
-    const auto error = takeFirstError(queue.get());
-    check(error.empty(), "D3D12 debug layer: " + error);
-#else
-    const auto log = LogCapture {};
-    work();
-    check(!log.saw("VUID-"), log.read());
-#endif
+    const auto error = validationErrorIn(work);
+    check(error.empty(), error);
 }
 
 void runValidatedFrame(const FrameDraw& draw)

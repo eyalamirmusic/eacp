@@ -487,6 +487,11 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
   `textureHolds`, `solidTexture`
 - `GPUBuffers.h` (`EACP_HAS_GPU`) — `storageBufferOf`, `outputBuffer`,
   `readBack`, `dispatchAndWait`
+- `validationErrorIn(work)` (`GPUValidation.h`, `EACP_HAS_GPU`) — what D3D12's
+  debug layer (debug builds) or Vulkan's validation layer
+  (`EACP_VK_VALIDATION=1`) reports of the GPU work done in `work`;
+  `validateShaderReads()`, before the first device, has D3D12's also catch a
+  texture read with no transition
 
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 

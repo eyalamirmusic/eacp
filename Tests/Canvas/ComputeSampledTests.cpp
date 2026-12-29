@@ -3,7 +3,7 @@
 
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/TestSupport/GPUReadback.h>
-#include <eacp/TestSupport/LogCapture.h>
+#include <eacp/TestSupport/GPUValidation.h>
 
 #include <algorithm>
 #include <cmath>
@@ -431,6 +431,13 @@ auto tRefused = nano::test("Canvas/Compute/quick/deviceSampledRefusals") = []
     nano::check(inkedCount(bytesOf(canvas.getBitmap())) == 0);
 };
 
+void checkValidFrame(const Testing::FrameDraw& draw)
+{
+    auto frame = [&] { Testing::runBareFrame(draw); };
+    const auto error = Testing::validationErrorIn(frame);
+    nano::check(error.empty(), error);
+}
+
 auto tInFrame = nano::test("Canvas/Compute/quick/deviceSampledInFrame") = []
 {
     if (!canDraw("Canvas/Compute/quick/deviceSampledInFrame"))
@@ -453,7 +460,7 @@ auto tInFrame = nano::test("Canvas/Compute/quick/deviceSampledInFrame") = []
         auto redirect = GPU::Frame::Redirect {frame, shown, 1.f};
         canvas.drawInto(frame);
     };
-    Testing::runBareFrame(show);
+    checkValidFrame(show);
 
     auto bytes = Bytes {};
     bytes.resize(4 * width * height);
@@ -828,11 +835,7 @@ auto tRenderedInFrame =
         }
     };
 
-    {
-        const auto log = Testing::LogCapture {};
-        Testing::runBareFrame(show);
-        nano::check(!log.saw("VUID-"), log.read());
-    }
+    checkValidFrame(show);
 
     for (auto turn = 0; turn < turns; ++turn)
     {

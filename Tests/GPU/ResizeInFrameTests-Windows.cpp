@@ -1,8 +1,8 @@
-#include "DebugLayerErrors-Windows.h"
 #include "DrawableCopy.h"
 
 #include <eacp/Graphics/DComp-Windows.h>
 #include <eacp/Graphics/Graphics.h>
+#include <eacp/TestSupport/DebugLayerErrors-Windows.h>
 
 // A window resized from inside its GPUView's own frame (a game setting its
 // video mode from the frame that reads the setting). The WM_SIZE arrives
