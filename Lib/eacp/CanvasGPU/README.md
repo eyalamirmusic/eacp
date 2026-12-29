@@ -22,7 +22,7 @@ and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
 all 28 blend modes, `setAlpha`, clips, `save` and `restore`, and transparency
 layers (`beginLayer`, `endLayer`; Layers, below), and shadows from all of them
 (`setShadow`, `clearShadow`; Shadows, below), and images (Images, below). `fillMasks`
-is its own (Masks from a texture, below). The bitmap
+and `drawTexels` are its own (Masks from a texture, below). The bitmap
 always keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear,
 without layers, the bytes are also those of the `opaque` format.
 
@@ -332,6 +332,23 @@ first, unless the masks fill them, and painted by increasing depth. Lines of mas
 are apart take a clear, a copy and a paint or a few; where each mask overlaps the one
 before it, a line takes a paint for each. A mask larger than 256 pixels along a side is drawn
 in tiles. A texel, a word zeroed and a pixel painted cost a unit of `submissionFuel` each.
+
+### Colours from a texture
+
+`ComputeColorCanvas::drawTexels(texture, texels)` takes the same placements in an
+`RGBA8Unorm` texture of straight alpha, such as an atlas of colour glyphs. Each is drawn
+as `drawImage` draws the same pixels unscaled, under the clip, global alpha, blend mode
+and layers in force and whatever the fill colour; `CoverageStatistics::images` counts the
+calls. What `fillMasks` refuses or leaves out, and when it reads the texture, holds here.
+
+With a shadow the list casts a single one, of all its texels together, under them. Masks
+and texels drawn by turns cast a shadow for each call, over what the calls before drew.
+
+`MaskCopyKernel` copies the texels to words of the batch's coverage, whole pixels here,
+and `ImageKernel` or `AdvancedImageKernel` reads them there as an image's samples, by
+taps that map each pixel to its own texel. In `BlendMode::normal`, where a clear pixel
+changes nothing, texels share windows as masks do. In any other mode each placement is
+copied and painted on its own.
 
 ## Windows and batches
 

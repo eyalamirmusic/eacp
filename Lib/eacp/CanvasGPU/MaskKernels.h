@@ -28,6 +28,13 @@ public:
     // its first coverage word and its window's width.
     static constexpr int recordWords = 6;
 
+    // Whether pieces share windows, whose words between them stay 0, or each has its
+    // own.
+    explicit MaskPlan(bool sharesWindowsToUse = true)
+        : sharesWindows(sharesWindowsToUse)
+    {
+    }
+
     // The largest side of a piece that is sure to fit an empty plan.
     static int largestSide(std::int64_t mostFuel);
 
@@ -69,16 +76,21 @@ private:
     int depthOf(const Canvas::PixelBox& box) const;
     std::optional<int> findWindow(const Canvas::PixelBox& box, int depth) const;
 
+    bool sharesWindows = true;
     Vector<PlacedPiece> pieces;
     Vector<Window> windows;
     std::int64_t texels = 0;
     std::int64_t coverageWords = 0;
 };
 
-// Copies the texels of a MaskPlan's pieces to its coverage words, a byte each: one
-// thread per texel, its piece found by a binary search over the records.
+// Copies the texels of a MaskPlan's pieces to its coverage words, packed red in the
+// low byte and cut to `texelBits`: one thread per texel, its piece found by a binary
+// search over the records.
 struct MaskCopyKernel final : GPU::ComputeProgram
 {
+    static constexpr unsigned redAlone = 0xffu;
+    static constexpr unsigned everyChannel = 0xffffffffu;
+
     MaskCopyKernel();
 
     void define() override;
@@ -91,8 +103,15 @@ struct MaskCopyKernel final : GPU::ComputeProgram
     GPU::Uniform<GPU::UInt> texelCount;
     GPU::Uniform<GPU::UInt> recordBase;
     GPU::Uniform<GPU::UInt> recordCount;
+    GPU::Uniform<GPU::UInt> texelBits;
 
-    EACP_SHADER(
-        masks, records, coverage, firstTexel, texelCount, recordBase, recordCount)
+    EACP_SHADER(masks,
+                records,
+                coverage,
+                firstTexel,
+                texelCount,
+                recordBase,
+                recordCount,
+                texelBits)
 };
 } // namespace eacp::CanvasGPU

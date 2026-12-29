@@ -36,7 +36,7 @@ struct SnappedPen
     int phase = 0;
 };
 
-// Texels of the mask atlas, one to a device pixel, and the device pixel of the
+// Texels of an atlas texture, one to a device pixel, and the device pixel of the
 // first, y downwards.
 struct GlyphMask
 {
@@ -48,9 +48,12 @@ struct GlyphMask
     int top = 0;
 };
 
+// `atlas` holds masks in R8Unorm or colour glyphs in RGBA8Unorm, of straight alpha,
+// as `format` says.
 using DrawGlyphMasks =
     std::function<void(const std::shared_ptr<const GPU::Texture>& atlas,
-                       const Vector<GlyphMask>& masks)>;
+                       GlyphFormat format,
+                       Span<const GlyphMask> masks)>;
 
 SnappedPen snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid = {});
 
@@ -120,10 +123,10 @@ public:
                    const Graphics::Color& color,
                    Graphics::Point offset = {});
 
-    // Uploads the masks drawGlyph would draw and hands them over in order, leaving
-    // out colour glyphs. More than one call where the atlas cannot hold them
-    // together; an atlas keeps their texels while its pointer is held. With no pass
-    // open.
+    // Uploads the glyphs drawGlyph would draw and hands them over in order, a call
+    // for each run of masks or of colour glyphs. More calls where the atlas cannot
+    // hold them together; an atlas keeps their texels while its pointer is held.
+    // With no pass open.
     void drawMasks(const Vector<PlacedGlyph>& glyphsToDraw,
                    const Graphics::Color& color,
                    Graphics::Point offset,
@@ -178,6 +181,8 @@ private:
                       const Graphics::Color& color,
                       Graphics::Point offset);
 
+    void drawCollectedMasks(const DrawGlyphMasks& draw);
+
     void queueGlyph(Graphics::Point pen,
                     GlyphKey key,
                     const FontVariant& variant,
@@ -198,6 +203,15 @@ private:
 
     OwningPointer<GlyphAtlas> atlas;
     std::optional<GlyphRenderer> glyphs;
+
+    // Neighbours of one format among collectedMasks, from the end of the run before.
+    struct GlyphRun
+    {
+        GlyphFormat format = GlyphFormat::Mask;
+        int end = 0;
+    };
+
     Vector<GlyphMask> collectedMasks;
+    Vector<GlyphRun> collectedRuns;
 };
 } // namespace eacp::Text

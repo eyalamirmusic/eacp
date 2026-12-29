@@ -95,6 +95,15 @@ bool fitsImageLimits(const Canvas::ImageView& image,
 ImagePlan planImage(const Canvas::ImageSampler& sampler);
 ImagePlan planImage(Canvas::TransformedImageGrid& grid);
 
+// The ImageWords, but for the samples, of an image that covers `width` by `height`
+// whole pixels, a sample to each.
+void addUnscaledImageWords(Vector<std::uint32_t>& words, int width, int height);
+constexpr std::int64_t unscaledImageWords(int width, int height)
+{
+    return ImageWords::coverages
+           + ((std::int64_t) width + height) * ImageWords::wordsPerTap;
+}
+
 // An image, one thread per pixel of a rectangle of the canvas (rows from the top)
 // within the image's pixel box, its plan's words from word `imageBase` on and its
 // samples from word `samplesBase` of `samples` on, premultiplied unless

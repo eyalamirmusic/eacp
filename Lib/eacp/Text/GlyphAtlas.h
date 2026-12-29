@@ -117,7 +117,7 @@ public:
 
     // Commits. While the pointer is held, the slots handed out so far keep their
     // texels in it, through growth and clearing.
-    std::shared_ptr<const GPU::Texture> shareMaskTexture();
+    std::shared_ptr<const GPU::Texture> shareTexture(GlyphFormat format);
 
     // Bumped when the atlas is cleared, invalidating every slot handed out.
     constexpr std::uint32_t generation() const { return atlasGeneration; }

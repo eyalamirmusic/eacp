@@ -49,8 +49,8 @@ if (TARGET eacp-canvas-gpu)
                 ComputeBoundTests.cpp ComputeCrossingTests.cpp
                 ComputeGradientTests.cpp ComputeImageTests.cpp
                 ComputeLayerTests.cpp ComputeMaskTests.cpp ComputeShadowTests.cpp
-                ComputeSharedKernelTests.cpp ComputeThinTests.cpp
-                ComputeTieTests.cpp ComputeWaitTests.cpp ComputeTestsMain.cpp
+                ComputeSharedKernelTests.cpp ComputeTexelTests.cpp
+                ComputeThinTests.cpp ComputeTieTests.cpp ComputeWaitTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu eacp-test-support
             GROUP_BY CASE
             NIGHTLY_MATCHING "^Canvas/Compute/(executor|device(HeldOut|GlyphHeldOut|BoundedAdversarial|WideShapes|RandomColors|RandomBlends|BlendArithmetic|ShadingArithmetic|BlendScenes|BlendGradients|LayerArithmetic|LayerScenes|RandomLayers|ShadowScenes|RandomShadows|RandomImagesPart[1-4]|Image(Neighbours|Reductions|Transforms|Clips)|Gradients|GradientScenes|Color(Reference|Fitted|HeldOut)|(Color)?StrokeHeldOut|NestedClips|ThinStrokes|ThinAdversarial|WideThinLines)$)"

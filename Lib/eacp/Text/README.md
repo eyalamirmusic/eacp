@@ -40,10 +40,12 @@ being cleared. A `GlyphSlot` taken from a `GlyphAtlas` does not: re-request
 slots when `generation()` changes.
 
 `drawMasks` is `drawGlyph` for a renderer of its own, such as a compute
-canvas. It uploads the masks the glyphs need and passes them as `GlyphMask`s,
-texels of the mask atlas and the whole device pixels they cover, with a
-`shared_ptr` to the atlas texture. Colour glyphs are left out. Glyphs that
-overflow the largest atlas together arrive in more than one list. While the
+canvas. It uploads the masks and colour glyphs needed and passes them as
+`GlyphMask`s, texels of an atlas texture and the whole device pixels they cover,
+with a `shared_ptr` to the texture and its `GlyphFormat`. They arrive in the
+string's order, a list for each run of one format, and in more lists where they
+overflow the largest atlas together. The caller tints masks; a colour glyph is
+drawn in its own colours, of straight alpha, times the text colour's alpha. While the
 pointer is held those texels stay as they are: an atlas that grows or clears
 moves to another texture, and only adds glyphs to free room in a held one. Let go
 of the pointer once the GPU work that reads it is submitted.

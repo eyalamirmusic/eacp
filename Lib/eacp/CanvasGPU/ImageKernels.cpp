@@ -471,6 +471,23 @@ ImagePlan planImage(Canvas::TransformedImageGrid& grid)
     return plan;
 }
 
+void addUnscaledImageWords(Vector<std::uint32_t>& words, int width, int height)
+{
+    constexpr auto wholePixel = 255u;
+
+    for (auto i = 0; i < ImageWords::coverages; ++i)
+        words.add(wholePixel);
+
+    for (auto samples: {width, height})
+    {
+        for (auto i = 0u; i < (unsigned) samples; ++i)
+        {
+            words.add(i);
+            words.add(i << ImageWords::bitsOfShift);
+        }
+    }
+}
+
 UInt ImageKernelBase::sampledColour(const Tap& column, const Tap& row)
 {
     auto sampleAt = [&](const UInt& sampleColumn, const UInt& sampleRow)

@@ -683,6 +683,7 @@ using MaskAtlas = std::shared_ptr<const GPU::Texture>;
 struct DrawnMasks
 {
     Vector<MaskAtlas> atlases;
+    Vector<GlyphFormat> formats;
     Vector<Vector<GlyphMask>> lists;
 };
 
@@ -690,10 +691,17 @@ DrawnMasks masksOf(TextRenderer& text, std::string_view string, float points)
 {
     auto drawn = DrawnMasks {};
     auto placed = Vector<PlacedGlyph> {};
-    const auto collect = [&](const MaskAtlas& atlas, const Vector<GlyphMask>& masks)
+    const auto collect =
+        [&](const MaskAtlas& atlas, GlyphFormat format, Span<const GlyphMask> masks)
     {
+        auto list = Vector<GlyphMask> {};
+
+        for (const auto& mask: masks)
+            list.add(mask);
+
         drawn.atlases.add(atlas);
-        drawn.lists.add(masks);
+        drawn.formats.add(format);
+        drawn.lists.add(list);
     };
 
     text.layoutInto(placed, string, {}, {defaultMonospaceFamily(), points});
@@ -704,7 +712,9 @@ DrawnMasks masksOf(TextRenderer& text, std::string_view string, float points)
 
 Vector<std::uint8_t> texelsOf(const GPU::Texture& texture, const GlyphMask& mask)
 {
-    auto texels = Vector<std::uint8_t>(mask.width * mask.height);
+    const auto bytesPerTexel =
+        texture.format() == GPU::TextureFormat::R8Unorm ? 1 : 4;
+    auto texels = Vector<std::uint8_t>(mask.width * mask.height * bytesPerTexel);
     texture.read({(float) mask.sourceLeft,
                   (float) mask.sourceTop,
                   (float) mask.width,
@@ -750,6 +760,47 @@ auto tMasksOutliveGrowth =
 
     check(text.generation() > 0);
     check(texelsOf(*largest, last) == lastBefore);
+};
+
+auto tColourRuns = test("TextRenderer/colourGlyphsComeInRunsAndOutliveTheAtlas") = []
+{
+    if (!GPU::Device::shared().isValid() || !fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+    const auto drawn = masksOf(text,
+                               "ab\xF0\x9F\x98\x80\xF0\x9F\x98\x8E"
+                               "c",
+                               20.f);
+
+    if (!drawn.formats.contains(GlyphFormat::Color))
+    {
+        LOG("[skipped] no colour emoji face on this machine");
+        return;
+    }
+
+    check(drawn.formats
+          == Vector<GlyphFormat> {
+              GlyphFormat::Mask, GlyphFormat::Color, GlyphFormat::Mask});
+    check(drawn.lists[0].size() == 2);
+    check(drawn.lists[1].size() == 2);
+    check(drawn.lists[2].size() == 1);
+    check(drawn.atlases[0] == drawn.atlases[2]);
+    check(drawn.atlases[1]->format() == GPU::TextureFormat::RGBA8Unorm);
+    check(drawn.lists[0].back().left < drawn.lists[1][0].left);
+    check(drawn.lists[1].back().left < drawn.lists[2][0].left);
+
+    const auto& held = *drawn.atlases[1];
+    const auto& emoji = drawn.lists[1][0];
+    const auto before = texelsOf(held, emoji);
+
+    for (auto points: {600.f, 610.f, 620.f})
+        masksOf(text, maskedAlphabet, points);
+
+    masksOf(text, "\xF0\x9F\x98\x8E", 20.f);
+
+    check(text.generation() > 0);
+    check(texelsOf(held, emoji) == before);
 };
 
 auto tMasksPastTheAtlas =

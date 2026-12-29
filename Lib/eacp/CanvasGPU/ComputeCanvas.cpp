@@ -88,6 +88,7 @@ struct ComputeCanvas::PaintCall
     bool byLayerRule = false;
     std::uint32_t samplesBase = 0;
     int samplesAcross = 0;
+    bool samplesAreStraight = false;
     int boxWidth = 0;
     int boxHeight = 0;
     std::uint32_t records = 0;
@@ -259,7 +260,7 @@ void setImage(ImageKernelBase& kernel, const PaintCall& call, std::int64_t first
     kernel.imageHeight = (unsigned) call.windowRows;
     kernel.samplesBase = call.samplesBase;
     kernel.samplesAcross = (unsigned) call.samplesAcross;
-    kernel.samplesAreStraight = call.uploaded ? 1u : 0u;
+    kernel.samplesAreStraight = call.samplesAreStraight ? 1u : 0u;
 }
 
 bool hasAdvancedBlend(const PaintCall& call)
@@ -1270,6 +1271,9 @@ private:
         kernel.texelCount = (unsigned) (paint.first + paint.count);
         kernel.recordBase = paint.base;
         kernel.recordCount = paint.records;
+        kernel.texelBits = paint.texture->format() == GPU::TextureFormat::R8Unorm
+                               ? MaskCopyKernel::redAlone
+                               : MaskCopyKernel::everyChannel;
 
         auto dispatchPart = [&](std::int64_t first, int threads)
         {
@@ -2961,15 +2965,62 @@ MaskPiece visiblePiece(const MaskPlacement& mask,
 
 void ComputeCanvas::drawMasks(const GPU::Texture& texture,
                               const Vector<MaskPlacement>& masks,
-                              Paint how)
+                              const Paint& how)
 {
     if (targetBox() == PixelBox {})
         return;
 
+    auto paint = PaintCall {};
+    paint.how = how;
+    readClip(paint.how, false);
+    drawPieces(texture, masks, paint, true);
+}
+
+// The alpha and blend mode of `how` alone.
+void ComputeCanvas::drawTexels(const GPU::Texture& texture,
+                               const Vector<MaskPlacement>& texels,
+                               const Paint& how)
+{
+    auto alpha = (how.color >> 24u) / 255.0;
+    auto mode = (BlendMode) how.blend;
+
+    auto drawWithin = [&](const PixelBox& box, const Vector<MaskPlacement>& parts)
+    {
+        auto paint = PaintCall {};
+        paint.kind = PaintKind::image;
+        paint.samplesAreStraight = true;
+        blendThroughClip(paint, alpha, mode, box, true);
+        drawPieces(texture, parts, paint, mode == BlendMode::normal);
+    };
+
+    if (targetBox() == PixelBox {})
+        return;
+
+    if (mode == BlendMode::normal)
+    {
+        drawWithin(targetBox(), texels);
+        return;
+    }
+
+    for (const auto& placement: texels)
+    {
+        auto box = visiblePiece(placement, texture, targetBox()).box;
+
+        if (box != PixelBox {})
+            drawWithin(box, {placement});
+    }
+}
+
+// `paint` lacks only what places it. Pieces that share windows must blend as nothing
+// where a word is 0.
+void ComputeCanvas::drawPieces(const GPU::Texture& texture,
+                               const Vector<MaskPlacement>& masks,
+                               const PaintCall& paint,
+                               bool sharesWindows)
+{
     if (!layers.empty())
         layers.back().holdsMasks = true;
 
-    readClip(how, false);
     auto area =
         hasClip ? intersectBoxes(targetBox(), slots[clipSlot].support) : targetBox();
     auto pieces = Vector<MaskPiece> {};
@@ -2989,10 +3040,10 @@ void ComputeCanvas::drawMasks(const GPU::Texture& texture,
     if (pieces.empty())
         return;
 
-    ++stats.fills;
+    ++(paint.kind == PaintKind::image ? stats.images : stats.fills);
     inkTarget(ink);
 
-    auto plan = MaskPlan {};
+    auto plan = MaskPlan {sharesWindows};
     auto side = MaskPlan::largestSide(limits.submissionFuel);
 
     auto addTile = [&](const MaskPiece& piece, int left, int top)
@@ -3008,8 +3059,8 @@ void ComputeCanvas::drawMasks(const GPU::Texture& texture,
         if (plan.add(tile, limits.submissionFuel))
             return;
 
-        enqueueMasks(texture, plan, how);
-        plan = {};
+        enqueuePieces(texture, plan, paint);
+        plan = MaskPlan {sharesWindows};
         plan.add(tile, limits.submissionFuel);
     };
 
@@ -3018,22 +3069,33 @@ void ComputeCanvas::drawMasks(const GPU::Texture& texture,
             for (auto left = piece.box.left; left < piece.box.right; left += side)
                 addTile(piece, left, top);
 
-    enqueueMasks(texture, plan, how);
+    enqueuePieces(texture, plan, paint);
 }
 
-void ComputeCanvas::enqueueMasks(const GPU::Texture& texture,
-                                 MaskPlan& plan,
-                                 const Paint& how)
+void ComputeCanvas::enqueuePieces(const GPU::Texture& texture,
+                                  MaskPlan& plan,
+                                  const PaintCall& how)
 {
     constexpr auto copyAndClear = 2;
     plan.finish();
     const auto& windows = plan.getWindows();
+    auto isImage = how.kind == PaintKind::image;
+    auto uploadedWords = (std::int64_t) plan.pieceCount() * MaskPlan::recordWords;
+    auto widthOfWindow = [](const MaskPlan::Window& window)
+    { return window.box.right - window.box.left; };
+    auto rowsOfWindow = [](const MaskPlan::Window& window)
+    { return window.box.bottom - window.box.top; };
+
+    if (isImage)
+        for (const auto& window: windows)
+            uploadedWords +=
+                unscaledImageWords(widthOfWindow(window), rowsOfWindow(window));
+
     auto& b = *batch;
 
     if (b.paints.size() + windows.size() + copyAndClear > batchPaints
         || b.paintPixels + plan.fuel() > limits.submissionFuel
-        || b.uploaded.size() + plan.pieceCount() * MaskPlan::recordWords
-               > batchImageWords)
+        || b.uploaded.size() + uploadedWords > batchImageWords)
         flush();
 
     if (plan.needsClear())
@@ -3056,15 +3118,24 @@ void ComputeCanvas::enqueueMasks(const GPU::Texture& texture,
 
     for (const auto& window: windows)
     {
-        auto paint = PaintCall {};
-        paint.how = how;
+        auto paint = how;
         paint.target = targetPixels();
-        paint.base = (std::uint32_t) (b.coverageWords + window.coverageBase);
+        auto texelsAt = (std::uint32_t) (b.coverageWords + window.coverageBase);
         paint.windowLeft = window.box.left;
         paint.windowTop = window.box.top;
-        paint.windowWidth = window.box.right - window.box.left;
-        paint.windowRows = window.box.bottom - window.box.top;
+        paint.windowWidth = widthOfWindow(window);
+        paint.windowRows = rowsOfWindow(window);
+        paint.base = texelsAt;
         paintBox(paint, window.box);
+
+        if (isImage)
+        {
+            paint.base = (std::uint32_t) b.uploaded.size();
+            paint.samplesBase = texelsAt;
+            paint.samplesAcross = paint.windowWidth;
+            addUnscaledImageWords(b.uploaded, paint.windowWidth, paint.windowRows);
+        }
+
         b.paints.add(paint);
     }
 
@@ -4070,6 +4141,7 @@ void ComputeCanvas::enqueueImage(PaintCall call, ImagePlan& plan)
     call.base = (std::uint32_t) b.uploaded.size();
     plan.moveBy(call.base, (std::uint32_t) b.coverageWords);
     call.uploaded = plan.passes.empty();
+    call.samplesAreStraight = call.uploaded;
     call.samplesBase = plan.samplesBase;
     call.samplesAcross = plan.samplesAcross;
     auto reductions = Vector<PaintCall> {};
@@ -4271,12 +4343,35 @@ void ComputeColorCanvas::fillGlyph(const Path& outline,
     draw(shape, state.fill, false);
 }
 
+namespace
+{
+bool isPlainTexture(const GPU::Texture& texture, GPU::TextureFormat format)
+{
+    return texture.isValid() && texture.kind() == GPU::TextureType::TwoD
+           && texture.sampleCount() <= 1 && texture.format() == format;
+}
+} // namespace
+
+bool ComputeColorCanvas::drawTexels(const GPU::Texture& texture,
+                                    const Vector<MaskPlacement>& texels)
+{
+    if (!canvas.engine->readsTextures()
+        || !isPlainTexture(texture, GPU::TextureFormat::RGBA8Unorm))
+        return false;
+
+    auto shape = [&](const ComputeCanvas::Paint& how,
+                     const std::optional<PixelBox>&,
+                     const ShadowShift&)
+    { canvas.drawTexels(texture, texels, how); };
+    draw(shape, {.red = 1.0, .green = 1.0, .blue = 1.0}, false);
+    return true;
+}
+
 bool ComputeColorCanvas::fillMasks(const GPU::Texture& texture,
                                    const Vector<MaskPlacement>& masks)
 {
-    if (!canvas.engine->readsTextures() || !texture.isValid()
-        || texture.kind() != GPU::TextureType::TwoD || texture.sampleCount() > 1
-        || texture.format() != GPU::TextureFormat::R8Unorm)
+    if (!canvas.engine->readsTextures()
+        || !isPlainTexture(texture, GPU::TextureFormat::R8Unorm))
         return false;
 
     auto shape = [&](const ComputeCanvas::Paint& how,

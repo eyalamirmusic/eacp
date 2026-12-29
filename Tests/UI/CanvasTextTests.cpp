@@ -22,9 +22,29 @@ const auto alphabet =
 // add to the rounding of those below.
 constexpr auto pileTolerance = 3;
 
+const auto grinning = std::string {"\xF0\x9F\x98\x80"};
+const auto sunglasses = std::string {"\xF0\x9F\x98\x8E"};
+
 Font fontOf(float points)
 {
     return {.pointSize = points};
+}
+
+// Text's FontPresence test fails without one where EACP_REQUIRE_FONTS is set.
+bool hasColourGlyphs()
+{
+    auto layout = Vector<Text::PlacedGlyph> {};
+    auto renderer = Text::TextRenderer {16.f};
+    renderer.layoutInto(layout, grinning + sunglasses, {}, fontOf(16.f));
+
+    auto isColoured = [](const Text::PlacedGlyph& glyph) { return glyph.colored; };
+    auto found =
+        layout.size() == 2 && std::all_of(layout.begin(), layout.end(), isColoured);
+
+    if (!found)
+        LOG("[skipped] no colour emoji face on this machine");
+
+    return found;
 }
 
 void checkSameText(const Draw& draw,
@@ -349,38 +369,141 @@ auto tNothing = test("CanvasText/emptyAndFarTextDrawsNothing") = []
     check(log.count("is not supported") == 0);
 };
 
-auto tColour = test("CanvasText/colourGlyphsAreNamedAndLeftOut") = []
+auto tColour = test("CanvasText/colourGlyphsMatchTheNormalRenderer") = []
 {
-    if (!hasDevice())
-        return;
-
-    const auto* mixed = "A\xF0\x9F\x98\x80";
-    auto layout = Vector<Text::PlacedGlyph> {};
-    auto renderer = Text::TextRenderer {16.f};
-    renderer.layoutInto(layout, mixed, {}, fontOf(16.f));
-
-    if (layout.size() != 2 || !layout[1].colored)
+    if (!hasDevice() || !hasColourGlyphs())
         return;
 
     auto log = Testing::LogCapture {};
-    auto writing = [](const std::string& text)
-    {
-        return [text](UI::Graphics& g)
+
+    checkSameText(
+        [](UI::Graphics& g)
         {
+            g.setColour({0.7f, 0.1f, 0.3f});
+            g.setFont(fontOf(14.f));
+            g.drawText(grinning + "ab" + sunglasses, {1.f, 14.f});
+            g.setGradient(Gradient::vertical(red, blue, {0.f, 0.f, 60.f, 44.f}));
+            g.setFont(fontOf(17.5f));
+            g.drawText("x" + sunglasses + grinning, {2.4f, 38.3f});
+        });
+
+    check(log.count("is not supported") == 0);
+};
+
+auto tColourAlpha = test("CanvasText/colourGlyphsTakeTheAlphaOfTheColour") = []
+{
+    if (!hasDevice() || !hasColourGlyphs())
+        return;
+
+    checkSameText(
+        [](UI::Graphics& g)
+        {
+            g.fillAll({0.8f, 0.7f, 0.2f, 0.5f});
+            g.setColour({0.1f, 0.2f, 0.7f, 0.6f});
+            g.setFont(fontOf(24.f));
+            g.drawText("i" + grinning, {1.f, 30.f});
+        },
+        overlappingTranslucentTolerance);
+};
+
+auto tColourOrder = test("CanvasText/colourGlyphsOverlapTextInOrder") = []
+{
+    if (!hasDevice() || !hasColourGlyphs())
+        return;
+
+    auto parts = Vector<std::string> {"W", grinning, "M", sunglasses, "W"};
+    auto prepare = [](UI::Graphics& g)
+    {
+        g.setColour({0.1f, 0.3f, 0.6f});
+        g.setFont({.pointSize = 24.f, .letterSpacing = -12.f});
+    };
+    auto whole = [=](UI::Graphics& g)
+    {
+        prepare(g);
+        auto text = std::string {};
+
+        for (const auto& part: parts)
+            text += part;
+
+        g.drawText(text, {4.f, 30.f});
+    };
+
+    // The normal renderer draws the colour glyphs of a string over the others, but
+    // everything below a fill before the fill, even one too faint to show.
+    auto apart = [=](UI::Graphics& g)
+    {
+        auto drawn = std::string {};
+
+        for (const auto& part: parts)
+        {
+            prepare(g);
+            drawn += part;
+            auto x = 4.f + g.measureText(drawn) - g.measureText(part);
+            g.drawText(part, {x, 30.f});
+            g.fillAll({0.f, 0.f, 0.f, 0.0001f});
+        }
+    };
+
+    for (auto scale: {1.f, 2.f})
+    {
+        auto recorded = Fixture {apart, false};
+        auto onCanvas = Fixture {whole};
+        recorded.content.setBounds(textBounds);
+        onCanvas.content.setBounds(textBounds);
+        auto difference = Testing::largestDifference(recorded.render(scale),
+                                                     onCanvas.render(scale));
+        check(difference <= overlappingTranslucentTolerance,
+              std::to_string(difference));
+    }
+};
+
+auto tColourClip = test("CanvasText/colourGlyphsAreClippedAndCut") = []
+{
+    if (!hasDevice() || !hasColourGlyphs())
+        return;
+
+    checkSameText(
+        [](UI::Graphics& g)
+        {
+            g.setFont(fontOf(24.f));
             g.setColour(Color::black());
-            g.setFont(fontOf(16.f));
-            g.drawText(text, {2.f, 20.f});
+
+            {
+                auto scope = UI::Graphics::ScopedState {g};
+                g.reduceClipRegion({5.f, 6.f, 21.f, 9.f});
+                g.drawText(grinning, {1.f, 20.f});
+            }
+
+            g.drawText(sunglasses, {-12.f, 1.f});
+            g.drawText(grinning, {45.f, 50.f});
+        });
+};
+
+auto tColourBlend = test("CanvasText/colourGlyphsTakeTheBlendMode") = []
+{
+    if (!hasDevice() || !hasColourGlyphs())
+        return;
+
+    auto drawIn = [](BlendMode mode, bool drawsGlyph)
+    {
+        return [=](UI::Graphics& g)
+        {
+            g.fillAll(red);
+            g.setBlendMode(mode);
+            g.setFont(fontOf(24.f));
+
+            if (drawsGlyph)
+                g.drawText(grinning, {4.f, 25.f});
         };
     };
 
-    auto fixture = Fixture {writing(mixed)};
-    auto image = fixture.render();
-    fixture.content.repaint();
-    fixture.render();
+    auto plain = Fixture {drawIn(BlendMode::normal, false)}.render();
+    auto behind = Fixture {drawIn(BlendMode::destinationOver, true)}.render();
+    auto darker = Fixture {drawIn(BlendMode::multiply, true)}.render();
 
-    check(log.count("drawText with a colour glyph is not supported") == 1);
-    check(Testing::largestDifference(Fixture {writing("A"), false}.render(), image)
-          <= routeTolerance);
+    check(Testing::largestDifference(plain, behind) == 0,
+          "nothing shows behind an opaque fill");
+    check(Testing::largestDifference(plain, darker) > 0);
 };
 
 auto tMixed = test("CanvasText/normalAndCanvasTextShareAFrame") = []
@@ -462,6 +585,94 @@ auto tEvicted = test("CanvasText/textWaitingToBeShownOutlivesTheAtlas") = []
                                   * 255.f));
 
     check(worst <= routeTolerance, std::to_string(worst));
+};
+
+void drawColourCaption(UI::Graphics& g)
+{
+    g.setColour({0.1f, 0.2f, 0.5f});
+    g.setFont(fontOf(11.f));
+    g.drawText("a " + grinning + " b", {2.f, 12.f});
+    g.drawText(sunglasses + " c", {2.3f, 25.f});
+}
+
+int worstWithin(const eacp::Graphics::Image& a,
+                const eacp::Graphics::Image& b,
+                const Rect& area)
+{
+    auto worst = 0.f;
+
+    for (auto y = (int) area.y; y < (int) area.bottom(); ++y)
+    {
+        for (auto x = (int) area.x; x < (int) area.right(); ++x)
+        {
+            auto first = a.at(x, y);
+            auto second = b.at(x, y);
+            worst = std::max({worst,
+                              std::abs(first.r - second.r),
+                              std::abs(first.g - second.g),
+                              std::abs(first.b - second.b)});
+        }
+    }
+
+    return (int) std::lround(worst * 255.f);
+}
+
+auto tColourAtlas = test("CanvasText/colourGlyphsOutliveAtlasGrowthAndEviction") = []
+{
+    if (!hasDevice() || !hasColourGlyphs())
+        return;
+
+    auto drawPastTheFirstAtlas = [](UI::Graphics& g)
+    { drawPile(g, 90.f, {-10.f, 200.f}); };
+
+    for (auto scale: {1.f, 2.f})
+    {
+        for (const auto& fillAtlas:
+             {Draw {drawPastTheFirstAtlas}, Draw {drawPastTheAtlas}})
+        {
+            auto expected = Fixture {drawColourCaption, false}.render(scale);
+            auto fixture = Fixture {drawColourCaption};
+            auto crowd = Painted {[](UI::Graphics&) {}};
+            crowd.setPaintedOnCanvas(true);
+            fixture.host.root.addAndMakeVisible(crowd);
+            crowd.setBounds({60.f, 0.f, 20.f, 20.f});
+            fixture.render(scale);
+
+            // Both paint before either is shown.
+            crowd.draw = fillAtlas;
+            crowd.repaint();
+            fixture.content.repaint();
+
+            auto content =
+                Rect {10.f * scale, 20.f * scale, 40.f * scale, 30.f * scale};
+            auto apart = worstWithin(expected, fixture.render(scale), content);
+            check(apart <= routeTolerance, std::to_string(apart));
+        }
+    }
+};
+
+auto tColourGrowth = test("CanvasText/colourGlyphsLargerThanTheAtlasMatch") = []
+{
+    if (!hasDevice() || !hasColourGlyphs())
+        return;
+
+    auto draw = [](UI::Graphics& g)
+    {
+        g.setColour(Color::black());
+        g.setFont(fontOf(12.f));
+        g.drawText(grinning, {2.f, 14.f});
+
+        for (auto points = 100.f; points < 160.f; points += 4.f)
+        {
+            g.setFont(fontOf(points));
+            g.drawText(sunglasses, {-points * 0.5f, 60.f});
+        }
+
+        g.setFont(fontOf(12.f));
+        g.drawText(sunglasses, {20.f, 40.f});
+    };
+
+    checkSameText(draw, overlappingTranslucentTolerance);
 };
 
 auto tTooLarge = test("CanvasText/aStringLargerThanTheAtlasIsDrawnWhole") = []

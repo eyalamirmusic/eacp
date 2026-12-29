@@ -607,13 +607,12 @@ float CanvasPainter::drawText(Text::TextRenderer& text,
     auto advance = text.layoutInto(glyphs, textToDraw, baselineLeft, font);
     keepDrawableGlyphs();
 
-    auto fillWithMasks = [this](const std::shared_ptr<const GPU::Texture>& atlas,
-                                const Vector<Text::GlyphMask>& masks)
-    { fillGlyphs(atlas, masks); };
+    auto drawRun = [&](const std::shared_ptr<const GPU::Texture>& atlas,
+                       Text::GlyphFormat format,
+                       Span<const Text::GlyphMask> masks)
+    { drawGlyphs(atlas, format, masks, colour); };
 
-    canvas->setFillColor(colour.r, colour.g, colour.b, colour.a);
-    text.drawMasks(
-        glyphs, colour, {phase.x / scale, phase.y / scale}, fillWithMasks);
+    text.drawMasks(glyphs, colour, {phase.x / scale, phase.y / scale}, drawRun);
 
     return advance;
 }
@@ -629,12 +628,6 @@ void CanvasPainter::keepDrawableGlyphs()
 
     for (const auto& glyph: glyphs)
     {
-        if (glyph.colored)
-        {
-            reportUnsupported("drawText with a colour glyph");
-            continue;
-        }
-
         const auto& area = glyph.destination;
         auto left = area.x * scale + phase.x;
         auto top = area.y * scale + phase.y;
@@ -649,8 +642,10 @@ void CanvasPainter::keepDrawableGlyphs()
     glyphs.resize(kept);
 }
 
-void CanvasPainter::fillGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
-                               const Vector<Text::GlyphMask>& masks)
+void CanvasPainter::drawGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
+                               Text::GlyphFormat format,
+                               Span<const Text::GlyphMask> masks,
+                               const Color& colour)
 {
     placements.clear();
 
@@ -662,10 +657,25 @@ void CanvasPainter::fillGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
                         mask.left,
                         mask.top});
 
-    if (!canvas->fillMasks(*atlas, placements))
+    auto drawInColour = [&]
+    {
+        canvas->setFillColor(colour.r, colour.g, colour.b, colour.a);
+        return canvas->fillMasks(*atlas, placements);
+    };
+    auto drawAsTheyAre = [&]
+    {
+        canvas->setAlpha(colour.a);
+        auto isDrawn = canvas->drawTexels(*atlas, placements);
+        canvas->setAlpha(1.0);
+        return isDrawn;
+    };
+    auto isDrawn =
+        format == Text::GlyphFormat::Color ? drawAsTheyAre() : drawInColour();
+
+    if (isDrawn)
+        glyphAtlases.addIfNotThere(atlas);
+    else
         reportUnsupported("drawText");
-    else if (glyphAtlases.empty() || glyphAtlases.back() != atlas)
-        glyphAtlases.add(atlas);
 }
 
 void CanvasPainter::setBlendMode(BlendMode mode)

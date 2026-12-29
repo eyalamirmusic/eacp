@@ -111,10 +111,12 @@ private:
     Canvas::Rect toCanvas(const Rect& rect) const;
     Canvas::Transform pointsToCanvas() const;
 
-    // Drops the colour glyphs and those off the canvas.
+    // Drops those off the canvas.
     void keepDrawableGlyphs();
-    void fillGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
-                    const Vector<Text::GlyphMask>& masks);
+    void drawGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
+                    Text::GlyphFormat format,
+                    Span<const Text::GlyphMask> masks,
+                    const Color& colour);
 
     Layer layer;
 

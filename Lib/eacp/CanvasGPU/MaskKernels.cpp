@@ -56,6 +56,9 @@ int MaskPlan::depthOf(const PixelBox& box) const
 
 std::optional<int> MaskPlan::findWindow(const PixelBox& box, int depth) const
 {
+    if (!sharesWindows)
+        return std::nullopt;
+
     for (auto i = windows.size() - 1; i >= 0; --i)
     {
         const auto& window = windows[i];
@@ -92,7 +95,7 @@ bool MaskPlan::add(const MaskPiece& piece, std::int64_t mostFuel)
     if (!found)
     {
         found = windows.size();
-        windows.add({.depth = depth});
+        windows.add({.box = piece.box, .depth = depth});
     }
 
     auto& window = windows[*found];
@@ -196,7 +199,7 @@ void MaskCopyKernel::define()
             masks, int2(toInt(field(2u) + x.get()), toInt(field(3u) + y.get())));
         write(coverage,
               field(4u) + y.get() * field(5u) + x.get(),
-              packUnorm8x4(value) & 255u);
+              packUnorm8x4(value) & texelBits);
     };
     ifThen(thread.get() < texelCount, copyTexel);
 }

@@ -390,9 +390,7 @@ void TextRenderer::drawMaskRange(Span<const PlacedGlyph> range,
         if (generation() != before && count > 1)
             continue;
 
-        if (!collectedMasks.empty())
-            draw(atlas->shareMaskTexture(), collectedMasks);
-
+        drawCollectedMasks(draw);
         return;
     }
 
@@ -401,23 +399,34 @@ void TextRenderer::drawMaskRange(Span<const PlacedGlyph> range,
     drawMaskRange({range.data() + half, count - half}, color, offset, draw);
 }
 
+void TextRenderer::drawCollectedMasks(const DrawGlyphMasks& draw)
+{
+    auto first = 0;
+
+    for (const auto& run: collectedRuns)
+    {
+        draw(atlas->shareTexture(run.format),
+             run.format,
+             {collectedMasks.data() + first, run.end - first});
+        first = run.end;
+    }
+}
+
 void TextRenderer::collectMasks(Span<const PlacedGlyph> range,
                                 const Graphics::Color& color,
                                 Graphics::Point offset)
 {
     collectedMasks.clear();
+    collectedRuns.clear();
 
     for (const auto& placed: range)
     {
-        if (placed.colored)
-            continue;
-
         const auto pen =
             Graphics::Point {placed.pen.x + offset.x, placed.pen.y + offset.y};
         const auto glyph =
             snapGlyph(pen, placed.key, placed.variant, placed.face, color);
 
-        if (!glyph.isDrawable() || glyph.slot.format == GlyphFormat::Color)
+        if (!glyph.isDrawable())
             continue;
 
         const auto& [slot, snapped] = glyph;
@@ -433,6 +442,11 @@ void TextRenderer::collectMasks(Span<const PlacedGlyph> range,
              (int) slot.src.h,
              snapped.x + (int) std::lround(slot.offset.x * builtAtScale),
              baseline + (int) std::lround(slot.offset.y * builtAtScale)});
+
+        if (collectedRuns.empty() || collectedRuns.back().format != slot.format)
+            collectedRuns.add({slot.format});
+
+        collectedRuns.back().end = collectedMasks.size();
     }
 }
 

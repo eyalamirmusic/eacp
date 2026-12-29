@@ -290,9 +290,11 @@ every other component stay on the normal renderer, in their usual order.
   of a device pixel.
 - Text takes the masks and pixels the normal renderer gives it, from the host's own
   glyph atlas, and `setColour`'s colour whatever the gradient, as there. Colour
-  glyphs (emoji) are left out and logged once per component. In a component placed at
-  other than an eighth of a device pixel, a glyph can take the neighbouring subpixel
-  position. A string whose glyphs overflow the largest atlas is still drawn whole.
+  glyphs (emoji) keep their own colours and take the alpha of `setColour`'s alone, as
+  there, and the blend mode in force. They land in the string's order, where the normal
+  renderer draws those between two fills over the text beside them. In a component
+  placed at other than an eighth of a device pixel, a glyph can take the neighbouring
+  subpixel position. A string whose glyphs overflow the largest atlas is still drawn whole.
 - Every nested rounded or shaped clip applies, not two at most, a large shape
   cuts by its path and not its bounds, and one corner rounded past the middle of
   its box is drawn whole. `reduceClipToShape` with an empty shape, or one with a

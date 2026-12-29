@@ -370,6 +370,7 @@ void GlyphAtlas::dropEverything()
     colorPage.pixels.fill(std::uint8_t {0});
 
     maskPage.leaveTextureToItsReaders();
+    colorPage.leaveTextureToItsReaders();
 
     maskPage.needsFullUpload = true;
     colorPage.needsFullUpload = true;
@@ -489,11 +490,11 @@ GPU::Texture& GlyphAtlas::colorTexture()
     return *colorPage.texture;
 }
 
-std::shared_ptr<const GPU::Texture> GlyphAtlas::shareMaskTexture()
+std::shared_ptr<const GPU::Texture> GlyphAtlas::shareTexture(GlyphFormat format)
 {
     commit();
 
-    return maskPage.texture;
+    return format == GlyphFormat::Color ? colorPage.texture : maskPage.texture;
 }
 
 GlyphAtlas::FaceFactory rasterizerFaceFactory()

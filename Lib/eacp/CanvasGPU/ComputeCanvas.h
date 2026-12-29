@@ -241,7 +241,7 @@ private:
         // Whether a caster's shape took a rectangle route.
         bool holdsBox = false;
 
-        // Whether a caster holds masks, which may overlap.
+        // Whether a caster holds masks or texels, which may overlap.
         bool holdsMasks = false;
     };
 
@@ -385,8 +385,17 @@ private:
                    Paint how);
     void drawMasks(const GPU::Texture& texture,
                    const Vector<MaskPlacement>& masks,
-                   Paint how);
-    void enqueueMasks(const GPU::Texture& texture, MaskPlan& plan, const Paint& how);
+                   const Paint& how);
+    void drawTexels(const GPU::Texture& texture,
+                    const Vector<MaskPlacement>& texels,
+                    const Paint& how);
+    void drawPieces(const GPU::Texture& texture,
+                    const Vector<MaskPlacement>& masks,
+                    const PaintCall& paint,
+                    bool sharesWindows);
+    void enqueuePieces(const GPU::Texture& texture,
+                       MaskPlan& plan,
+                       const PaintCall& how);
     unsigned clipRuleFor(bool coverageIsBox) const;
     // Coverage counted from the corner of `box`, its rows from the bottom in
     // [fromRow, toRow) alone.
@@ -532,6 +541,12 @@ public:
     // drawInto, or in any call before. Until then keep it, its address and its texels.
     [[nodiscard]] bool fillMasks(const GPU::Texture& texture,
                                  const Vector<MaskPlacement>& masks);
+
+    // Draws `texels` in order, each texel of an RGBA8Unorm texture, of straight alpha,
+    // the colour of a pixel, as drawImage draws an image unscaled, but casting one
+    // shadow. Refuses and reads the texture as fillMasks does.
+    [[nodiscard]] bool drawTexels(const GPU::Texture& texture,
+                                  const Vector<MaskPlacement>& texels);
 
     // CGContextDrawLinearGradient and CGContextDrawRadialGradient as
     // ColorCanvas draws them. A refused gradient (GradientKernels.h,
