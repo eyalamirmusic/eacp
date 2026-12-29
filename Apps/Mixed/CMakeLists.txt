@@ -21,8 +21,9 @@ if (EACP_HAS_CONTEXT)
             CATEGORY  LayeredViewsPage)
 endif ()
 
-# The live camera under the web view, so only where Camera builds.
-if (EACP_HAS_CAPTURE)
+# The live camera under the web view, so only where Camera builds, and not on
+# Linux, where the page is an X11 window of its own that hides what is under it.
+if (EACP_HAS_CAPTURE AND NOT LINUX)
     eacp_add_demo(MixedViews X11
             SOURCES MixedViews/Main.cpp
             LINKS eacp-camera-view eacp-webview

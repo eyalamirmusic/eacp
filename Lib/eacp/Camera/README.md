@@ -58,7 +58,7 @@ the frame callback:
   back to `releasePixelBuffer`.
 - `copyLatestFrame(FramePixels&)` copies the latest frame, tightly packed,
   when it is newer than `out.sequence`, reusing `out`'s storage. Backends
-  without a native buffer (Windows, Android) use this.
+  without a native buffer (Windows, Android, Linux) use this.
 
 `nativeSession()` is the platform capture session (`AVCaptureSession*` on
 Apple), null when not running.
@@ -73,3 +73,35 @@ Apple), null when not running.
   when access is denied. `supportedFormats` returns an empty list.
 - Android: Camera2 NDK, NV12 frames. `permissionStatus()` reports `Denied`
   for anything not yet granted.
+- Desktop Linux: V4L2, BGRA8 or NV12 frames as `CameraConfig::pixelFormat` asks.
+  The section below has the detail.
+
+### Linux
+
+- **Devices.** `devices()` lists the `/dev/video*` nodes that capture video in a
+  format listed here and that the user may open; metadata, output and codec
+  nodes are left out, and so is a loopback device that also offers output. The
+  id is the `/dev/v4l/by-id` link, then the `/dev/v4l/by-path` one, then the
+  node itself, which can name another camera after a reboot. `isFrontFacing` is
+  always false.
+- **Modes.** `start()` takes the size nearest the request, then a mode that
+  reaches the rate, then the cheapest format to convert, so MJPEG is used where
+  the uncompressed formats are too slow. `supportedFormats` lists each size with
+  its best rate, once for each `PixelFormat`; for a driver that gives a range it
+  lists the common sizes inside it and the largest.
+- **Formats.** YUYV, UYVY, NV12, MJPEG and 24- or 32-bit RGB and BGR.
+  Multi-planar capture and raw sensor (Bayer) formats are not supported. A YUV
+  frame loses an odd last row or column. `yuvMatrix()` and `fullRangeYuv()` come
+  from the driver's colour fields; MJPEG is BT.601 full range unless they say
+  otherwise.
+- **Permission.** There is no prompt. `permissionStatus()` is `Granted` when a
+  camera can be opened, `Denied` when a node refuses this user, and `Granted`
+  when there is no camera, where `start()` fails. `requestPermission` reports
+  the same.
+- **Failures.** `start()` returns false when another program is streaming from
+  the camera. Corrupt and short frames are dropped. When the camera is
+  unplugged `isRunning()` becomes false; `start()` works again once it is back.
+- **Callbacks.** `stop()` may be called from either callback, and no callback
+  follows it; `start()` and the destructor may not be.
+- `timestampSeconds()` is on the `CLOCK_MONOTONIC` clock that `Time::Instant`
+  reads.

@@ -31,6 +31,16 @@ elseif (ANDROID)
     target_sources(eacp-camera PRIVATE
             Camera-Android.cpp)
     target_link_libraries(eacp-camera PRIVATE camera2ndk mediandk android log)
+elseif (LINUX)
+    # V4L2: the kernel's headers and ioctls alone, and stb for MJPEG.
+    target_sources(eacp-camera PRIVATE
+            Camera-Linux.cpp
+            MotionJpeg-Linux.cpp
+            V4l2Device-Linux.cpp
+            V4l2Frames-Linux.cpp)
+    target_link_libraries(eacp-camera PRIVATE eacp-stb)
+    set_source_files_properties(MotionJpeg-Linux.cpp
+            PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif ()
 
 set_default_target_setting(eacp-camera)
