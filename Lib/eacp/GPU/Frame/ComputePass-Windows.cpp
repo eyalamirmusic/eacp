@@ -70,7 +70,7 @@ struct ComputePass::Native
         const auto state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
         if (plane == TexturePlane::Color)
-            transitionTextureForUse(list, data, state);
+            transitionTextureForUse(*encoder->commands, data, state);
         else
             transitionDepthForUse(list, data, state);
 
@@ -229,10 +229,11 @@ void ComputePass::setOutputTexture(const Texture& texture, int slot)
     if (data == nullptr || !data->isComputeWritable() || data->uav.gpu.ptr == 0)
         return;
 
-    auto* list = impl->encoder->commands->list.get();
+    auto& commands = *impl->encoder->commands;
 
-    transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-    list->SetComputeRootDescriptorTable(computeTextureUAVParam(slot), data->uav.gpu);
+    transitionTextureForUse(commands, *data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    commands.list->SetComputeRootDescriptorTable(computeTextureUAVParam(slot),
+                                                 data->uav.gpu);
 }
 
 namespace
@@ -282,10 +283,10 @@ void ComputePass::setOutputTextureLevel(const Texture& texture, int slot, int le
     if (view.ptr == 0)
         return;
 
-    auto* list = impl->encoder->commands->list.get();
+    auto& commands = *impl->encoder->commands;
 
-    transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-    list->SetComputeRootDescriptorTable(computeTextureUAVParam(slot), view);
+    transitionTextureForUse(commands, *data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    commands.list->SetComputeRootDescriptorTable(computeTextureUAVParam(slot), view);
 }
 
 namespace

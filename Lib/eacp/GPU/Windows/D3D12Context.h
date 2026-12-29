@@ -256,6 +256,9 @@ public:
     void setOpenRecording(CommandContext* commands) { openRecording = commands; }
     CommandContext* getOpenRecording() const { return openRecording; }
 
+    // Null once the recording was submitted or discarded.
+    CommandContext* findUnsubmitted(std::uint64_t recordingId);
+
     // Returns the fence value that completes when the GPU finishes. Same thread
     // rule as acquire().
     std::uint64_t submit(CommandContext* commands);

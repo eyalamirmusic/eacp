@@ -137,6 +137,7 @@ set(gpu_test_sources
         IntrinsicTests.cpp
         KernelBuiltInDeviceTests.cpp
         KernelImageTests.cpp
+        KernelTextureTests.cpp
         LargeBufferTests.cpp
         MipmapTests.cpp
         MultiDeviceTests.cpp

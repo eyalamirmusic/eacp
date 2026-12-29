@@ -159,10 +159,12 @@ D3D12_RESOURCE_STATES stateAfter(D3D12_RESOURCE_STATES current,
 }
 } // namespace
 
-void transitionTextureForUse(ID3D12GraphicsCommandList* list,
+void transitionTextureForUse(CommandContext& commands,
                              D3D12TextureData& texture,
                              D3D12_RESOURCE_STATES target)
 {
+    texture.recordingId = commands.recordingId;
+
     if (texture.resource == nullptr || texture.state == target)
         return;
 
@@ -177,7 +179,7 @@ void transitionTextureForUse(ID3D12GraphicsCommandList* list,
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     barrier.Transition.StateBefore = texture.state;
     barrier.Transition.StateAfter = after;
-    list->ResourceBarrier(1, &barrier);
+    commands.list->ResourceBarrier(1, &barrier);
 
     texture.state = after;
 }
@@ -255,7 +257,7 @@ void resolveMultisampledTarget(CommandContext& commands, D3D12TextureData& textu
                D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
     texture.msaaState = D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
 
-    transitionTextureForUse(list, texture, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+    transitionTextureForUse(commands, texture, D3D12_RESOURCE_STATE_RESOLVE_DEST);
 
     list->ResolveSubresource(texture.resource.get(),
                              0,

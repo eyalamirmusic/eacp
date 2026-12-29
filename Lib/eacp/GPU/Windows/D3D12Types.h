@@ -248,6 +248,9 @@ struct D3D12TextureData
     // transitionTextureForUse.
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
+    // The last recording to use `resource`.
+    std::uint64_t recordingId = 0;
+
     Vector<D3D12SubresourceTargetView> targetViews;
 
     Vector<DescriptorSlot> levelSrvs;
@@ -354,7 +357,7 @@ void transitionForUse(CommandContext& commands,
                       D3D12_RESOURCE_STATES target);
 
 // A read asked of a texture already in another read state is added to it.
-void transitionTextureForUse(ID3D12GraphicsCommandList* list,
+void transitionTextureForUse(CommandContext& commands,
                              D3D12TextureData& texture,
                              D3D12_RESOURCE_STATES target);
 

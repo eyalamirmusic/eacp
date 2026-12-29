@@ -293,7 +293,8 @@ bool Frame::copyNativeDrawable(const Texture& destination)
                    impl->msaa->texture,
                    D3D12_RESOURCE_STATE_RENDER_TARGET,
                    D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
-        transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_RESOLVE_DEST);
+        transitionTextureForUse(
+            *impl->commands, *data, D3D12_RESOURCE_STATE_RESOLVE_DEST);
 
         list->ResolveSubresource(
             data->resource.get(), 0, impl->msaa->texture, 0, impl->msaa->format);
@@ -310,7 +311,8 @@ bool Frame::copyNativeDrawable(const Texture& destination)
                                  : D3D12_RESOURCE_STATE_PRESENT;
 
         transition(list, backBuffer, resting, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_COPY_DEST);
+        transitionTextureForUse(
+            *impl->commands, *data, D3D12_RESOURCE_STATE_COPY_DEST);
 
         D3D12_TEXTURE_COPY_LOCATION source = {};
         source.pResource = backBuffer;
@@ -325,7 +327,8 @@ bool Frame::copyNativeDrawable(const Texture& destination)
         transition(list, backBuffer, D3D12_RESOURCE_STATE_COPY_SOURCE, resting);
     }
 
-    transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transitionTextureForUse(
+        *impl->commands, *data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     return true;
 }
 
@@ -431,7 +434,8 @@ RenderPass Frame::beginMultiTargetPass(std::span<const ColorTarget> targets,
         }
         else
         {
-            transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            transitionTextureForUse(
+                *impl->commands, *data, D3D12_RESOURCE_STATE_RENDER_TARGET);
         }
 
         const auto& target = targets[index];

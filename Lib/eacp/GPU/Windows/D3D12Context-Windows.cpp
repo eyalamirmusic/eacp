@@ -1655,6 +1655,18 @@ CommandContext* D3D12Context::acquire()
     return commands;
 }
 
+CommandContext* D3D12Context::findUnsubmitted(std::uint64_t recordingId)
+{
+    assertOwningThread();
+
+    for (auto& commands: pool)
+        if (commands->recordingId == recordingId
+            && !available.contains(commands.get()))
+            return commands.get();
+
+    return nullptr;
+}
+
 std::uint64_t D3D12Context::submit(CommandContext* commands)
 {
     assertOwningThread();

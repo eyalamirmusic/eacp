@@ -477,7 +477,7 @@ struct Texture::Native
         }
 
         transitionTextureForUse(
-            commands->list.get(), data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            *commands, data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         context.submit(commands);
     }
 
@@ -491,10 +491,27 @@ struct Texture::Native
         return true;
     }
 
+    // Leaves the texture in the state a pass still open bound it in.
+    void recordUploadsBehindReader(CommandContext& reader,
+                                   const Vector<SubresourceUpload>& uploads)
+    {
+        const auto boundState = data.state;
+
+        transitionTextureForUse(reader, data, D3D12_RESOURCE_STATE_COPY_DEST);
+        recordUploads(&reader, uploads);
+        transitionTextureForUse(reader, data, boundState);
+    }
+
     void submitUploads(const Vector<SubresourceUpload>& uploads)
     {
         if (data.resource == nullptr || uploads.empty() || !context.isValid())
             return;
+
+        if (auto* reader = context.findUnsubmitted(data.recordingId))
+        {
+            recordUploadsBehindReader(*reader, uploads);
+            return;
+        }
 
         auto* commands = context.acquire();
 
@@ -503,8 +520,7 @@ struct Texture::Native
 
         const auto stateBefore = data.state;
 
-        transitionTextureForUse(
-            commands->list.get(), data, D3D12_RESOURCE_STATE_COPY_DEST);
+        transitionTextureForUse(*commands, data, D3D12_RESOURCE_STATE_COPY_DEST);
 
         if (!recordUploads(commands, uploads))
         {
@@ -514,7 +530,7 @@ struct Texture::Native
         }
 
         transitionTextureForUse(
-            commands->list.get(), data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            *commands, data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         context.submit(commands);
     }
 
@@ -577,8 +593,7 @@ struct Texture::Native
             return;
         }
 
-        transitionTextureForUse(
-            commands->list.get(), data, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transitionTextureForUse(*commands, data, D3D12_RESOURCE_STATE_COPY_SOURCE);
 
         D3D12_TEXTURE_COPY_LOCATION destination = {};
         destination.pResource = staging;
@@ -602,7 +617,7 @@ struct Texture::Native
             &destination, 0, 0, 0, &source, wholeCopy ? nullptr : &box);
 
         transitionTextureForUse(
-            commands->list.get(), data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            *commands, data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 
         context.waitFor(context.submit(commands));
 

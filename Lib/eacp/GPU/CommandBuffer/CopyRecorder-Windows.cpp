@@ -31,7 +31,7 @@ UINT subresourceOf(const D3D12TextureData& data, int level, int slice)
 }
 
 D3D12_TEXTURE_COPY_LOCATION
-    subresourceLocation(const D3D12TextureData& data, int level, int slice)
+subresourceLocation(const D3D12TextureData& data, int level, int slice)
 {
     D3D12_TEXTURE_COPY_LOCATION location = {};
     location.pResource = data.resource.get();
@@ -83,9 +83,10 @@ bool isWholeLevel(const Texture& texture, int level, int x, int y, int w, int h)
            && h == levelHeight(texture, level);
 }
 
-void restAfterCopy(ID3D12GraphicsCommandList* list, D3D12TextureData& data)
+void restAfterCopy(CommandContext& commands, D3D12TextureData& data)
 {
-    transitionTextureForUse(list, data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transitionTextureForUse(
+        commands, data, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
 bool isFootprintAligned(const BufferTextureCopyPlan& plan)
@@ -178,8 +179,8 @@ void recordCopy(void* recording, const TextureCopyPlan& plan)
 
     auto* list = commands->list.get();
 
-    transitionTextureForUse(list, *source, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    transitionTextureForUse(list, *destination, D3D12_RESOURCE_STATE_COPY_DEST);
+    transitionTextureForUse(*commands, *source, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transitionTextureForUse(*commands, *destination, D3D12_RESOURCE_STATE_COPY_DEST);
 
     const auto box = boxOf(plan.sourceX,
                            plan.sourceY,
@@ -203,8 +204,8 @@ void recordCopy(void* recording, const TextureCopyPlan& plan)
                                 whole ? nullptr : &box);
     }
 
-    restAfterCopy(list, *source);
-    restAfterCopy(list, *destination);
+    restAfterCopy(*commands, *source);
+    restAfterCopy(*commands, *destination);
 }
 
 void recordCopy(void* recording, const BufferCopyPlan& plan)
@@ -274,7 +275,7 @@ void recordCopyToTexture(void* recording, const BufferTextureCopyPlan& plan)
         offset = 0;
     }
 
-    transitionTextureForUse(list, *texture, D3D12_RESOURCE_STATE_COPY_DEST);
+    transitionTextureForUse(*commands, *texture, D3D12_RESOURCE_STATE_COPY_DEST);
 
     const auto from = footprintLocation(source, *texture, offset, plan, pitch);
     const auto to = subresourceLocation(*texture, plan.level, plan.slice);
@@ -286,7 +287,7 @@ void recordCopyToTexture(void* recording, const BufferTextureCopyPlan& plan)
                             &from,
                             nullptr);
 
-    restAfterCopy(list, *texture);
+    restAfterCopy(*commands, *texture);
 }
 
 void recordCopyToBuffer(void* recording, const BufferTextureCopyPlan& plan)
@@ -335,7 +336,7 @@ void recordCopyToBuffer(void* recording, const BufferTextureCopyPlan& plan)
             return;
     }
 
-    transitionTextureForUse(list, *texture, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transitionTextureForUse(*commands, *texture, D3D12_RESOURCE_STATE_COPY_SOURCE);
 
     const auto from = subresourceLocation(*texture, plan.level, plan.slice);
     const auto to = footprintLocation(destination, *texture, offset, plan, pitch);
@@ -343,7 +344,7 @@ void recordCopyToBuffer(void* recording, const BufferTextureCopyPlan& plan)
 
     list->CopyTextureRegion(&to, 0, 0, 0, &from, &box);
 
-    restAfterCopy(list, *texture);
+    restAfterCopy(*commands, *texture);
 
     if (aligned)
         return;
@@ -417,7 +418,7 @@ void recordMipGeneration(void* recording, const Texture& texture)
     bindComputeRootState(*commands->context, list);
     list->SetPipelineState(state);
 
-    transitionTextureForUse(list, *data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    transitionTextureForUse(*commands, *data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
     for (auto level = 1; level < levels; ++level)
     {
@@ -448,6 +449,6 @@ void recordMipGeneration(void* recording, const Texture& texture)
         list->ResourceBarrier(1, &barrier);
     }
 
-    restAfterCopy(list, *data);
+    restAfterCopy(*commands, *data);
 }
 } // namespace eacp::GPU

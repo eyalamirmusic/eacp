@@ -216,11 +216,12 @@ void bindStageTexture(D3D12Encoder* encoder,
     if (data == nullptr || data->srv.gpu.ptr == 0)
         return;
 
-    auto* list = encoder->commands->list.get();
+    auto& commands = *encoder->commands;
 
-    transitionTextureForUse(list, *data, readStateFor(stage));
+    transitionTextureForUse(commands, *data, readStateFor(stage));
 
-    list->SetGraphicsRootDescriptorTable(renderTextureParam(slot), data->srv.gpu);
+    commands.list->SetGraphicsRootDescriptorTable(renderTextureParam(slot),
+                                                  data->srv.gpu);
 }
 
 void bindStageDepthTexture(D3D12Encoder* encoder,

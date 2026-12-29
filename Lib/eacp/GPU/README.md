@@ -2941,7 +2941,8 @@ frame `isValid()` false.
 flushes the frame, and until it ends buffer updates and command buffers go to the
 device ahead of what the frame records next. Without it, a `Buffer::update` made
 inside a frame is recorded into that frame on D3D12 and Vulkan, behind any command
-buffer committed before the frame is.
+buffer committed before the frame is. A `Texture::update` is too: on Vulkan always,
+on D3D12 when the texture's last use is recorded in the frame.
 
 **A redirect begins and ends with no pass open**, the rule `beginCompute` and
 `flush` already state: a pass is bound to the target it began on, and one
