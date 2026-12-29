@@ -336,10 +336,10 @@ in tiles. A texel, a word zeroed and a pixel painted cost a unit of `submissionF
 ### Colours from a texture
 
 `ComputeColorCanvas::drawTexels(texture, texels)` takes the same placements in an
-`RGBA8Unorm` texture of straight alpha, such as an atlas of colour glyphs. Each is drawn
-as `drawImage` draws the same pixels unscaled, under the clip, global alpha, blend mode
-and layers in force and whatever the fill colour; `CoverageStatistics::images` counts the
-calls. What `fillMasks` refuses or leaves out, and when it reads the texture, holds here.
+`RGBA8Unorm` or `BGRA8Unorm` texture of straight alpha, such as an atlas of colour
+glyphs. Each is drawn as `drawImage` draws the same pixels unscaled, under the clip,
+global alpha, blend mode and layers in force and whatever the fill colour;
+`CoverageStatistics::images` counts the calls. What `fillMasks` refuses or leaves out, and when it reads the texture, holds here.
 
 With a shadow the list casts a single one, of all its texels together, under them. Masks
 and texels drawn by turns cast a shadow for each call, over what the calls before drew.
@@ -373,11 +373,20 @@ if (!canvas.drawSampled(photo, image))
 - `tint` multiplies each texel, alpha included, then `mix` pulls its colour towards its
   own by its alpha. The result is rounded to bytes of straight alpha before the global
   alpha, clip, blend mode and shadow, which apply as to `drawTexels`.
+- `texelAlpha` says how the texels carry their alpha: `straight`, the default;
+  `premultiplied`, as in a texture that was rendered to; or `opaque`, whose alpha is taken
+  as 1 and colour as it is. The last two stay premultiplied throughout and are rounded to
+  bytes of premultiplied alpha, a colour above its alpha cut to it.
+- `tint` and `mix` are straight colours for every kind, so an opacity is a tint of
+  `{1, 1, 1, opacity}`. For premultiplied texels a tint alpha above 1 counts as 1.
+- The sampler clamps at the texture's edges, not the source's: at the edge of content
+  that fills only part of a texture it mixes in the texels beside it.
 - A NaN or infinite value, an empty destination or a tint of no alpha draws nothing. What
   `fillMasks` refuses, and when it reads the texture, holds here.
 
-Whole texels on whole pixels, untinted, go through `drawTexels`. For the rest
-`TextureSampleKernel` takes the place of `MaskCopyKernel`: only the pixels within the
+Whole straight texels on whole pixels, untinted, go through `drawTexels`. For the rest
+`TextureSampleKernel`, or `PremultipliedSampleKernel` for the other kinds of alpha, takes
+the place of `MaskCopyKernel`: only the pixels within the
 canvas and the clip's box are sampled, in the same tiles and at the same cost.
 
 ## Windows and batches

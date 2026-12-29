@@ -135,23 +135,34 @@ struct PixelSampling
     float level = 0.f;
     Array<float, 4> tint {};
     Array<float, 4> mix {};
+    bool isOpaque = false;
 };
 
 // Samples a texture once a pixel, the pieces' texels being pixels of the image's box,
-// and writes straight alpha, red in the low byte.
-struct TextureSampleKernel final : PieceKernelBase
+// and writes a colour, red in the low byte.
+struct SampleKernelBase : PieceKernelBase
 {
-    TextureSampleKernel();
-
-    void define() override;
-    void setSampling(const PixelSampling& sampling);
-
     GPU::Uniform<GPU::Texture2D> image;
     GPU::Uniform<GPU::Float2> firstUV;
     GPU::Uniform<GPU::Float2> uvStep;
     GPU::Uniform<GPU::Float> level;
     GPU::Uniform<GPU::Float4> tint;
     GPU::Uniform<GPU::Float4> mixColour;
+
+protected:
+    SampleKernelBase();
+
+    void setPlacementAndColours(const PixelSampling& sampling);
+    GPU::Float4 sampledTexel(const GPU::UInt& column, const GPU::UInt& row);
+};
+
+// From texels of straight alpha to straight alpha.
+struct TextureSampleKernel final : SampleKernelBase
+{
+    TextureSampleKernel();
+
+    void define() override;
+    void setSampling(const PixelSampling& sampling);
 
     EACP_SHADER(image,
                 records,
@@ -165,5 +176,30 @@ struct TextureSampleKernel final : PieceKernelBase
                 level,
                 tint,
                 mixColour)
+};
+
+// From premultiplied texels, or opaque ones, to premultiplied alpha, no colour above it.
+struct PremultipliedSampleKernel final : SampleKernelBase
+{
+    PremultipliedSampleKernel();
+
+    void define() override;
+    void setSampling(const PixelSampling& sampling);
+
+    GPU::Uniform<GPU::Float> leastAlpha;
+
+    EACP_SHADER(image,
+                records,
+                coverage,
+                firstTexel,
+                texelCount,
+                recordBase,
+                recordCount,
+                firstUV,
+                uvStep,
+                level,
+                tint,
+                mixColour,
+                leastAlpha)
 };
 } // namespace eacp::CanvasGPU

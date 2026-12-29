@@ -38,7 +38,8 @@ enum class PaintKind
     secondReduction,
     clearCoverage,
     maskCopy,
-    textureSample
+    textureSample,
+    premultipliedSample
 };
 
 enum class BlurSource
@@ -77,7 +78,8 @@ struct ComputeCanvas::TargetPixels
 // A clear of coverage: the coverage words [first, first + count).
 // A mask copy: texels [first, first + count) of the MaskPlan whose `records` start at
 // uploaded word `base`, from `texture`.
-// A texture sample: the same, each texel a pixel that `sampling` places in `texture`.
+// A texture sample, premultiplied or not: the same, each texel a pixel that `sampling`
+// places in `texture`.
 struct ComputeCanvas::PaintCall
 {
     PaintKind kind = PaintKind::coverage;
@@ -325,6 +327,11 @@ bool isMaskCopy(const PaintCall& call)
 bool isTextureSample(const PaintCall& call)
 {
     return call.kind == PaintKind::textureSample;
+}
+
+bool isPremultipliedSample(const PaintCall& call)
+{
+    return call.kind == PaintKind::premultipliedSample;
 }
 
 bool isRowBlur(const PaintCall& call)
@@ -625,6 +632,7 @@ private:
             case PaintKind::clearCoverage:
             case PaintKind::maskCopy:
             case PaintKind::textureSample:
+            case PaintKind::premultipliedSample:
                 throw std::logic_error(
                     "eacp-canvas-gpu: the executor reads no textures");
             case PaintKind::coverage:
@@ -873,6 +881,7 @@ struct DeviceKernels
         prepareIf(secondReduction, isSecondReduction);
         prepareIf(maskCopy, isMaskCopy);
         prepareIf(textureSample, isTextureSample);
+        prepareIf(premultipliedSample, isPremultipliedSample);
     }
 
     GPU::Device& device;
@@ -895,6 +904,7 @@ struct DeviceKernels
     std::optional<SecondReductionKernel> secondReduction;
     std::optional<MaskCopyKernel> maskCopy;
     std::optional<TextureSampleKernel> textureSample;
+    std::optional<PremultipliedSampleKernel> premultipliedSample;
     HairlineKernel hairline;
 };
 
@@ -1160,7 +1170,10 @@ private:
                 dispatchMaskCopy(pass, paint);
                 break;
             case PaintKind::textureSample:
-                dispatchTextureSample(pass, paint);
+                dispatchSample(pass, *kernels->textureSample, paint);
+                break;
+            case PaintKind::premultipliedSample:
+                dispatchSample(pass, *kernels->premultipliedSample, paint);
                 break;
             case PaintKind::landing:
                 if (isAdvancedLanding(paint))
@@ -1286,9 +1299,11 @@ private:
         dispatchPieces(pass, kernel, paint);
     }
 
-    void dispatchTextureSample(GPU::ComputePass& pass, const PaintCall& paint)
+    template <typename Kernel>
+    void dispatchSample(GPU::ComputePass& pass,
+                        Kernel& kernel,
+                        const PaintCall& paint)
     {
-        auto& kernel = *kernels->textureSample;
         kernel.image = *paint.texture;
         kernel.setSampling(paint.sampling);
         dispatchPieces(pass, kernel, paint);
@@ -3062,7 +3077,7 @@ PixelSampling samplingOf(const SampledImage& image,
                          const GPU::Texture& texture,
                          const PixelBox& drawn)
 {
-    const auto& [source, destination, tint, mix] = image;
+    const auto& [source, destination, tint, mix, texelAlpha] = image;
     auto acrossStep = source.width / destination.width;
     auto downStep = source.height / destination.height;
     auto left = source.x + (drawn.left + 0.5 - destination.x) * acrossStep;
@@ -3078,7 +3093,8 @@ PixelSampling samplingOf(const SampledImage& image,
                      uvWithinReach(downStep / height)},
             .level = (float) std::min(level, (double) lastLevel),
             .tint = tint,
-            .mix = {mix[0], mix[1], mix[2], std::clamp(mix[3], 0.f, 1.f)}};
+            .mix = {mix[0], mix[1], mix[2], std::clamp(mix[3], 0.f, 1.f)},
+            .isOpaque = texelAlpha == TexelAlpha::opaque};
 }
 } // namespace
 
@@ -3147,13 +3163,17 @@ void ComputeCanvas::drawSampled(const GPU::Texture& texture,
     if (drawn == PixelBox {})
         return;
 
+    auto isStraight = image.texelAlpha == TexelAlpha::straight;
     auto sample = copyOf(texture);
-    sample.kind = PaintKind::textureSample;
+    sample.kind =
+        isStraight ? PaintKind::textureSample : PaintKind::premultipliedSample;
     sample.sampling = samplingOf(image, texture, drawn);
+    auto paint = imagePaint(how, drawn);
+    paint.samplesAreStraight = isStraight;
 
     drawPieces(sample,
                {MaskPiece {drawn}},
-               imagePaint(how, drawn),
+               paint,
                (BlendMode) how.blend == BlendMode::normal);
 }
 
@@ -4488,13 +4508,18 @@ bool isPlainTexture(const GPU::Texture& texture, GPU::TextureFormat format)
     return texture.isValid() && texture.kind() == GPU::TextureType::TwoD
            && texture.sampleCount() <= 1 && texture.format() == format;
 }
+
+bool isColourTexture(const GPU::Texture& texture)
+{
+    return isPlainTexture(texture, GPU::TextureFormat::RGBA8Unorm)
+           || isPlainTexture(texture, GPU::TextureFormat::BGRA8Unorm);
+}
 } // namespace
 
 bool ComputeColorCanvas::drawTexels(const GPU::Texture& texture,
                                     const Vector<MaskPlacement>& texels)
 {
-    if (!canvas.engine->readsTextures()
-        || !isPlainTexture(texture, GPU::TextureFormat::RGBA8Unorm))
+    if (!canvas.engine->readsTextures() || !isColourTexture(texture))
         return false;
 
     auto shape = [&](const ComputeCanvas::Paint& how,
@@ -4510,7 +4535,7 @@ namespace
 bool showsAnything(const SampledImage& image)
 {
     auto isFiniteValue = [](float value) { return std::isfinite(value); };
-    const auto& [source, destination, tint, mix] = image;
+    const auto& [source, destination, tint, mix, texelAlpha] = image;
 
     return isFinite(source) && isFinite(destination)
            && std::all_of(tint.begin(), tint.end(), isFiniteValue)
@@ -4518,13 +4543,13 @@ bool showsAnything(const SampledImage& image)
            && destination.width > 0.0 && destination.height > 0.0 && tint[3] > 0.f;
 }
 
-// Where the image shows whole texels as they are, each on a pixel of its own.
+// Where the image shows whole straight texels as they are, each on a pixel of its own.
 std::optional<MaskPlacement> wholeTexels(const SampledImage& image,
                                          const GPU::Texture& texture)
 {
     constexpr auto farthest = 1e9;
     constexpr auto unchanged = Array<float, 4> {1.f, 1.f, 1.f, 1.f};
-    const auto& [source, destination, tint, mix] = image;
+    const auto& [source, destination, tint, mix, texelAlpha] = image;
 
     auto isWhole = [](double value)
     { return std::abs(value) <= farthest && value == std::floor(value); };
@@ -4539,8 +4564,8 @@ std::optional<MaskPlacement> wholeTexels(const SampledImage& image,
     auto isWithinTexture = isWithin(source.x, source.width, texture.width())
                            && isWithin(source.y, source.height, texture.height());
 
-    if (!isWholeSized || !isOnPixels || !isWithinTexture || tint != unchanged
-        || mix[3] > 0.f)
+    if (texelAlpha != TexelAlpha::straight || !isWholeSized || !isOnPixels
+        || !isWithinTexture || tint != unchanged || mix[3] > 0.f)
         return std::nullopt;
 
     return MaskPlacement {(int) source.x,
@@ -4555,8 +4580,7 @@ std::optional<MaskPlacement> wholeTexels(const SampledImage& image,
 bool ComputeColorCanvas::drawSampled(const GPU::Texture& texture,
                                      const SampledImage& image)
 {
-    if (!canvas.engine->readsTextures()
-        || !isPlainTexture(texture, GPU::TextureFormat::RGBA8Unorm))
+    if (!canvas.engine->readsTextures() || !isColourTexture(texture))
         return false;
 
     if (!showsAnything(image))

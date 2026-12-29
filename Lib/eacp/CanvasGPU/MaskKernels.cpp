@@ -214,9 +214,29 @@ void MaskCopyKernel::define()
     definePieces(copied);
 }
 
-TextureSampleKernel::TextureSampleKernel()
+SampleKernelBase::SampleKernelBase()
 {
     image.sampling = {TextureFilter::Linear, TextureAddressMode::Clamp};
+}
+
+Float4 SampleKernelBase::sampledTexel(const UInt& column, const UInt& row)
+{
+    auto pixel = float2(toFloat(column), toFloat(row));
+    auto uv = var(clamp(firstUV + pixel * uvStep, 0.f, 1.f));
+    return sampleLevel(image, uv.get(), level);
+}
+
+void SampleKernelBase::setPlacementAndColours(const PixelSampling& sampling)
+{
+    firstUV = sampling.firstUV;
+    uvStep = sampling.step;
+    level = sampling.level;
+    tint = sampling.tint;
+    mixColour = sampling.mix;
+}
+
+TextureSampleKernel::TextureSampleKernel()
+{
     compile();
 }
 
@@ -224,9 +244,7 @@ void TextureSampleKernel::define()
 {
     auto sampled = [&](const UInt& column, const UInt& row)
     {
-        auto pixel = float2(toFloat(column), toFloat(row));
-        auto uv = var(clamp(firstUV + pixel * uvStep, 0.f, 1.f));
-        auto tinted = var(sampleLevel(image, uv.get(), level) * tint);
+        auto tinted = var(sampledTexel(column, row) * tint);
         auto colour = var(mix(tinted.get().xyz(), mixColour.xyz(), mixColour.w()));
         auto straight = float4(
             colour.get().x(), colour.get().y(), colour.get().z(), tinted.get().w());
@@ -237,10 +255,34 @@ void TextureSampleKernel::define()
 
 void TextureSampleKernel::setSampling(const PixelSampling& sampling)
 {
-    firstUV = sampling.firstUV;
-    uvStep = sampling.step;
-    level = sampling.level;
-    tint = sampling.tint;
-    mixColour = sampling.mix;
+    setPlacementAndColours(sampling);
+}
+
+PremultipliedSampleKernel::PremultipliedSampleKernel()
+{
+    compile();
+}
+
+void PremultipliedSampleKernel::define()
+{
+    auto sampled = [&](const UInt& column, const UInt& row)
+    {
+        auto texel = var(sampledTexel(column, row));
+        auto alpha = var(max(texel.get().w(), leastAlpha) * tint.w());
+        auto tinted = texel.get().xyz() * tint.xyz() * tint.w();
+        auto mixed = mix(tinted, mixColour.xyz() * alpha.get(), mixColour.w());
+        auto colour = var(clamp(mixed, 0.f, alpha.get()));
+        return packUnorm8x4(float4(
+            colour.get().x(), colour.get().y(), colour.get().z(), alpha.get()));
+    };
+    definePieces(sampled);
+}
+
+void PremultipliedSampleKernel::setSampling(const PixelSampling& sampling)
+{
+    setPlacementAndColours(sampling);
+    auto fade = std::min(sampling.tint[3], 1.f);
+    tint = Array {sampling.tint[0], sampling.tint[1], sampling.tint[2], fade};
+    leastAlpha = sampling.isOpaque ? 1.f : 0.f;
 }
 } // namespace eacp::CanvasGPU

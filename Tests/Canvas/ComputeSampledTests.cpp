@@ -3,7 +3,9 @@
 
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/TestSupport/GPUReadback.h>
+#include <eacp/TestSupport/LogCapture.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -16,6 +18,7 @@ using CanvasGPU::Backend;
 using CanvasGPU::ComputeColorCanvas;
 using CanvasGPU::CoverageLimits;
 using CanvasGPU::SampledImage;
+using CanvasGPU::TexelAlpha;
 
 constexpr auto width = 160;
 constexpr auto height = 120;
@@ -457,5 +460,396 @@ auto tInFrame = nano::test("Canvas/Compute/quick/deviceSampledInFrame") = []
     shown.read(bytes.data());
     nano::check(bytes == expected);
     nano::check(canvas.statistics().blockingWaits == 0);
+};
+
+// Texels from the top left, red first.
+struct Texels
+{
+    Texels(int widthToUse, int heightToUse)
+        : width(widthToUse)
+        , height(heightToUse)
+    {
+        bytes.resize(4 * width * height, 0);
+    }
+
+    std::uint8_t& at(int x, int y, int channel)
+    {
+        return bytes[4 * (y * width + x) + channel];
+    }
+
+    int clampedAt(int x, int y, int channel) const
+    {
+        auto column = std::clamp(x, 0, width - 1);
+        auto row = std::clamp(y, 0, height - 1);
+        return bytes[4 * (row * width + column) + channel];
+    }
+
+    int width;
+    int height;
+    Bytes bytes;
+};
+
+GPU::Texture textureOf(const Texels& texels, GPU::TextureFormat format)
+{
+    auto stored = texels;
+
+    if (format == GPU::TextureFormat::BGRA8Unorm)
+        for (auto i = 0; i < stored.bytes.size(); i += 4)
+            std::swap(stored.bytes[i], stored.bytes[i + 2]);
+
+    return GPU::Device::shared().makeTexture(
+        {.width = texels.width, .height = texels.height, .format = format},
+        stored.bytes.data());
+}
+
+// Straight colours of every alpha from the top left, clear texels around them.
+Texels makeStraightLayer()
+{
+    constexpr auto contentWidth = 60;
+    constexpr auto contentHeight = 44;
+    auto texels = Texels {80, 64};
+
+    for (auto y = 0; y < contentHeight; ++y)
+        for (auto x = 0; x < contentWidth; ++x)
+            for (auto channel = 0; channel < 4; ++channel)
+                texels.at(x, y, channel) =
+                    (std::uint8_t) (x * (17 + 34 * channel) + y * 89 + 53);
+
+    return texels;
+}
+
+Texels premultipliedTexels(const Texels& straight)
+{
+    auto texels = straight;
+
+    for (auto i = 0; i < texels.bytes.size(); ++i)
+        texels.bytes[i] =
+            (std::uint8_t) (i % 4 == 3
+                                ? straight.bytes[i]
+                                : (straight.bytes[i] * straight.bytes[i / 4 * 4 + 3]
+                                   + 127)
+                                      / 255);
+
+    return texels;
+}
+
+Texels solidTexels(const Texels& texels)
+{
+    auto solid = texels;
+
+    for (auto i = 3; i < solid.bytes.size(); i += 4)
+        solid.bytes[i] = 255;
+
+    return solid;
+}
+
+constexpr auto colourFormats =
+    Array {GPU::TextureFormat::RGBA8Unorm, GPU::TextureFormat::BGRA8Unorm};
+
+// The same colours as straight and as other texels, unscaled.
+template <typename Prepare>
+void checkAlphaKinds(const Prepare& prepare, const std::string& what)
+{
+    auto straight = makeStraightLayer();
+    auto premultiplied = premultipliedTexels(straight);
+    auto image = placed({3, 2, 70, 55}, {21, 30, 70, 55});
+
+    auto drawnFrom =
+        [&](const Texels& texels, GPU::TextureFormat format, TexelAlpha alpha)
+    {
+        auto texture = textureOf(texels, format);
+        auto canvas = ComputeColorCanvas {width, height, Backend::device};
+        auto drawn = image;
+        drawn.texelAlpha = alpha;
+        drawBackdrop(canvas);
+        prepare(canvas);
+        nano::check(canvas.drawSampled(texture, drawn));
+        return bytesOf(canvas.getBitmap());
+    };
+
+    constexpr auto rgba = GPU::TextureFormat::RGBA8Unorm;
+    auto expected = drawnFrom(straight, rgba, TexelAlpha::straight);
+    auto expectedSolid =
+        drawnFrom(solidTexels(premultiplied), rgba, TexelAlpha::straight);
+
+    for (auto format: colourFormats)
+    {
+        nano::check(drawnFrom(straight, format, TexelAlpha::straight) == expected,
+                    "straight, " + what);
+        nano::check(drawnFrom(premultiplied, format, TexelAlpha::premultiplied)
+                        == expected,
+                    "premultiplied, " + what);
+        nano::check(drawnFrom(premultiplied, format, TexelAlpha::opaque)
+                        == expectedSolid,
+                    "opaque, " + what);
+    }
+}
+
+auto tAlphaKinds = nano::test("Canvas/Compute/quick/deviceSampledAlphaKinds") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceSampledAlphaKinds"))
+        return;
+
+    auto ellipse = Path {};
+    ellipse.addEllipse({22.5, 28.25, 60, 48});
+
+    for (auto mode = 0; mode <= (int) BlendMode::plusLighter; ++mode)
+    {
+        auto prepare = [&](auto& canvas)
+        {
+            canvas.setBlendMode((BlendMode) mode);
+            canvas.setAlpha(mode % 2 == 0 ? 1.0 : 0.6);
+        };
+        checkAlphaKinds(prepare, "blend mode " + std::to_string(mode));
+    }
+
+    auto withClipAndShadow = [&](auto& canvas)
+    {
+        canvas.clip(ellipse);
+        canvas.setShadow({5, -7}, 4.0, 0.1, 0.1, 0.2, 0.8);
+    };
+    checkAlphaKinds(withClipAndShadow, "a clip and a shadow");
+};
+
+using Colour = Array<double, 4>;
+
+// Premultiplied, of 255: a linear sampler clamped to the texture's edges, at texel
+// coordinates whose centres are at halves.
+Colour linearSample(const Texels& texels, double x, double y)
+{
+    auto left = std::floor(x - 0.5);
+    auto top = std::floor(y - 0.5);
+    auto across = x - 0.5 - left;
+    auto down = y - 0.5 - top;
+    auto colour = Colour {};
+
+    for (auto channel = 0; channel < 4; ++channel)
+    {
+        auto at = [&](int column, int row)
+        {
+            return (double) texels.clampedAt(
+                (int) left + column, (int) top + row, channel);
+        };
+        auto upper = std::lerp(at(0, 0), at(1, 0), across);
+        auto lower = std::lerp(at(0, 1), at(1, 1), across);
+        colour[channel] = std::lerp(upper, lower, down);
+    }
+
+    return colour;
+}
+
+// How far the canvas is from the compositor's blend of the texels over the backdrop,
+// in 255ths.
+double largestBlendError(const Texels& texels,
+                         GPU::TextureFormat format,
+                         const SampledImage& image)
+{
+    auto texture = textureOf(texels, format);
+    auto canvas = ComputeColorCanvas {width, height, Backend::device};
+    drawBackdrop(canvas);
+    auto backdrop = bytesOf(canvas.getBitmap());
+    nano::check(canvas.drawSampled(texture, image));
+    auto drawn = bytesOf(canvas.getBitmap());
+
+    const auto& source = image.source;
+    const auto& destination = image.destination;
+    auto isOpaque = image.texelAlpha == TexelAlpha::opaque;
+    auto opacity = (double) image.tint[3];
+    auto largest = 0.0;
+
+    for (auto y = 0; y < height; ++y)
+    {
+        for (auto x = 0; x < width; ++x)
+        {
+            auto across = (x + 0.5 - destination.x) / destination.width;
+            auto down = (y + 0.5 - destination.y) / destination.height;
+            auto isInside =
+                across >= 0.0 && across < 1.0 && down >= 0.0 && down < 1.0;
+            auto over = Colour {};
+
+            if (isInside)
+                over = linearSample(texels,
+                                    source.x + across * source.width,
+                                    source.y + down * source.height);
+
+            if (isInside && isOpaque)
+                over[3] = 255.0;
+
+            for (auto channel = 0; channel < 4; ++channel)
+            {
+                auto at = 4 * (y * width + x) + channel;
+                auto expected = over[channel] * opacity
+                                + backdrop[at] * (1.0 - over[3] * opacity / 255.0);
+                largest = std::max(largest, std::abs(drawn[at] - expected));
+            }
+        }
+    }
+
+    return largest;
+}
+
+auto tLayerBlend = nano::test("Canvas/Compute/quick/deviceSampledLayerBlend") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceSampledLayerBlend"))
+        return;
+
+    constexpr auto unscaledLimit = 1.31;
+    constexpr auto scaledLimit = 1.42;
+    auto layer = premultipliedTexels(makeStraightLayer());
+    auto unscaled = placed({0, 0, 60, 44}, {21, 30, 60, 44});
+    auto enlarged = placed({0, 0, 60, 44}, {12.3, 9.6, 131, 97});
+    auto shifted = placed({0, 0, 60, 44}, {21.4, 30.7, 60, 44});
+    auto reduced = placed({0, 0, 60, 44}, {30.2, 25.1, 41, 31});
+
+    for (auto format: colourFormats)
+    {
+        for (auto alpha: {TexelAlpha::premultiplied, TexelAlpha::opaque})
+        {
+            for (auto opacity: {1.f, 0.6f, 0.15f})
+            {
+                auto errorOf = [&](const SampledImage& image)
+                {
+                    auto layerImage = image;
+                    layerImage.texelAlpha = alpha;
+                    layerImage.tint[3] = opacity;
+                    return largestBlendError(layer, format, layerImage);
+                };
+                auto scaledError = std::max(
+                    {errorOf(enlarged), errorOf(shifted), errorOf(reduced)});
+                auto unscaledError = errorOf(unscaled);
+
+                nano::check(unscaledError <= unscaledLimit,
+                            "unscaled, off by " + std::to_string(unscaledError));
+                nano::check(scaledError <= scaledLimit,
+                            "scaled, off by " + std::to_string(scaledError));
+            }
+        }
+    }
+};
+
+auto tPremultipliedColours =
+    nano::test("Canvas/Compute/quick/deviceSampledPremultipliedColours") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceSampledPremultipliedColours"))
+        return;
+
+    auto colourOf = [](const Array<std::uint8_t, 4>& texel,
+                       const Array<float, 4>& tint,
+                       const Array<float, 4>& mix,
+                       TexelAlpha alpha)
+    {
+        auto image = placed({0, 0, 8, 8}, {10, 10, 20, 20});
+        image.tint = tint;
+        image.mix = mix;
+        image.texelAlpha = alpha;
+        return texelAt(drawOn(makeSolid(texel), image), 15, 15);
+    };
+    auto isNear = [](const Texel& texel, const Colour& expected)
+    {
+        return std::abs(texel.red - expected[0]) <= 0.51
+               && std::abs(texel.green - expected[1]) <= 0.51
+               && std::abs(texel.blue - expected[2]) <= 0.51
+               && std::abs(texel.alpha - expected[3]) <= 0.51;
+    };
+
+    constexpr auto texel = Array<std::uint8_t, 4> {100, 50, 25, 128};
+    constexpr auto tint = Array {0.5f, 1.f, 2.f, 0.5f};
+    constexpr auto blueMix = Array {0.f, 0.f, 1.f, 0.25f};
+    constexpr auto noMix = Array {0.f, 0.f, 0.f, 0.f};
+
+    nano::check(isNear(colourOf(texel, tint, blueMix, TexelAlpha::premultiplied),
+                       {18.75, 18.75, 34.75, 64.0}),
+                "tinted and mixed");
+    nano::check(isNear(colourOf(texel, tint, blueMix, TexelAlpha::opaque),
+                       {18.75, 18.75, 50.625, 127.5}),
+                "opaque, tinted and mixed");
+    nano::check(
+        isNear(
+            colourOf(texel, {9.f, -4.f, 1.f, 7.f}, noMix, TexelAlpha::premultiplied),
+            {128.0, 0.0, 25.0, 128.0}),
+        "colours are cut to the alpha, a tint's alpha to 1");
+    nano::check(isNear(colourOf({200, 90, 0, 90},
+                                {1.f, 1.f, 1.f, 1.f},
+                                noMix,
+                                TexelAlpha::premultiplied),
+                       {90.0, 90.0, 0.0, 90.0}),
+                "texels above their alpha are cut to it");
+};
+
+// A layer rendered, read, rendered again and read again within one frame.
+auto tRenderedInFrame =
+    nano::test("Canvas/Compute/quick/deviceSampledRenderedInFrame") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceSampledRenderedInFrame"))
+        return;
+
+    constexpr auto layerSide = 128;
+    constexpr auto turns = 2;
+    auto& device = GPU::Device::shared();
+    auto image = placed({0, 0, 60, 44}, {5.3, 6.8, 130, 100});
+    image.texelAlpha = TexelAlpha::premultiplied;
+    image.tint[3] = 0.7f;
+
+    auto layer = device.makeTexture({.width = layerSide,
+                                     .height = layerSide,
+                                     .format = GPU::TextureFormat::BGRA8Unorm,
+                                     .renderTarget = true});
+    auto contents = OwnedVector<ComputeColorCanvas> {};
+    auto readers = OwnedVector<ComputeColorCanvas> {};
+    auto shown = Vector<GPU::Texture> {};
+
+    for (auto turn = 0; turn < turns; ++turn)
+    {
+        auto page = makePage(4 + turn);
+        auto& content = contents.createNew(60, 44, Backend::device);
+        nano::check(content.drawTexels(page, {{0, 0, 60, 44, 0, 0}}));
+        content.flush();
+        readers.createNew(width, height, Backend::device);
+        shown.add(device.makeTexture(
+            {.width = width, .height = height, .renderTarget = true}));
+    }
+
+    auto show = [&](GPU::Frame& frame)
+    {
+        for (auto turn = 0; turn < turns; ++turn)
+        {
+            {
+                auto toLayer = GPU::Frame::Redirect {frame, layer, 1.f};
+                contents[turn]->drawInto(frame);
+            }
+
+            {
+                auto pause = GPU::Frame::Pause {frame};
+                nano::check(readers[turn]->drawSampled(layer, image));
+            }
+
+            auto toShown = GPU::Frame::Redirect {frame, shown[turn], 1.f};
+            readers[turn]->drawInto(frame);
+        }
+    };
+
+    {
+        const auto log = Testing::LogCapture {};
+        Testing::runBareFrame(show);
+        nano::check(!log.saw("VUID-"), log.read());
+    }
+
+    for (auto turn = 0; turn < turns; ++turn)
+    {
+        auto rendered = Texels {layerSide, layerSide};
+        auto bitmap = bytesOf(contents[turn]->getBitmap());
+
+        for (auto i = 0; i < bitmap.size(); ++i)
+            rendered.at(i / 4 % 60, i / 4 / 60, i % 4) = bitmap[i];
+
+        auto bytes = Bytes {};
+        bytes.resize(4 * width * height);
+        shown[turn].read(bytes.data());
+
+        auto uploaded = textureOf(rendered, GPU::TextureFormat::RGBA8Unorm);
+        nano::check(bytes == drawOn(uploaded, image),
+                    "turn " + std::to_string(turn));
+        nano::check(readers[turn]->statistics().blockingWaits == 0);
+    }
 };
 } // namespace CanvasSampledTests

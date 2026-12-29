@@ -38,15 +38,26 @@ struct MaskPlacement
     int top = 0;
 };
 
+// `opaque` texels are as if their alpha were 1, whatever it holds.
+enum class TexelAlpha
+{
+    straight,
+    premultiplied,
+    opaque
+};
+
 // Texels of a texture stretched over a rectangle of the canvas, both counted from the
 // top left. A negative source width or height mirrors. `tint` multiplies every texel,
-// alpha included; `mix` then pulls its colour towards mix's own by mix's alpha.
+// alpha included; `mix` then pulls its colour towards mix's own by mix's alpha. Both are
+// straight colours whatever `texelAlpha` is. For premultiplied texels a tint alpha above
+// 1 counts as 1.
 struct SampledImage
 {
     Canvas::Rect source;
     Canvas::Rect destination;
     Array<float, 4> tint {1.f, 1.f, 1.f, 1.f};
     Array<float, 4> mix {0.f, 0.f, 0.f, 0.f};
+    TexelAlpha texelAlpha = TexelAlpha::straight;
 };
 
 enum class Backend
@@ -558,16 +569,16 @@ public:
     [[nodiscard]] bool fillMasks(const GPU::Texture& texture,
                                  const Vector<MaskPlacement>& masks);
 
-    // Draws `texels` in order, each texel of an RGBA8Unorm texture, of straight alpha,
-    // the colour of a pixel, as drawImage draws an image unscaled, but casting one
-    // shadow. Refuses and reads the texture as fillMasks does.
+    // Draws `texels` in order, each texel of an RGBA8Unorm or BGRA8Unorm texture, of
+    // straight alpha, the colour of a pixel, as drawImage draws an image unscaled, but
+    // casting one shadow. Refuses and reads the texture as fillMasks does.
     [[nodiscard]] bool drawTexels(const GPU::Texture& texture,
                                   const Vector<MaskPlacement>& texels);
 
     // Draws an image as a textured quad: filtered between texels and mip levels, clamped
     // at the texture's edges, on each pixel whose centre it covers. A rectangle or
     // colour that is not finite, or an empty destination, draws nothing. Otherwise as
-    // drawTexels.
+    // drawTexels, but for texels of any TexelAlpha.
     [[nodiscard]] bool drawSampled(const GPU::Texture& texture,
                                    const SampledImage& image);
 
