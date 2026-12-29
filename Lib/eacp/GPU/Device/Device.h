@@ -236,6 +236,9 @@ public:
     void trackSubmittedWork(void* nativeCommandBuffer);
     void waitForSubmittedWork();
 
+    // False where trackSubmittedWork does nothing: on all but Metal.
+    bool hasUnfinishedWork() const;
+
     std::uint64_t frameIndex() const;
 
     // Called by Frame's constructor, off-screen frames included.

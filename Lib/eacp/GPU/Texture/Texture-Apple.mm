@@ -357,6 +357,8 @@ struct Texture::Native
 
         if (texture.get() != nil && pixels != nullptr)
             update(pixels, 0);
+
+        isCreated = true;
     }
 
     void makeMultisampleTexture(id<MTLDevice> metalDevice, MTLPixelFormat format)
@@ -494,7 +496,9 @@ struct Texture::Native
         if (texture.get() == nil)
             return;
 
-        if (renderTarget)
+        auto mayBeRead = isCreated && device->hasUnfinishedWork();
+
+        if (renderTarget || mayBeRead)
         {
             uploadThroughBlit(uploads);
             return;
@@ -540,6 +544,8 @@ struct Texture::Native
 
             [blit endEncoding];
             [commandBuffer commit];
+
+            device->trackSubmittedWork((__bridge void*) commandBuffer);
         }
     }
 
@@ -848,6 +854,7 @@ struct Texture::Native
     TextureShape shape;
     int levels = 1;
     bool deviceChain = false;
+    bool isCreated = false;
     bool renderTarget = false;
     bool computeWrite = false;
     int samples = 1;

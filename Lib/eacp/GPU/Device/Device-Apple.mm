@@ -11,6 +11,7 @@
 #include <eacp/Core/ObjC/CFRef.h>
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Core/ObjC/Strings.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Containers.h>
 #include <eacp/Core/Utils/Environment.h>
 
@@ -142,8 +143,15 @@ struct Device::Native
     // Kept for the device's lifetime: a Sampler handle does not own its state.
     Vector<ObjC::Ptr<NSObject<MTLSamplerState>>> describedSamplers;
 
+    ObjC::Ptr<NSObject<MTLCommandBuffer>> copyLastSubmitted() const
+    {
+        auto lock = Threads::ScopedLock {submissionMutex};
+        return lastSubmitted;
+    }
+
     // Retained: the command buffer is autoreleased.
     ObjC::Ptr<NSObject<MTLCommandBuffer>> lastSubmitted;
+    mutable Threads::Mutex submissionMutex;
 };
 
 Device::Device()
@@ -505,13 +513,28 @@ bool Device::supportsMultisampledSampleableDepth() const
 
 void Device::trackSubmittedWork(void* nativeCommandBuffer)
 {
+    auto lock = Threads::ScopedLock {impl->submissionMutex};
     impl->lastSubmitted.reset(
         (__bridge NSObject<MTLCommandBuffer>*) nativeCommandBuffer);
 }
 
 void Device::waitForSubmittedWork()
 {
-    if (auto buffer = impl->lastSubmitted.get())
-        [(id<MTLCommandBuffer>) buffer waitUntilCompleted];
+    auto buffer = impl->copyLastSubmitted();
+
+    if (buffer.get() != nil)
+        [(id<MTLCommandBuffer>) buffer.get() waitUntilCompleted];
+}
+
+bool Device::hasUnfinishedWork() const
+{
+    auto buffer = impl->copyLastSubmitted();
+
+    if (buffer.get() == nil)
+        return false;
+
+    auto status = [(id<MTLCommandBuffer>) buffer.get() status];
+    return status != MTLCommandBufferStatusCompleted
+           && status != MTLCommandBufferStatusError;
 }
 } // namespace eacp::GPU

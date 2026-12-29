@@ -5425,7 +5425,8 @@ Metal and D3D12, the device's own on Vulkan).
 
 On Metal a render target's pixels are in private storage, so an upload to one
 goes through a staging buffer and a blit on the queue rather than
-`replaceRegion`. D3D12 creates the resource with the kind's array size (a
+`replaceRegion`. So does an update of any texture while submitted work is
+unfinished: work submitted before it reads the texels from before. D3D12 creates the resource with the kind's array size (a
 `TEXTURE3D` for a volume) and the matching SRV and UAV dimension; Vulkan an
 image of `slices` layers (`CUBE_COMPATIBLE` for the cube kinds, `imageCubeArray`
 enabled where offered) with a view of the kind's type.

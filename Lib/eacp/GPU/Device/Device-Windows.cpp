@@ -469,6 +469,11 @@ bool Device::supportsMultisampledSampleableDepth() const
 
 void Device::trackSubmittedWork(void*) {}
 
+bool Device::hasUnfinishedWork() const
+{
+    return false;
+}
+
 void Device::waitForSubmittedWork()
 {
     impl->context.waitFor(impl->context.lastSubmitted());
