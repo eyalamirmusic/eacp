@@ -4,6 +4,8 @@
 #include "GlyphRenderer.h"
 
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,8 +36,23 @@ struct SnappedPen
     int phase = 0;
 };
 
-SnappedPen
-    snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid = {});
+// Texels of the mask atlas, one to a device pixel, and the device pixel of the
+// first, y downwards.
+struct GlyphMask
+{
+    int sourceLeft = 0;
+    int sourceTop = 0;
+    int width = 0;
+    int height = 0;
+    int left = 0;
+    int top = 0;
+};
+
+using DrawGlyphMasks =
+    std::function<void(const std::shared_ptr<const GPU::Texture>& atlas,
+                       const Vector<GlyphMask>& masks)>;
+
+SnappedPen snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid = {});
 
 // Lays out and draws strings through its own atlas and glyph renderer.
 // See README.md for per-frame usage.
@@ -103,6 +120,15 @@ public:
                    const Graphics::Color& color,
                    Graphics::Point offset = {});
 
+    // Uploads the masks drawGlyph would draw and hands them over in order, leaving
+    // out colour glyphs. More than one call where the atlas cannot hold them
+    // together; an atlas keeps their texels while its pointer is held. With no pass
+    // open.
+    void drawMasks(const Vector<PlacedGlyph>& glyphsToDraw,
+                   const Graphics::Color& color,
+                   Graphics::Point offset,
+                   const DrawGlyphMasks& draw);
+
     // Ticks when the atlas is cleared, invalidating any GlyphSlot a caller kept.
     std::uint32_t generation() const;
 
@@ -135,6 +161,23 @@ private:
                  bool emit,
                  Vector<PlacedGlyph>* into = nullptr);
 
+    struct SnappedGlyph;
+
+    SnappedGlyph snapGlyph(Graphics::Point pen,
+                           GlyphKey key,
+                           const FontVariant& variant,
+                           int face,
+                           const Graphics::Color& color);
+
+    void drawMaskRange(Span<const PlacedGlyph> range,
+                       const Graphics::Color& color,
+                       Graphics::Point offset,
+                       const DrawGlyphMasks& draw);
+
+    void collectMasks(Span<const PlacedGlyph> range,
+                      const Graphics::Color& color,
+                      Graphics::Point offset);
+
     void queueGlyph(Graphics::Point pen,
                     GlyphKey key,
                     const FontVariant& variant,
@@ -155,5 +198,6 @@ private:
 
     OwningPointer<GlyphAtlas> atlas;
     std::optional<GlyphRenderer> glyphs;
+    Vector<GlyphMask> collectedMasks;
 };
 } // namespace eacp::Text

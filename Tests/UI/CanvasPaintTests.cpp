@@ -1,4 +1,4 @@
-#include "Common.h"
+#include "CanvasPaintFixture.h"
 
 #include <eacp/Canvas/ColorCanvas.h>
 #include <eacp/TestSupport/LogCapture.h>
@@ -21,73 +21,6 @@ namespace CanvasPaintTests
 {
 namespace
 {
-using Draw = std::function<void(UI::Graphics&)>;
-
-constexpr auto side = 80.f;
-
-// In 8-bit steps: the canvas and its texture hold rounded premultiplied bytes, and
-// the host rounds again blending them, where the normal renderer blends each fill
-// straight onto the frame.
-constexpr auto routeTolerance = 1;
-
-// For translucent fills over each other. The canvas rounds as CoreGraphics does,
-// the source and then the sum, which here ends up to 1.4 from the exact colour; a
-// device that rounds the normal renderer's halves the other way makes that 2.
-constexpr auto overlappingTranslucentTolerance = 2;
-
-struct Painted final : Component
-{
-    explicit Painted(const Draw& drawToUse = [](UI::Graphics&) {})
-        : draw(drawToUse)
-    {
-    }
-
-    void paint(UI::Graphics& g) override
-    {
-        ++paints;
-        draw(g);
-    }
-
-    void paintOverChildren(UI::Graphics& g) override { drawOver(g); }
-
-    Draw draw;
-    Draw drawOver = [](UI::Graphics&) {};
-    int paints = 0;
-};
-
-struct CanvasHost final : HostFor<Component>
-{
-    CanvasHost()
-        : HostFor(HostOptions {.background = Color::white()})
-    {
-        setBounds({0.f, 0.f, side, side});
-        resized();
-        setAnimationClockEnabled(false);
-    }
-
-    using ComponentHost::deviceRestored;
-};
-
-// One component of a host, painted on a canvas.
-struct Fixture
-{
-    explicit Fixture(const Draw& draw, bool onCanvas = true)
-        : content(draw)
-    {
-        content.setPaintedOnCanvas(onCanvas);
-        host.root.addAndMakeVisible(content);
-        content.setBounds({10.f, 20.f, 40.f, 30.f});
-    }
-
-    eacp::Graphics::Image render(float scale = 1.f)
-    {
-        return host.renderToImage(scale);
-    }
-
-    CanvasHost host;
-    Painted content;
-};
-
 Draw fillWith(const Color& colour)
 {
     return [colour](UI::Graphics& g) { g.fillAll(colour); };
@@ -96,26 +29,6 @@ Draw fillWith(const Color& colour)
 bool shows(const eacp::Graphics::Image& image, int x, int y, const Color& colour)
 {
     return Testing::isNearColor(image.at(x, y), colour);
-}
-
-int routeDifference(const Draw& draw, float scale, const Rect& bounds)
-{
-    auto recorded = Fixture {draw, false};
-    auto onCanvas = Fixture {draw};
-
-    recorded.content.setBounds(bounds);
-    onCanvas.content.setBounds(bounds);
-
-    auto expected = recorded.render(scale);
-    auto actual = onCanvas.render(scale);
-
-    check(Testing::countPixels(expected,
-                               [](const Color& c)
-                               { return !Testing::isNearColor(c, Color::white()); })
-              > 0,
-          "the scene draws something");
-
-    return Testing::largestDifference(expected, actual);
 }
 
 void checkSameByBothRoutes(const Draw& draw, int tolerance = routeTolerance)
@@ -468,8 +381,6 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
     auto fixture = Fixture {[](UI::Graphics&) {}};
     auto layer = Layer {fixture.content};
     auto everywhere = Rect {0.f, 0.f, 40.f, 30.f};
-    auto measured = 0.f;
-    auto advance = 0.f;
 
     auto picture = fixture.host.getImageCache().get(fixture.render());
     fixture.content.repaint();
@@ -480,8 +391,6 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
         g.drawShadow({everywhere, 4.f});
         g.drawLayer(layer);
         g.drawImage(picture, everywhere);
-        measured = g.measureText("Canvas");
-        advance = g.drawText("Canvas", {2.f, 20.f});
     };
 
     auto image = fixture.render();
@@ -491,10 +400,8 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
     auto isInked = [](const Color& c)
     { return !Testing::isNearColor(c, Color::white()); };
     check(Testing::countPixels(image, isInked) == 0);
-    check(measured > 0.f);
-    check(advance == measured);
 
-    for (auto* call: {"drawShadow", "drawLayer", "drawImage", "drawText"})
+    for (auto* call: {"drawShadow", "drawLayer", "drawImage"})
         check(log.count(Strings::concat("Graphics::", call, " is not supported"))
                   == 1,
               call);
@@ -1067,13 +974,6 @@ Scene clippingTo(const UIPath& path, FillRule rule = FillRule::NonZero)
     };
 
     return filling(path, rule, draw);
-}
-
-int inkedPixels(const eacp::Graphics::Image& image)
-{
-    return Testing::countPixels(
-        image,
-        [](const Color& c) { return !Testing::isNearColor(c, Color::white()); });
 }
 } // namespace
 

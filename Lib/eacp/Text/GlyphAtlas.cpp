@@ -42,6 +42,12 @@ void GlyphAtlas::Page::clearDirty()
     dirtyBottom = 0;
 }
 
+void GlyphAtlas::Page::leaveTextureToItsReaders()
+{
+    if (texture.use_count() > 1)
+        texture.reset();
+}
+
 GlyphAtlas::GlyphAtlas(FaceFactory factoryToUse,
                        const FontRequest& defaultFace,
                        int initialSize,
@@ -363,6 +369,8 @@ void GlyphAtlas::dropEverything()
     maskPage.pixels.fill(std::uint8_t {0});
     colorPage.pixels.fill(std::uint8_t {0});
 
+    maskPage.leaveTextureToItsReaders();
+
     maskPage.needsFullUpload = true;
     colorPage.needsFullUpload = true;
     maskPage.clearDirty();
@@ -422,7 +430,7 @@ void GlyphAtlas::uploadPage(Page& page, GPU::TextureFormat format, int stride)
         descriptor.height = atlasSize;
         descriptor.format = format;
 
-        page.texture.emplace(
+        page.texture = std::make_shared<GPU::Texture>(
             GPU::Device::shared().makeTexture(descriptor, page.pixels.data()));
 
         page.needsFullUpload = false;
@@ -479,6 +487,13 @@ GPU::Texture& GlyphAtlas::colorTexture()
         commit();
 
     return *colorPage.texture;
+}
+
+std::shared_ptr<const GPU::Texture> GlyphAtlas::shareMaskTexture()
+{
+    commit();
+
+    return maskPage.texture;
 }
 
 GlyphAtlas::FaceFactory rasterizerFaceFactory()

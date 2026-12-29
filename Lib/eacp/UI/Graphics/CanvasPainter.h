@@ -8,6 +8,7 @@
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/GPU/Frame/Frame.h>
+#include <eacp/Text/TextRenderer.h>
 
 #include <memory>
 #include <optional>
@@ -30,7 +31,7 @@ public:
 
     // Starts from a clear canvas. Within a frame, both calls and the drawing
     // between them belong inside one Frame::Pause.
-    void begin(const Rect& bounds, float scaleToUse);
+    void begin(const Rect& bounds, float scaleToUse, Text::GlyphEngine engine);
     void end();
 
     bool needsShowing() const;
@@ -51,6 +52,13 @@ public:
 
     // The shape's path, or its stroke's outline, whether or not it has a mask.
     void fillPath(const PathShape& shape, Point origin, const Color& colour);
+
+    // In the colour, whatever the gradient. Returns the advance.
+    float drawText(Text::TextRenderer& text,
+                   std::string_view textToDraw,
+                   Point baselineLeft,
+                   const Font& font,
+                   const Color& colour);
 
     void setBlendMode(BlendMode mode);
 
@@ -103,8 +111,19 @@ private:
     Canvas::Rect toCanvas(const Rect& rect) const;
     Canvas::Transform pointsToCanvas() const;
 
+    // Drops the colour glyphs and those off the canvas.
+    void keepDrawableGlyphs();
+    void fillGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
+                    const Vector<Text::GlyphMask>& masks);
+
     Layer layer;
+
+    // What the canvas has yet to read.
+    Vector<std::shared_ptr<const GPU::Texture>> glyphAtlases;
     std::optional<CanvasGPU::ComputeColorCanvas> canvas;
+
+    Vector<Text::PlacedGlyph> glyphs;
+    Vector<CanvasGPU::MaskPlacement> placements;
 
     int canvasWidth = 0;
     int canvasHeight = 0;

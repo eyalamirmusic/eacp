@@ -402,8 +402,9 @@ void Graphics::drawImage(const ImageRef& image,
 
 float Graphics::drawText(std::string_view textToDraw, Point baselineLeft)
 {
-    if (isRefusedByCanvas("drawText"))
-        return measureText(textToDraw);
+    if (canvas != nullptr)
+        return canvas->drawText(
+            text, textToDraw, toLocal(baselineLeft), state.font, state.colour);
 
     recordClip();
 

@@ -327,12 +327,16 @@ bool CanvasPainter::ensureCanvas()
 void CanvasPainter::dropCanvas()
 {
     canvas.reset();
+    glyphAtlases.clear();
 }
 
-void CanvasPainter::begin(const Rect& bounds, float scaleToUse)
+void CanvasPainter::begin(const Rect& bounds,
+                          float scaleToUse,
+                          Text::GlyphEngine engine)
 {
     scale = scaleToUse;
     layer.bounds = bounds;
+    layer.renderedGlyphEngine = engine;
     layer.contentChanged();
 
     if (ensureCanvas())
@@ -366,6 +370,7 @@ void CanvasPainter::showIn(GPU::Frame& frame)
         canvas->drawInto(frame);
     }
 
+    glyphAtlases.clear();
     layer.markRendered();
 }
 
@@ -587,6 +592,80 @@ void CanvasPainter::fillPath(const PathShape& shape,
 {
     if (canvas.has_value() && !shape.path.isEmpty())
         fill(toCanvas(shape, origin), colour, toCanvasFillRule(shape.fillRule));
+}
+
+float CanvasPainter::drawText(Text::TextRenderer& text,
+                              std::string_view textToDraw,
+                              Point baselineLeft,
+                              const Font& font,
+                              const Color& colour)
+{
+    if (!canvas.has_value())
+        return text.measure(textToDraw, font);
+
+    glyphs.clear();
+    auto advance = text.layoutInto(glyphs, textToDraw, baselineLeft, font);
+    keepDrawableGlyphs();
+
+    auto fillWithMasks = [this](const std::shared_ptr<const GPU::Texture>& atlas,
+                                const Vector<Text::GlyphMask>& masks)
+    { fillGlyphs(atlas, masks); };
+
+    canvas->setFillColor(colour.r, colour.g, colour.b, colour.a);
+    text.drawMasks(
+        glyphs, colour, {phase.x / scale, phase.y / scale}, fillWithMasks);
+
+    return advance;
+}
+
+void CanvasPainter::keepDrawableGlyphs()
+{
+    // A snapped glyph's distance from its layout, and more.
+    constexpr auto reach = 2.f;
+
+    auto kept = 0;
+    auto width = (float) canvasWidth;
+    auto height = (float) canvasHeight;
+
+    for (const auto& glyph: glyphs)
+    {
+        if (glyph.colored)
+        {
+            reportUnsupported("drawText with a colour glyph");
+            continue;
+        }
+
+        const auto& area = glyph.destination;
+        auto left = area.x * scale + phase.x;
+        auto top = area.y * scale + phase.y;
+        auto isOnCanvas = left < width + reach && top < height + reach
+                          && left + area.w * scale > -reach
+                          && top + area.h * scale > -reach;
+
+        if (isOnCanvas)
+            glyphs[kept++] = glyph;
+    }
+
+    glyphs.resize(kept);
+}
+
+void CanvasPainter::fillGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
+                               const Vector<Text::GlyphMask>& masks)
+{
+    placements.clear();
+
+    for (const auto& mask: masks)
+        placements.add({mask.sourceLeft,
+                        mask.sourceTop,
+                        mask.width,
+                        mask.height,
+                        mask.left,
+                        mask.top});
+
+    if (!canvas->fillMasks(*atlas, placements))
+        reportUnsupported("drawText");
+    else if (glyphAtlases.empty() || glyphAtlases.back() != atlas)
+        glyphAtlases.add(atlas);
 }
 
 void CanvasPainter::setBlendMode(BlendMode mode)

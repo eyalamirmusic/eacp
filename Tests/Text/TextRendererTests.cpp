@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -669,4 +671,110 @@ auto tDescentIsTheFaceMetric =
     // The default-font overloads report the default font.
     check(text.descent() == text.descent(text.getFont()));
     check(text.metrics().lineHeight() == text.lineHeight());
+};
+
+namespace
+{
+const auto maskedAlphabet =
+    std::string {"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"};
+
+using MaskAtlas = std::shared_ptr<const GPU::Texture>;
+
+struct DrawnMasks
+{
+    Vector<MaskAtlas> atlases;
+    Vector<Vector<GlyphMask>> lists;
+};
+
+DrawnMasks masksOf(TextRenderer& text, std::string_view string, float points)
+{
+    auto drawn = DrawnMasks {};
+    auto placed = Vector<PlacedGlyph> {};
+    const auto collect = [&](const MaskAtlas& atlas, const Vector<GlyphMask>& masks)
+    {
+        drawn.atlases.add(atlas);
+        drawn.lists.add(masks);
+    };
+
+    text.layoutInto(placed, string, {}, {defaultMonospaceFamily(), points});
+    text.drawMasks(placed, Graphics::Color::black(), {}, collect);
+
+    return drawn;
+}
+
+Vector<std::uint8_t> texelsOf(const GPU::Texture& texture, const GlyphMask& mask)
+{
+    auto texels = Vector<std::uint8_t>(mask.width * mask.height);
+    texture.read({(float) mask.sourceLeft,
+                  (float) mask.sourceTop,
+                  (float) mask.width,
+                  (float) mask.height},
+                 texels.data());
+
+    return texels;
+}
+} // namespace
+
+auto tMasksOutliveGrowth =
+    test("TextRenderer/aHeldMaskAtlasKeepsItsTexelsThroughGrowthAndClearing") = []
+{
+    if (!GPU::Device::shared().isValid() || !fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+    const auto small = masksOf(text, "A", 20.f);
+    check(small.atlases.size() == 1);
+
+    const auto& held = small.atlases[0];
+    const auto& mask = small.lists[0][0];
+    const auto before = texelsOf(*held, mask);
+    check(std::any_of(before.begin(), before.end(), [](auto t) { return t > 0; }));
+
+    const auto beside = masksOf(text, "B", 20.f);
+    check(beside.atlases[0] == held, "room left keeps the texture");
+    check(texelsOf(*held, mask) == before);
+
+    const auto grown = masksOf(text, maskedAlphabet, 200.f);
+    check(grown.atlases.size() == 1);
+    check(grown.atlases[0] != held);
+    check(grown.atlases[0]->width() > held->width());
+    check(text.generation() == 0);
+    check(texelsOf(*held, mask) == before);
+
+    const auto& largest = grown.atlases[0];
+    const auto& last = grown.lists[0].back();
+    const auto lastBefore = texelsOf(*largest, last);
+
+    for (auto points: {600.f, 610.f, 620.f})
+        masksOf(text, maskedAlphabet, points);
+
+    check(text.generation() > 0);
+    check(texelsOf(*largest, last) == lastBefore);
+};
+
+auto tMasksPastTheAtlas =
+    test("TextRenderer/masksLargerThanTheAtlasAreDrawnInParts") = []
+{
+    if (!GPU::Device::shared().isValid() || !fontAvailable())
+        return;
+
+    auto text = TextRenderer {};
+    const auto drawn = masksOf(text, maskedAlphabet, 1100.f);
+    auto total = 0;
+    auto lastLeft = -10000;
+
+    for (const auto& list: drawn.lists)
+    {
+        total += list.size();
+
+        for (const auto& mask: list)
+        {
+            check(mask.left > lastLeft, "in the string's order");
+            lastLeft = mask.left;
+        }
+    }
+
+    check(text.generation() > 0);
+    check(drawn.lists.size() > 1);
+    check(total == (int) maskedAlphabet.size());
 };

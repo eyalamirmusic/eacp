@@ -8,7 +8,7 @@
 
 #include <cstdint>
 #include <functional>
-#include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -115,6 +115,10 @@ public:
     GPU::Texture& maskTexture();
     GPU::Texture& colorTexture();
 
+    // Commits. While the pointer is held, the slots handed out so far keep their
+    // texels in it, through growth and clearing.
+    std::shared_ptr<const GPU::Texture> shareMaskTexture();
+
     // Bumped when the atlas is cleared, invalidating every slot handed out.
     constexpr std::uint32_t generation() const { return atlasGeneration; }
 
@@ -171,7 +175,7 @@ private:
     struct Page
     {
         Vector<std::uint8_t> pixels;
-        std::optional<GPU::Texture> texture;
+        std::shared_ptr<GPU::Texture> texture;
 
         int dirtyLeft = 0;
         int dirtyTop = 0;
@@ -182,6 +186,7 @@ private:
 
         void markDirty(int x, int y, int width, int height);
         void clearDirty();
+        void leaveTextureToItsReaders();
     };
 
     Page maskPage;

@@ -269,10 +269,36 @@ SnappedX roundToPhase(float x, int phases)
 SnappedPen snapPen(Graphics::Point pen, float scale, const SubpixelGrid& grid)
 {
     const auto x = pen.x * scale;
-    const auto snapped = grid.floors ? floorToPhase(x, grid.phases)
-                                     : roundToPhase(x, grid.phases);
+    const auto snapped =
+        grid.floors ? floorToPhase(x, grid.phases) : roundToPhase(x, grid.phases);
 
     return {(int) snapped.pixel, (int) std::lround(pen.y * scale), snapped.phase};
+}
+
+struct TextRenderer::SnappedGlyph
+{
+    bool isDrawable() const { return slot.valid && !slot.empty; }
+
+    GlyphSlot slot;
+    SnappedPen pen;
+};
+
+TextRenderer::SnappedGlyph TextRenderer::snapGlyph(Graphics::Point pen,
+                                                   GlyphKey key,
+                                                   const FontVariant& variant,
+                                                   int face,
+                                                   const Graphics::Color& color)
+{
+    const auto grid = atlas->subpixelGrid(face);
+    const auto snapped = snapPen(pen, builtAtScale, grid);
+    auto glyph = SnappedGlyph {
+        atlas->glyph(key, variant, face, snapped.phase, toneOf(color, engine)),
+        snapped};
+
+    if (glyph.slot.format == GlyphFormat::Color && grid.floors)
+        glyph.pen = snapPen(pen, builtAtScale, nearestWholePixel);
+
+    return glyph;
 }
 
 void TextRenderer::queueGlyph(Graphics::Point pen,
@@ -281,16 +307,12 @@ void TextRenderer::queueGlyph(Graphics::Point pen,
                               int face,
                               const Graphics::Color& color)
 {
-    const auto grid = atlas->subpixelGrid(face);
-    auto snapped = snapPen(pen, builtAtScale, grid);
-    const auto slot =
-        atlas->glyph(key, variant, face, snapped.phase, toneOf(color, engine));
+    const auto glyph = snapGlyph(pen, key, variant, face, color);
 
-    if (!slot.valid || slot.empty)
+    if (!glyph.isDrawable())
         return;
 
-    if (slot.format == GlyphFormat::Color && grid.floors)
-        snapped = snapPen(pen, builtAtScale, nearestWholePixel);
+    const auto& [slot, snapped] = glyph;
 
     const auto destination =
         Graphics::Rect {(float) snapped.x / builtAtScale + slot.offset.x,
@@ -340,6 +362,78 @@ void TextRenderer::drawGlyph(const PlacedGlyph& glyph,
 
     auto pen = Graphics::Point {glyph.pen.x + offset.x, glyph.pen.y + offset.y};
     queueGlyph(pen, glyph.key, glyph.variant, glyph.face, color);
+}
+
+void TextRenderer::drawMasks(const Vector<PlacedGlyph>& glyphsToDraw,
+                             const Graphics::Color& color,
+                             Graphics::Point offset,
+                             const DrawGlyphMasks& draw)
+{
+    rebuildIfNeeded();
+    drawMaskRange({glyphsToDraw.data(), glyphsToDraw.size()}, color, offset, draw);
+}
+
+void TextRenderer::drawMaskRange(Span<const PlacedGlyph> range,
+                                 const Graphics::Color& color,
+                                 Graphics::Point offset,
+                                 const DrawGlyphMasks& draw)
+{
+    constexpr auto attempts = 2;
+    const auto count = range.size();
+
+    for (auto attempt = 0; attempt < attempts; ++attempt)
+    {
+        const auto before = generation();
+        collectMasks(range, color, offset);
+
+        // A lone glyph is placed after the clear it causes.
+        if (generation() != before && count > 1)
+            continue;
+
+        if (!collectedMasks.empty())
+            draw(atlas->shareMaskTexture(), collectedMasks);
+
+        return;
+    }
+
+    const auto half = count / 2;
+    drawMaskRange({range.data(), half}, color, offset, draw);
+    drawMaskRange({range.data() + half, count - half}, color, offset, draw);
+}
+
+void TextRenderer::collectMasks(Span<const PlacedGlyph> range,
+                                const Graphics::Color& color,
+                                Graphics::Point offset)
+{
+    collectedMasks.clear();
+
+    for (const auto& placed: range)
+    {
+        if (placed.colored)
+            continue;
+
+        const auto pen =
+            Graphics::Point {placed.pen.x + offset.x, placed.pen.y + offset.y};
+        const auto glyph =
+            snapGlyph(pen, placed.key, placed.variant, placed.face, color);
+
+        if (!glyph.isDrawable() || glyph.slot.format == GlyphFormat::Color)
+            continue;
+
+        const auto& [slot, snapped] = glyph;
+
+        // Halves go down above the top too, as they do below it.
+        const auto baseline =
+            pen.y < 0.f ? (int) std::floor(pen.y * builtAtScale + 0.5f) : snapped.y;
+
+        collectedMasks.add(
+            {(int) slot.src.x,
+             (int) slot.src.y,
+             (int) slot.src.w,
+             (int) slot.src.h,
+             snapped.x + (int) std::lround(slot.offset.x * builtAtScale),
+             baseline + (int) std::lround(slot.offset.y * builtAtScale)});
+    }
 }
 
 std::uint32_t TextRenderer::generation() const

@@ -249,7 +249,7 @@ every other component stay on the normal renderer, in their usual order.
 
 - `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
   `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
-  `reduceClipRegion`, `reduceClipToShape`, `setBlendMode`, `translate` and the
+  `drawText`, `reduceClipRegion`, `reduceClipToShape`, `setBlendMode`, `translate` and the
   state stack draw or apply; measuring, fonts and queries answer as usual, and
   `paintOver` has nothing to do, since the canvas draws in call order. Any other
   drawing call is logged by name, once per component, and draws nothing.
@@ -288,13 +288,18 @@ every other component stay on the normal renderer, in their usual order.
 - A path lands exactly where it is translated to, where the normal renderer moves
   its mask to the nearest whole pixel; the two differ after a `translate` by part
   of a device pixel.
+- Text takes the masks and pixels the normal renderer gives it, from the host's own
+  glyph atlas, and `setColour`'s colour whatever the gradient, as there. Colour
+  glyphs (emoji) are left out and logged once per component. In a component placed at
+  other than an eighth of a device pixel, a glyph can take the neighbouring subpixel
+  position. A string whose glyphs overflow the largest atlas is still drawn whole.
 - Every nested rounded or shaped clip applies, not two at most, a large shape
   cuts by its path and not its bounds, and one corner rounded past the middle of
   its box is drawn whole. `reduceClipToShape` with an empty shape, or one with a
   NaN or infinite coordinate, cuts everything.
 - What falls outside the bounds is cut, `setPaintingIsUnclipped` or not.
-- The canvas is cleared and drawn again after a `repaint()`, a change of size or
-  scale, or a move to another fraction of a device pixel. Otherwise its texture
+- The canvas is cleared and drawn again after a `repaint()`, a change of size,
+  scale or glyph engine, or a move to another fraction of a device pixel. Otherwise its texture
   is reused; a whole-pixel move costs nothing.
 - It costs a buffer and a texture of the component's size in device pixels, and
   creating both again whenever that size changes. The limit is a layer's 4096
