@@ -21,8 +21,8 @@ auto bitmap = colour.getBitmap();
 and glyphs (plain and smoothed), strokes in the stroke colour and gradients, in
 all 28 blend modes, `setAlpha`, clips, `save` and `restore`, and transparency
 layers (`beginLayer`, `endLayer`; Layers, below), and shadows from all of them
-(`setShadow`, `clearShadow`; Shadows, below), and images (Images, below). `fillMasks`
-and `drawTexels` are its own (Masks from a texture, below). The bitmap
+(`setShadow`, `clearShadow`; Shadows, below), and images (Images, below). `fillMasks`,
+`drawTexels` and `drawSampled` are its own (Masks from a texture, below). The bitmap
 always keeps its alpha (`BitmapAlpha::premultiplied`); in normal, copy and clear,
 without layers, the bytes are also those of the `opaque` format.
 
@@ -349,6 +349,36 @@ and `ImageKernel` or `AdvancedImageKernel` reads them there as an image's sample
 taps that map each pixel to its own texel. In `BlendMode::normal`, where a clear pixel
 changes nothing, texels share windows as masks do. In any other mode each placement is
 copied and painted on its own.
+
+### Images from a texture
+
+`ComputeColorCanvas::drawSampled(texture, image)` stretches part of such a texture over
+any rectangle of the canvas, as a textured quad drawn with a linear, clamped sampler:
+
+```cpp
+auto image = CanvasGPU::SampledImage {.source = {0, 0, 256, 256},
+                                      .destination = {10.5, 20, 64, 64},
+                                      .tint = {1.f, 1.f, 1.f, 0.5f}};
+
+if (!canvas.drawSampled(photo, image))
+    return;
+```
+
+- `source` is in texels and `destination` in canvas pixels, both from the top left. A
+  negative source width or height mirrors; a source past the texture repeats its edge.
+- It draws the pixels whose centres the destination holds, whole; clip for soft edges or
+  rounded corners.
+- The mip level is `log2` of the texels a pixel steps over along the axis that steps
+  farther, from 0 to the last level the texture has, and is mixed between two levels.
+- `tint` multiplies each texel, alpha included, then `mix` pulls its colour towards its
+  own by its alpha. The result is rounded to bytes of straight alpha before the global
+  alpha, clip, blend mode and shadow, which apply as to `drawTexels`.
+- A NaN or infinite value, an empty destination or a tint of no alpha draws nothing. What
+  `fillMasks` refuses, and when it reads the texture, holds here.
+
+Whole texels on whole pixels, untinted, go through `drawTexels`. For the rest
+`TextureSampleKernel` takes the place of `MaskCopyKernel`: only the pixels within the
+canvas and the clip's box are sampled, in the same tiles and at the same cost.
 
 ## Windows and batches
 

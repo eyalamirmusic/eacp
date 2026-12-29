@@ -376,9 +376,6 @@ void Graphics::drawImage(const ImageRef& image,
                          const RoundedRect& corners,
                          const ImageStyle& style)
 {
-    if (isRefusedByCanvas("drawImage"))
-        return;
-
     auto opacity = std::clamp(style.opacity, 0.f, 1.f);
 
     if (image == nullptr || image->width <= 0 || image->height <= 0 || dest.w <= 0.f
@@ -388,6 +385,13 @@ void Graphics::drawImage(const ImageRef& image,
     auto cut = corners.isRounded()
                    ? RoundedRect {toLocal(corners.rect), corners.radii}
                    : RoundedRect {};
+
+    if (canvas != nullptr)
+    {
+        canvas->drawImage(
+            image, source, toLocal(dest), cut, {style.tint, style.mix, opacity});
+        return;
+    }
 
     recordClip();
 

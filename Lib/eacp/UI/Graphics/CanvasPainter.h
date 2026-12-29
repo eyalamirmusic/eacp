@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Render/Gradient.h"
+#include "../Render/ImageTexture.h"
 #include "../Render/Layer.h"
 #include "../Render/PathShape.h"
 #include "BlendMode.h"
@@ -59,6 +60,13 @@ public:
                    Point baselineLeft,
                    const Font& font,
                    const Color& colour);
+
+    // `source` in texels. Rounded corners cut it.
+    void drawImage(const ImageRef& image,
+                   const Rect& source,
+                   const Rect& destination,
+                   const RoundedRect& corners,
+                   const ImageStyle& style);
 
     void setBlendMode(BlendMode mode);
 
@@ -121,7 +129,7 @@ private:
     Layer layer;
 
     // What the canvas has yet to read.
-    Vector<std::shared_ptr<const GPU::Texture>> glyphAtlases;
+    Vector<std::shared_ptr<const GPU::Texture>> texturesInUse;
     std::optional<CanvasGPU::ComputeColorCanvas> canvas;
 
     Vector<Text::PlacedGlyph> glyphs;

@@ -327,7 +327,7 @@ bool CanvasPainter::ensureCanvas()
 void CanvasPainter::dropCanvas()
 {
     canvas.reset();
-    glyphAtlases.clear();
+    texturesInUse.clear();
 }
 
 void CanvasPainter::begin(const Rect& bounds,
@@ -370,7 +370,7 @@ void CanvasPainter::showIn(GPU::Frame& frame)
         canvas->drawInto(frame);
     }
 
-    glyphAtlases.clear();
+    texturesInUse.clear();
     layer.markRendered();
 }
 
@@ -673,9 +673,45 @@ void CanvasPainter::drawGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
         format == Text::GlyphFormat::Color ? drawAsTheyAre() : drawInColour();
 
     if (isDrawn)
-        glyphAtlases.addIfNotThere(atlas);
+        texturesInUse.addIfNotThere(atlas);
     else
         reportUnsupported("drawText");
+}
+
+void CanvasPainter::drawImage(const ImageRef& image,
+                              const Rect& source,
+                              const Rect& destination,
+                              const RoundedRect& corners,
+                              const ImageStyle& style)
+{
+    if (!canvas.has_value())
+        return;
+
+    const auto& [tint, mix, opacity] = style;
+    auto sampled = CanvasGPU::SampledImage {
+        .source = toCanvasRect(source),
+        .destination = {(double) destination.x * scale + phase.x,
+                        (double) destination.y * scale + phase.y,
+                        (double) destination.w * scale,
+                        (double) destination.h * scale},
+        .tint = {tint.r, tint.g, tint.b, tint.a * opacity},
+        .mix = {mix.r, mix.g, mix.b, mix.a}};
+
+    if (corners.isRounded())
+    {
+        canvas->save();
+        reduceClip(corners);
+    }
+
+    auto isDrawn = canvas->drawSampled(image->texture, sampled);
+
+    if (corners.isRounded())
+        canvas->restore();
+
+    if (isDrawn)
+        texturesInUse.addIfNotThere({image, &image->texture});
+    else
+        reportUnsupported("drawImage");
 }
 
 void CanvasPainter::setBlendMode(BlendMode mode)

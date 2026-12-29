@@ -4,6 +4,7 @@
 #include <eacp/GPU/GPU.h>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 namespace eacp::CanvasGPU
@@ -83,10 +84,27 @@ private:
     std::int64_t coverageWords = 0;
 };
 
-// Copies the texels of a MaskPlan's pieces to its coverage words, packed red in the
-// low byte and cut to `texelBits`: one thread per texel, its piece found by a binary
-// search over the records.
-struct MaskCopyKernel final : GPU::ComputeProgram
+// Writes a word for each texel of a MaskPlan's pieces to its coverage words: one
+// thread per texel, its piece found by a binary search over the records.
+struct PieceKernelBase : GPU::ComputeProgram
+{
+    GPU::Uniform<GPU::UIntInputBuffer> records;
+    GPU::Uniform<GPU::UIntOutputBuffer> coverage;
+
+    GPU::Uniform<GPU::UInt> firstTexel;
+    GPU::Uniform<GPU::UInt> texelCount;
+    GPU::Uniform<GPU::UInt> recordBase;
+    GPU::Uniform<GPU::UInt> recordCount;
+
+protected:
+    using WordOfTexel =
+        std::function<GPU::UInt(const GPU::UInt& column, const GPU::UInt& row)>;
+
+    void definePieces(const WordOfTexel& wordOf);
+};
+
+// Copies the texels, packed red in the low byte and cut to `texelBits`.
+struct MaskCopyKernel final : PieceKernelBase
 {
     static constexpr unsigned redAlone = 0xffu;
     static constexpr unsigned everyChannel = 0xffffffffu;
@@ -96,13 +114,6 @@ struct MaskCopyKernel final : GPU::ComputeProgram
     void define() override;
 
     GPU::Uniform<GPU::Texture2D> masks;
-    GPU::Uniform<GPU::UIntInputBuffer> records;
-    GPU::Uniform<GPU::UIntOutputBuffer> coverage;
-
-    GPU::Uniform<GPU::UInt> firstTexel;
-    GPU::Uniform<GPU::UInt> texelCount;
-    GPU::Uniform<GPU::UInt> recordBase;
-    GPU::Uniform<GPU::UInt> recordCount;
     GPU::Uniform<GPU::UInt> texelBits;
 
     EACP_SHADER(masks,
@@ -113,5 +124,46 @@ struct MaskCopyKernel final : GPU::ComputeProgram
                 recordBase,
                 recordCount,
                 texelBits)
+};
+
+// How the pixels of an image's box sample its texture: the texture coordinates of the
+// first pixel's centre, the step to the next, and the mip level of them all.
+struct PixelSampling
+{
+    Array<float, 2> firstUV {};
+    Array<float, 2> step {};
+    float level = 0.f;
+    Array<float, 4> tint {};
+    Array<float, 4> mix {};
+};
+
+// Samples a texture once a pixel, the pieces' texels being pixels of the image's box,
+// and writes straight alpha, red in the low byte.
+struct TextureSampleKernel final : PieceKernelBase
+{
+    TextureSampleKernel();
+
+    void define() override;
+    void setSampling(const PixelSampling& sampling);
+
+    GPU::Uniform<GPU::Texture2D> image;
+    GPU::Uniform<GPU::Float2> firstUV;
+    GPU::Uniform<GPU::Float2> uvStep;
+    GPU::Uniform<GPU::Float> level;
+    GPU::Uniform<GPU::Float4> tint;
+    GPU::Uniform<GPU::Float4> mixColour;
+
+    EACP_SHADER(image,
+                records,
+                coverage,
+                firstTexel,
+                texelCount,
+                recordBase,
+                recordCount,
+                firstUV,
+                uvStep,
+                level,
+                tint,
+                mixColour)
 };
 } // namespace eacp::CanvasGPU

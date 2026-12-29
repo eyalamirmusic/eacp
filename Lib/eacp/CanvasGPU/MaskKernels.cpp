@@ -162,16 +162,11 @@ void MaskPlan::addRecords(Vector<std::uint32_t>& words,
     }
 }
 
-MaskCopyKernel::MaskCopyKernel()
-{
-    compile();
-}
-
-void MaskCopyKernel::define()
+void PieceKernelBase::definePieces(const WordOfTexel& wordOf)
 {
     auto thread = var(threadId() + firstTexel);
 
-    auto copyTexel = [&]
+    auto writeTexel = [&]
     {
         auto wordsPerRecord = (unsigned) MaskPlan::recordWords;
         auto low = var(0u);
@@ -195,12 +190,57 @@ void MaskCopyKernel::define()
         auto width = var(field(1u));
         auto x = var(texel.get() % width.get());
         auto y = var(texel.get() / width.get());
-        auto value = fetch(
-            masks, int2(toInt(field(2u) + x.get()), toInt(field(3u) + y.get())));
+        auto column = var(field(2u) + x.get());
+        auto row = var(field(3u) + y.get());
         write(coverage,
               field(4u) + y.get() * field(5u) + x.get(),
-              packUnorm8x4(value) & texelBits);
+              wordOf(column.get(), row.get()));
     };
-    ifThen(thread.get() < texelCount, copyTexel);
+    ifThen(thread.get() < texelCount, writeTexel);
+}
+
+MaskCopyKernel::MaskCopyKernel()
+{
+    compile();
+}
+
+void MaskCopyKernel::define()
+{
+    auto copied = [&](const UInt& column, const UInt& row)
+    {
+        auto value = fetch(masks, int2(toInt(column), toInt(row)));
+        return packUnorm8x4(value) & texelBits;
+    };
+    definePieces(copied);
+}
+
+TextureSampleKernel::TextureSampleKernel()
+{
+    image.sampling = {TextureFilter::Linear, TextureAddressMode::Clamp};
+    compile();
+}
+
+void TextureSampleKernel::define()
+{
+    auto sampled = [&](const UInt& column, const UInt& row)
+    {
+        auto pixel = float2(toFloat(column), toFloat(row));
+        auto uv = var(clamp(firstUV + pixel * uvStep, 0.f, 1.f));
+        auto tinted = var(sampleLevel(image, uv.get(), level) * tint);
+        auto colour = var(mix(tinted.get().xyz(), mixColour.xyz(), mixColour.w()));
+        auto straight = float4(
+            colour.get().x(), colour.get().y(), colour.get().z(), tinted.get().w());
+        return packUnorm8x4(clamp(straight, 0.f, 1.f));
+    };
+    definePieces(sampled);
+}
+
+void TextureSampleKernel::setSampling(const PixelSampling& sampling)
+{
+    firstUV = sampling.firstUV;
+    uvStep = sampling.step;
+    level = sampling.level;
+    tint = sampling.tint;
+    mixColour = sampling.mix;
 }
 } // namespace eacp::CanvasGPU

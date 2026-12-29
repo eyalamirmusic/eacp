@@ -382,15 +382,11 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
     auto layer = Layer {fixture.content};
     auto everywhere = Rect {0.f, 0.f, 40.f, 30.f};
 
-    auto picture = fixture.host.getImageCache().get(fixture.render());
-    fixture.content.repaint();
-
     fixture.content.draw = [&](UI::Graphics& g)
     {
         g.setColour(red);
         g.drawShadow({everywhere, 4.f});
         g.drawLayer(layer);
-        g.drawImage(picture, everywhere);
     };
 
     auto image = fixture.render();
@@ -401,7 +397,7 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
     { return !Testing::isNearColor(c, Color::white()); };
     check(Testing::countPixels(image, isInked) == 0);
 
-    for (auto* call: {"drawShadow", "drawLayer", "drawImage"})
+    for (auto* call: {"drawShadow", "drawLayer"})
         check(log.count(Strings::concat("Graphics::", call, " is not supported"))
                   == 1,
               call);

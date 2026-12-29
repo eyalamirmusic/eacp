@@ -24,6 +24,7 @@ struct PreparedGradient;
 struct CasterPixels;
 struct ImagePlan;
 class MaskPlan;
+struct MaskPiece;
 
 // Texels of a texture and the canvas pixel, counted from the top left, that the
 // first of them covers.
@@ -35,6 +36,17 @@ struct MaskPlacement
     int height = 0;
     int left = 0;
     int top = 0;
+};
+
+// Texels of a texture stretched over a rectangle of the canvas, both counted from the
+// top left. A negative source width or height mirrors. `tint` multiplies every texel,
+// alpha included; `mix` then pulls its colour towards mix's own by mix's alpha.
+struct SampledImage
+{
+    Canvas::Rect source;
+    Canvas::Rect destination;
+    Array<float, 4> tint {1.f, 1.f, 1.f, 1.f};
+    Array<float, 4> mix {0.f, 0.f, 0.f, 0.f};
 };
 
 enum class Backend
@@ -389,13 +401,17 @@ private:
     void drawTexels(const GPU::Texture& texture,
                     const Vector<MaskPlacement>& texels,
                     const Paint& how);
-    void drawPieces(const GPU::Texture& texture,
-                    const Vector<MaskPlacement>& masks,
+    void drawSampled(const GPU::Texture& texture,
+                     const SampledImage& image,
+                     const Paint& how);
+    PaintCall imagePaint(const Paint& how, const Canvas::PixelBox& box);
+    // The target's part that the clip's box leaves.
+    Canvas::PixelBox drawableBox() const;
+    void drawPieces(const PaintCall& copy,
+                    const Vector<MaskPiece>& pieces,
                     const PaintCall& paint,
                     bool sharesWindows);
-    void enqueuePieces(const GPU::Texture& texture,
-                       MaskPlan& plan,
-                       const PaintCall& how);
+    void enqueuePieces(PaintCall copy, MaskPlan& plan, const PaintCall& how);
     unsigned clipRuleFor(bool coverageIsBox) const;
     // Coverage counted from the corner of `box`, its rows from the bottom in
     // [fromRow, toRow) alone.
@@ -547,6 +563,13 @@ public:
     // shadow. Refuses and reads the texture as fillMasks does.
     [[nodiscard]] bool drawTexels(const GPU::Texture& texture,
                                   const Vector<MaskPlacement>& texels);
+
+    // Draws an image as a textured quad: filtered between texels and mip levels, clamped
+    // at the texture's edges, on each pixel whose centre it covers. A rectangle or
+    // colour that is not finite, or an empty destination, draws nothing. Otherwise as
+    // drawTexels.
+    [[nodiscard]] bool drawSampled(const GPU::Texture& texture,
+                                   const SampledImage& image);
 
     // CGContextDrawLinearGradient and CGContextDrawRadialGradient as
     // ColorCanvas draws them. A refused gradient (GradientKernels.h,

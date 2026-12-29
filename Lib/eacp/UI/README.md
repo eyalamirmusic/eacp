@@ -249,10 +249,10 @@ every other component stay on the normal renderer, in their usual order.
 
 - `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
   `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
-  `drawText`, `reduceClipRegion`, `reduceClipToShape`, `setBlendMode`, `translate` and the
+  `drawText`, `drawImage`, `reduceClipRegion`, `reduceClipToShape`, `setBlendMode`, `translate` and the
   state stack draw or apply; measuring, fonts and queries answer as usual, and
-  `paintOver` has nothing to do, since the canvas draws in call order. Any other
-  drawing call is logged by name, once per component, and draws nothing.
+  `paintOver` has nothing to do, since the canvas draws in call order. `drawLayer`
+  and `drawShadow` are logged by name, once per component, and draw nothing.
 - Every fill takes the gradient, linear or radial, blend mode included, with the
   normal renderer's rules for stops, placement and degenerate gradients. The
   canvas dithers it, in steps of about a device pixel along its length, and a
@@ -295,6 +295,11 @@ every other component stay on the normal renderer, in their usual order.
   renderer draws those between two fills over the text beside them. In a component
   placed at other than an eighth of a device pixel, a glyph can take the neighbouring
   subpixel position. A string whose glyphs overflow the largest atlas is still drawn whole.
+- An image is filtered between texels and mip levels as the normal renderer filters
+  it, with its tint, mix and opacity, and takes the blend mode in force but not the
+  gradient. It covers whole pixels, those whose centres it holds, as there without
+  multisampling. Its rounded corners cut as a rounded clip does, by exact area. A
+  rectangle or colour with a NaN or infinite part draws nothing.
 - Every nested rounded or shaped clip applies, not two at most, a large shape
   cuts by its path and not its bounds, and one corner rounded past the middle of
   its box is drawn whole. `reduceClipToShape` with an empty shape, or one with a

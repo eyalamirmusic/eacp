@@ -47,8 +47,10 @@ bool hasColourGlyphs()
     return found;
 }
 
+using ToleranceOf = std::function<int(Text::GlyphEngine, float scale)>;
+
 void checkSameText(const Draw& draw,
-                   int tolerance = routeTolerance,
+                   const ToleranceOf& toleranceOf,
                    const Rect& bounds = textBounds)
 {
     for (auto engine: {Text::GlyphEngine::Platform, Text::GlyphEngine::Canvas})
@@ -56,7 +58,7 @@ void checkSameText(const Draw& draw,
         for (auto scale: {1.f, 2.f})
         {
             auto difference = routeDifference(draw, scale, bounds, engine);
-            check(difference <= tolerance,
+            check(difference <= toleranceOf(engine, scale),
                   Strings::concat("engine ",
                                   std::to_string((int) engine),
                                   " at scale ",
@@ -65,6 +67,25 @@ void checkSameText(const Draw& draw,
                                   std::to_string(difference)));
         }
     }
+}
+
+void checkSameText(const Draw& draw,
+                   int tolerance = routeTolerance,
+                   const Rect& bounds = textBounds)
+{
+    auto sameForAll = [tolerance](Text::GlyphEngine, float) { return tolerance; };
+    checkSameText(draw, sameForAll, bounds);
+}
+
+// The edges of two glyphs share a pixel in the Windows fonts here, a translucent
+// fill over another though the text is opaque. The two renderers can round such a
+// pixel in opposite directions, seen with each engine at one scale only.
+int crossingEdgesTolerance(Text::GlyphEngine engine, float scale)
+{
+    auto crossingScale = engine == Text::GlyphEngine::Canvas ? 1.f : 2.f;
+    auto edgesCross = Platform::isWindows() && scale == crossingScale;
+
+    return edgesCross ? overlappingTranslucentTolerance : routeTolerance;
 }
 
 // Every glyph of `points` in turn at one place, each a string of its own.
@@ -123,7 +144,7 @@ auto tTones = test("CanvasText/everyColourMatchesTheNormalRenderer") = []
         write(g);
     };
 
-    checkSameText(write);
+    checkSameText(write, crossingEdgesTolerance);
 
     // A glyph's edge is a translucent fill over the one below.
     checkSameText(writeOnAFill, overlappingTranslucentTolerance);
@@ -146,7 +167,8 @@ auto tFonts = test("CanvasText/fontsAndAreasMatchTheNormalRenderer") = []
             g.drawText("wide", {1.f, 20.f});
             g.setFont(fontOf(24.f));
             g.drawText("Ag", {0.f, 14.f, 60.f, 30.f}, Justification::Centred);
-        });
+        },
+        crossingEdgesTolerance);
 };
 
 auto tFractions = test("CanvasText/fractionalPlacesMatchTheNormalRenderer") = []
