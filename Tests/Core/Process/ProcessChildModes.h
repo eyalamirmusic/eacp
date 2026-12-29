@@ -18,6 +18,7 @@ constexpr auto printEnvironment = "printEnvironment";
 constexpr auto awaitStopRequest = "awaitStopRequest";
 constexpr auto sleepWhenReady = "sleepWhenReady";
 constexpr auto awaitStopRequestWithGrandchild = "awaitStopRequestWithGrandchild";
+constexpr auto runShellGrandchild = "runShellGrandchild";
 
 // awaitStopRequest prints this line once its stop handler is installed (with
 // "\r\n" after it on Windows, whose stdout is in text mode), then writes

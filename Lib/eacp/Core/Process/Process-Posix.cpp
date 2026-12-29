@@ -19,13 +19,23 @@ namespace eacp::Processes
 {
 namespace
 {
-void ignoreSigPipeOnce()
+using SignalHandler = void (*)(int);
+
+// Returns the handler SIGPIPE had before the first call.
+SignalHandler ignoreSigPipeOnce()
 {
-    [[maybe_unused]] static const auto ignored = []
-    {
-        std::signal(SIGPIPE, SIG_IGN);
-        return true;
-    }();
+    static const auto previousHandler = std::signal(SIGPIPE, SIG_IGN);
+    return previousHandler;
+}
+
+void startWithDefaultSigPipe(posix_spawnattr_t& attr, short& spawnFlags)
+{
+    auto signals = sigset_t {};
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGPIPE);
+
+    posix_spawnattr_setsigdefault(&attr, &signals);
+    spawnFlags |= POSIX_SPAWN_SETSIGDEF;
 }
 
 Vector<std::string> buildEnvironment(const Vector<EnvironmentVariable>& overrides)
@@ -310,6 +320,11 @@ private:
             spawnFlags |= POSIX_SPAWN_SETPGROUP;
             posix_spawnattr_setpgroup(&attr, 0);
         }
+
+        const auto sigPipeWasAlreadyIgnored = ignoreSigPipeOnce() == SIG_IGN;
+
+        if (!sigPipeWasAlreadyIgnored)
+            startWithDefaultSigPipe(attr, spawnFlags);
 
         posix_spawnattr_setflags(&attr, spawnFlags);
     }

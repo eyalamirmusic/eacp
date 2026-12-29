@@ -29,11 +29,13 @@ else ()
 endif ()
 
 # ProcessTests.cpp also drives POSIX commands (/bin/echo, pwd) and signals; the
-# Windows half runs the same options through cmd.exe.
+# Windows half runs the same options through cmd.exe. The signals a child
+# inherits as ignored are POSIX's alone, and set up through sh.
 if (WIN32)
     list(APPEND process_test_sources ProcessTests-Windows.cpp)
 else ()
-    list(APPEND process_test_sources ProcessTests.cpp)
+    list(APPEND process_test_sources
+            ProcessTests.cpp ProcessIgnoredSignalsTests-Posix.cpp)
 endif ()
 
 nano_add_executable(ProcessTests
