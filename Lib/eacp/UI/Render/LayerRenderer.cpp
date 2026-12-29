@@ -138,7 +138,7 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
         return;
 
     auto uv = layer.getContentUV();
-    auto placed = layer.placeOnPixels(destination, pixelScale);
+    auto [placed, transform] = layer.getPlacement(destination, pixelScale);
 
     program->screenSize = Array {logicalSize.x, logicalSize.y};
     program->destination = Array<float, 4> {placed.x, placed.y, placed.w, placed.h};
@@ -146,17 +146,9 @@ void LayerRenderer::draw(GPU::RenderPass& pass,
     program->opacity = layer.getOpacity();
     program->opaque = layer.opaque ? 1.f : 0.f;
 
-    const auto& placement = layer.getTransform();
-
     program->matrix =
-        Array<float, 4> {placement.a, placement.b, placement.c, placement.d};
-
-    auto inset = Point {destination.x - placed.x, destination.y - placed.y};
-    auto turnedInset = placement.apply(inset);
-
-    program->offset =
-        Array {placement.tx + inset.x - (turnedInset.x - placement.tx),
-               placement.ty + inset.y - (turnedInset.y - placement.ty)};
+        Array<float, 4> {transform.a, transform.b, transform.c, transform.d};
+    program->offset = Array {transform.tx, transform.ty};
 
     program->clip.set(clip, atlas.getOpaqueUV());
     program->content = layer.getTexture();

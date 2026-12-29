@@ -7,7 +7,7 @@
 #include <eacp/GPUWidgets/Path/AffineTransform.h>
 
 #include <functional>
-#include <optional>
+#include <memory>
 
 namespace eacp::UI
 {
@@ -112,6 +112,15 @@ private:
 
     bool ensureTexture(float scale, Point phase = {});
 
+    // `transform` is about the top left of `content`.
+    struct Placement
+    {
+        Rect content;
+        GPUWidgets::AffineTransform transform;
+    };
+
+    // Of a layer composited at `destination`.
+    Placement getPlacement(const Rect& destination, float pixelScale) const;
     Rect placeOnPixels(const Rect& destination, float pixelScale) const;
     void reportTooLarge(int width, int height);
 
@@ -124,7 +133,8 @@ private:
     float opacity = 1.f;
     GPUWidgets::AffineTransform transform;
 
-    std::optional<GPU::Texture> texture;
+    // Shared with a canvas that has drawn the layer but not submitted that yet.
+    std::shared_ptr<GPU::Texture> texture;
 
     int contentWidth = 0;
     int contentHeight = 0;

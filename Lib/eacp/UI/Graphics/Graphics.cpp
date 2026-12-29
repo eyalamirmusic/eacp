@@ -321,12 +321,17 @@ void Graphics::fillPath(const PathShape& shape)
 
 void Graphics::drawLayer(const Layer& layer)
 {
-    if (isRefusedByCanvas("drawLayer"))
+    auto target = toLocal(layer.getBounds());
+
+    if (canvas != nullptr)
+    {
+        canvas->drawLayer(layer, target);
         return;
+    }
 
     recordClip();
 
-    list.addLayer(layer, toLocal(layer.getBounds()));
+    list.addLayer(layer, target);
 }
 
 void Graphics::drawImage(const ImageRef& image, const Rect& dest, float opacity)

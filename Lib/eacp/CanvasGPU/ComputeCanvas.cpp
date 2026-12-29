@@ -4506,7 +4506,7 @@ namespace
 bool isPlainTexture(const GPU::Texture& texture, GPU::TextureFormat format)
 {
     return texture.isValid() && texture.kind() == GPU::TextureType::TwoD
-           && texture.sampleCount() <= 1 && texture.format() == format;
+           && texture.format() == format;
 }
 
 bool isColourTexture(const GPU::Texture& texture)

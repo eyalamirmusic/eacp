@@ -332,8 +332,11 @@ void CanvasPainter::dropCanvas()
 
 void CanvasPainter::begin(const Rect& bounds,
                           float scaleToUse,
-                          Text::GlyphEngine engine)
+                          Text::GlyphEngine engine,
+                          bool isWithinFrame)
 {
+    layersAreRendered = isWithinFrame;
+    hasSkippedLayers = false;
     scale = scaleToUse;
     layer.bounds = bounds;
     layer.renderedGlyphEngine = engine;
@@ -712,6 +715,48 @@ void CanvasPainter::drawImage(const ImageRef& image,
         texturesInUse.addIfNotThere({image, &image->texture});
     else
         reportUnsupported("drawImage");
+}
+
+void CanvasPainter::drawLayer(const Layer& drawn, const Rect& destination)
+{
+    if (!layersAreRendered)
+    {
+        hasSkippedLayers = true;
+        return;
+    }
+
+    if (!canvas.has_value() || drawn.isEmpty() || destination.w <= 0.f
+        || destination.h <= 0.f || drawn.getOpacity() <= 0.f)
+        return;
+
+    auto onCanvas = Rect {destination.x + phase.x / scale,
+                          destination.y + phase.y / scale,
+                          destination.w,
+                          destination.h};
+    auto [content, transform] = drawn.getPlacement(onCanvas, scale);
+    auto isUpright = transform.b == 0.f && transform.c == 0.f && transform.a >= 0.f
+                     && transform.d >= 0.f;
+
+    if (!isUpright)
+    {
+        reportUnsupported("drawLayer of a rotated, sheared or mirrored layer");
+        return;
+    }
+
+    auto sampled = CanvasGPU::SampledImage {
+        .source = toCanvasRect(drawn.getContentArea()),
+        .destination = {((double) content.x + transform.tx) * scale,
+                        ((double) content.y + transform.ty) * scale,
+                        (double) content.w * transform.a * scale,
+                        (double) content.h * transform.d * scale},
+        .tint = {1.f, 1.f, 1.f, drawn.getOpacity()},
+        .texelAlpha = drawn.opaque ? CanvasGPU::TexelAlpha::opaque
+                                   : CanvasGPU::TexelAlpha::premultiplied};
+
+    if (canvas->drawSampled(*drawn.texture, sampled))
+        texturesInUse.addIfNotThere(drawn.texture);
+    else
+        reportUnsupported("drawLayer");
 }
 
 void CanvasPainter::setBlendMode(BlendMode mode)

@@ -249,10 +249,12 @@ every other component stay on the normal renderer, in their usual order.
 
 - `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
   `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
-  `drawText`, `drawImage`, `reduceClipRegion`, `reduceClipToShape`, `setBlendMode`, `translate` and the
-  state stack draw or apply; measuring, fonts and queries answer as usual, and
-  `paintOver` has nothing to do, since the canvas draws in call order. `drawLayer`
-  and `drawShadow` are logged by name, once per component, and draw nothing.
+  `drawText`, `drawImage`, `drawLayer`, `reduceClipRegion`, `reduceClipToShape`,
+  `setBlendMode`, `translate` and the state stack draw or apply; measuring, fonts
+  and queries answer as usual, and `paintOver` has nothing to do, since the canvas
+  draws in call order. `drawShadow`, and `drawLayer` of a layer whose transform
+  rotates, shears or mirrors it, are logged by name, once per component, and draw
+  nothing.
 - Every fill takes the gradient, linear or radial, blend mode included, with the
   normal renderer's rules for stops, placement and degenerate gradients. The
   canvas dithers it, in steps of about a device pixel along its length, and a
@@ -300,6 +302,13 @@ every other component stay on the normal renderer, in their usual order.
   gradient. It covers whole pixels, those whose centres it holds, as there without
   multisampling. Its rounded corners cut as a rounded clip does, by exact area. A
   rectangle or colour with a NaN or infinite part draws nothing.
+- A layer is drawn as its texture, opacity and transform are when `paint` runs,
+  in the blend mode in force, on the pixels the normal renderer gives it. A later
+  change to any of them shows once the component is repainted, which the layer asks
+  for only of its owner, when its bounds or content are set or `setDirty` is called.
+  A paint ahead of the frame (`paintDirtyComponents`) that draws a layer runs again
+  in the frame, after the layers have rendered. Inside another layer's content, a
+  layer that renders after that one is missing or a frame old, on either renderer.
 - Every nested rounded or shaped clip applies, not two at most, a large shape
   cuts by its path and not its bounds, and one corner rounded past the middle of
   its box is drawn whole. `reduceClipToShape` with an empty shape, or one with a

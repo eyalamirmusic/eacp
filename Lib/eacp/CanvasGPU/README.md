@@ -377,6 +377,7 @@ if (!canvas.drawSampled(photo, image))
   `premultiplied`, as in a texture that was rendered to; or `opaque`, whose alpha is taken
   as 1 and colour as it is. The last two stay premultiplied throughout and are rounded to
   bytes of premultiplied alpha, a colour above its alpha cut to it.
+- A multisampled render target is read as its resolved picture.
 - `tint` and `mix` are straight colours for every kind, so an opacity is a tint of
   `{1, 1, 1, opacity}`. For premultiplied texels a tint alpha above 1 counts as 1.
 - The sampler clamps at the texture's edges, not the source's: at the edge of content

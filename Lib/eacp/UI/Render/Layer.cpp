@@ -206,7 +206,7 @@ void Layer::setDirty()
 
 Rect Layer::getContentUV() const
 {
-    if (!texture.has_value() || contentWidth <= 0 || contentHeight <= 0)
+    if (texture == nullptr || contentWidth <= 0 || contentHeight <= 0)
         return {};
 
     auto width = (float) texture->width();
@@ -240,9 +240,9 @@ bool Layer::ensureTexture(float scale, Point phase)
     renderedScale = scale;
     renderedPhase = phase;
 
-    auto fits = rendersFrame() ? texture.has_value() && texture->width() == width
+    auto fits = rendersFrame() ? texture != nullptr && texture->width() == width
                                      && texture->height() == height
-                               : texture.has_value() && texture->width() >= width
+                               : texture != nullptr && texture->width() >= width
                                      && texture->height() >= height;
 
     if (fits && texture->hasDepth() == wantsDepth()
@@ -259,7 +259,8 @@ bool Layer::ensureTexture(float scale, Point phase)
     descriptor.stencil = wantsStencil();
     descriptor.sampleCount = wantedSampleCount();
 
-    texture.emplace(GPU::Device::shared(), descriptor, nullptr);
+    texture =
+        std::make_shared<GPU::Texture>(GPU::Device::shared(), descriptor, nullptr);
 
     if (!texture->isValid())
     {
@@ -351,6 +352,14 @@ Rect Layer::placeOnPixels(const Rect& destination, float pixelScale) const
     auto top = std::round(destination.y * pixelScale - renderedPhase.y);
 
     return {left / pixelScale, top / pixelScale, width, height};
+}
+
+Layer::Placement Layer::getPlacement(const Rect& destination, float pixelScale) const
+{
+    auto placed = placeOnPixels(destination, pixelScale);
+    auto inset = Point {destination.x - placed.x, destination.y - placed.y};
+
+    return {placed, transform.about(inset)};
 }
 
 bool Layer::isResampled() const

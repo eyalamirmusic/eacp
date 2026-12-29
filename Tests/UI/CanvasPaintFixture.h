@@ -7,6 +7,7 @@
 #include <NanoTest/NanoTest.h>
 
 #include <functional>
+#include <string>
 
 // Components painted on a canvas and by the normal renderer, to compare.
 namespace CanvasPaintTests
@@ -27,6 +28,14 @@ constexpr auto routeTolerance = 1;
 // the source and then the sum, which here ends up to 1.4 from the exact colour; a
 // device that rounds the normal renderer's halves the other way makes that 2.
 constexpr auto overlappingTranslucentTolerance = 2;
+
+// SwiftShader moves a quad's corners to the nearest 1/16 of a pixel, so what the
+// normal renderer draws at another fraction lands up to 1/32 of a pixel off.
+inline bool isOnSwiftShader()
+{
+    auto name = Strings::toLower(GPU::Device::shared().name());
+    return name.find("swiftshader") != std::string::npos;
+}
 
 struct Painted final : Component
 {

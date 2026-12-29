@@ -565,7 +565,8 @@ void ComponentHost::recordOnCanvas(Component& component)
             pause.emplace(*frameBeingBuilt);
 
         renderer().setViewport({local.w, local.h}, backingScale());
-        painter.begin(local, backingScale(), glyphEngine);
+        painter.begin(
+            local, backingScale(), glyphEngine, frameBeingBuilt != nullptr);
 
         auto g = Graphics {
             component.paintList, gradientRamps(), renderer(), local, &painter};
@@ -586,7 +587,8 @@ void ComponentHost::updateCanvasLayer(Component& component, Point position)
     auto phase = PathShape::pixelPhaseOf(position, backingScale());
 
     auto isOutdated = painter.setPixelPhase(phase)
-                      || painter.getLayer().holdsGlyphsOfOtherEngine(glyphEngine);
+                      || painter.getLayer().holdsGlyphsOfOtherEngine(glyphEngine)
+                      || painter.lacksLayers();
 
     if (isOutdated && !component.selfDirty)
     {

@@ -379,14 +379,12 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
 
     auto log = Testing::LogCapture {};
     auto fixture = Fixture {[](UI::Graphics&) {}};
-    auto layer = Layer {fixture.content};
     auto everywhere = Rect {0.f, 0.f, 40.f, 30.f};
 
     fixture.content.draw = [&](UI::Graphics& g)
     {
         g.setColour(red);
         g.drawShadow({everywhere, 4.f});
-        g.drawLayer(layer);
     };
 
     auto image = fixture.render();
@@ -397,10 +395,7 @@ auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") =
     { return !Testing::isNearColor(c, Color::white()); };
     check(Testing::countPixels(image, isInked) == 0);
 
-    for (auto* call: {"drawShadow", "drawLayer"})
-        check(log.count(Strings::concat("Graphics::", call, " is not supported"))
-                  == 1,
-              call);
+    check(log.count("Graphics::drawShadow is not supported") == 1);
 };
 
 namespace
@@ -518,6 +513,7 @@ constexpr auto curvedEdges = 26;
 constexpr auto taperingEdges = 40;
 constexpr auto thinCapEdges = 40;
 constexpr auto fractionalCornerEdges = 64;
+constexpr auto swiftShaderFractionalCornerEdges = 68;
 constexpr auto underAPixelEdges = 75;
 
 // `radii` must fit the box.
@@ -790,7 +786,8 @@ auto tClips = test("CanvasPaint/clipsMatchTheNormalRenderer") = []
             g.reduceClipRegion(fractional);
             g.fillAll(Color::black());
         },
-        fractionalCornerEdges);
+        isOnSwiftShader() ? swiftShaderFractionalCornerEdges
+                          : fractionalCornerEdges);
 
     checkShape(
         "nested, with state and translate",

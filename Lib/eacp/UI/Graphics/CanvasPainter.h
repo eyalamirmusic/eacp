@@ -31,9 +31,15 @@ public:
     bool setPixelPhase(Point newPhase);
 
     // Starts from a clear canvas. Within a frame, both calls and the drawing
-    // between them belong inside one Frame::Pause.
-    void begin(const Rect& bounds, float scaleToUse, Text::GlyphEngine engine);
+    // between them belong inside one Frame::Pause. Outside one, layers have yet to
+    // render: they draw nothing and leave the canvas lacking them.
+    void begin(const Rect& bounds,
+               float scaleToUse,
+               Text::GlyphEngine engine,
+               bool isWithinFrame);
     void end();
+
+    bool lacksLayers() const { return hasSkippedLayers; }
 
     bool needsShowing() const;
 
@@ -67,6 +73,10 @@ public:
                    const Rect& destination,
                    const RoundedRect& corners,
                    const ImageStyle& style);
+
+    // As the texture holds it now. One that is rotated, sheared or mirrored is
+    // refused.
+    void drawLayer(const Layer& drawn, const Rect& destination);
 
     void setBlendMode(BlendMode mode);
 
@@ -139,6 +149,8 @@ private:
     int canvasHeight = 0;
     float scale = 1.f;
     Point phase;
+    bool layersAreRendered = false;
+    bool hasSkippedLayers = false;
 
     std::shared_ptr<const PlacedGradient> gradientInForce;
     Vector<std::shared_ptr<const PlacedGradient>> savedGradients;

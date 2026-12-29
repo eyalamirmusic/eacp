@@ -17,6 +17,9 @@ namespace
 // apply, once more than a fill's.
 constexpr auto imageTolerance = 2;
 
+// For sharp images at any fraction of a pixel.
+constexpr auto swiftShaderImageTolerance = 6;
+
 constexpr auto pictureWidth = 32;
 constexpr auto pictureHeight = 24;
 const auto wholePicture = Rect {0.f, 0.f, pictureWidth, pictureHeight};
@@ -142,6 +145,9 @@ void checkPicture(std::string_view name,
                   const Allowed& allowed = {})
 {
     auto pictures = Pictures {};
+    auto allowedWhole = isOnSwiftShader()
+                            ? std::max(allowed.whole, swiftShaderImageTolerance)
+                            : allowed.whole;
 
     for (const auto& image: {pictures.translucent, pictures.opaque})
     {
@@ -159,7 +165,7 @@ void checkPicture(std::string_view name,
                                 std::to_string(difference.whole),
                                 ", at cuts by ",
                                 std::to_string(difference.atCuts));
-            check(difference.whole <= allowed.whole, measured);
+            check(difference.whole <= allowedWhole, measured);
             check(difference.atCuts <= cornerTolerance, measured);
         }
     }
