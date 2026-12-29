@@ -8,7 +8,9 @@
 # `nightly`. Included by the script eacp_web_discover_tests generates, which
 # sets target, node, executable, listing, fixture, fixture_groups,
 # browser_fixture (the shared Chrome's, which a page entry requires),
-# case_groups, nightly_groups, run_prefix, cmake_command and discover_script.
+# case_groups, nightly_groups, run_prefix, cases_matching (when not empty, only
+# the cases matching it are registered, one entry each),
+# skip_regular_expression, cmake_command and discover_script.
 #
 # The cases are read from the listing file, which the build writes once the
 # suite is linked by running that script with -P and EACP_WEB_WRITE_TEST_LIST
@@ -62,6 +64,16 @@ else ()
     endif ()
 endif ()
 
+string(REPLACE "\n" ";" names "${listed}")
+
+if (NOT cases_matching STREQUAL "")
+    list(FILTER names INCLUDE REGEX "${cases_matching}")
+
+    if (NOT DEFINED failure AND NOT names)
+        set(failure "${target} has no case matching ${cases_matching}")
+    endif ()
+endif ()
+
 if (DEFINED failure)
     string(REPLACE ";" "," failure "${failure}")
     add_test("${target}.discovery" "${cmake_command}"
@@ -69,13 +81,12 @@ if (DEFINED failure)
     return()
 endif ()
 
-string(REPLACE "\n" ";" names "${listed}")
 set(entries "")
 
 foreach (name IN LISTS names)
     string(REGEX REPLACE "/.*" "" group "${name}")
 
-    if (group IN_LIST case_groups)
+    if (group IN_LIST case_groups OR NOT cases_matching STREQUAL "")
         list(APPEND entries "${name}")
     else ()
         list(APPEND entries "${group}")
@@ -106,6 +117,11 @@ foreach (entry IN LISTS entries)
 
     if (required)
         set_tests_properties("${entry}" PROPERTIES FIXTURES_REQUIRED "${required}")
+    endif ()
+
+    if (NOT skip_regular_expression STREQUAL "")
+        set_tests_properties("${entry}" PROPERTIES
+                SKIP_REGULAR_EXPRESSION "${skip_regular_expression}")
     endif ()
 
     if (nightly_groups STREQUAL "*" OR group IN_LIST nightly_groups)

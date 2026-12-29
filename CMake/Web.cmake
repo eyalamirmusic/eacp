@@ -128,7 +128,8 @@ endfunction()
 set(EACP_WEB_DISCOVER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/DiscoverTests.cmake"
         CACHE INTERNAL "eacp web test discovery")
 
-# eacp_web_discover_tests(<target>)
+# eacp_web_discover_tests(<target> [HEADLESS] [CASES_MATCHING <regex>]
+#         [SKIP_REGULAR_EXPRESSION <regex>])
 #
 # NanoTest registers a cross-compiled suite as one ctest entry, since it cannot
 # run the executable at build time. Through node ctest can, so this lists the
@@ -144,8 +145,13 @@ set(EACP_WEB_DISCOVER_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/Web/DiscoverTests.cmake"
 # required by every group matching the regular expression in its
 # EACP_WEB_TEST_FIXTURE_GROUPS property: how a suite gets a server that a wasm
 # program, which cannot listen, needs started beside it.
+#
+# CASES_MATCHING registers only the cases matching the regular expression, one
+# entry per case; SKIP_REGULAR_EXPRESSION is the ctest property of that name,
+# given to every entry.
 function(eacp_web_discover_tests target)
-    cmake_parse_arguments(DISCOVER "HEADLESS" "" "" ${ARGN})
+    cmake_parse_arguments(DISCOVER "HEADLESS"
+            "CASES_MATCHING;SKIP_REGULAR_EXPRESSION" "" ${ARGN})
     set(run_prefix "")
     set(browser_fixture "")
 
@@ -187,6 +193,8 @@ set(browser_fixture [==[${browser_fixture}]==])
 set(case_groups [==[${EACP_WEB_TEST_CASE_GROUPS}]==])
 set(nightly_groups [==[$<TARGET_PROPERTY:${target},EACP_WEB_NIGHTLY_GROUPS>]==])
 set(run_prefix [==[${run_prefix}]==])
+set(cases_matching [==[${DISCOVER_CASES_MATCHING}]==])
+set(skip_regular_expression [==[${DISCOVER_SKIP_REGULAR_EXPRESSION}]==])
 set(cmake_command [==[${CMAKE_COMMAND}]==])
 set(discover_script [==[${EACP_WEB_DISCOVER_SCRIPT}]==])
 include(\"\${discover_script}\")

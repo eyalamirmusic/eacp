@@ -1150,16 +1150,16 @@ callers need no special case:
 
 `Tests/` builds `CoreTests`, `NetworkTests`, `GPUCodegenTests`,
 `CpuComputeTests`, `MLGraphTests`, `ScriptHostTests`, `GraphicsTests`,
-`GPUWidgetsTests`, `UITests` and `SVGTests` (the device cases of
-`GPUWidgetsTests` and `UITests` stand down there) for
-the web, each
-linked with `eacp-core-nested-pump` and `-sNODERAWFS=1`, and runs them under
-node; `UITests` leaves out `ExitTests`, whose harness is a child process.
-`TextTests` and `SVGImageTests` draw through the GPU, so they run in headless
-Chrome as `GPUTests` does (below). The node-only link options are given per target, to the suites and
-`CpuComputeBench`, not to the whole `Tests/` directory, so an executable there
-that must also run in a page is not made node-only. What a platform without threads, processes or modules cannot run is left
-out of the source lists or self-skips: `ThreadTests`, `ThreadPoolTests` and
+`GPUWidgetsTests` and `SVGTests` for the web, each linked with
+`eacp-core-nested-pump` and `-sNODERAWFS=1`, and runs them under node, where
+the device cases of `GPUWidgetsTests` stand down. `TextTests`,
+`SVGImageTests`, `UITests` and `CanvasComputeTests` draw through the GPU, so
+they run in headless Chrome as `GPUTests` does (below); `UITests` leaves out
+`ExitTests`, whose harness is a child process. The node-only link options are
+given per target, to the node suites and `CpuComputeBench`, not to the whole
+`Tests/` directory, so an executable there that must also run in a page is not
+made node-only. What a platform without threads, processes or modules cannot
+run is left out of the source lists or self-skips: `ThreadTests`, `ThreadPoolTests` and
 `MutexTests` give way to `ThreadlessTests-Web.cpp`, which checks the refusing `Thread`, the
 zero-thread pool, its inline waits, a running task counting as a pool thread,
 groups destroyed from their own task or callback, and `runAsync` without a
@@ -1472,6 +1472,18 @@ for either. The shaping cases that name a family per platform use DejaVu's,
 the fallback case shapes Hebrew in DejaVu Sans Mono (which has none) rather
 than Han, and the weight case checks only regular against bold, the bundle
 having no light face.
+
+`UITests` is a page per group too, and its `UIDevice/thePageHasADevice` fails
+with no device, where the other device cases return early. Of
+`CanvasComputeTests` only the `Canvas/Compute/quick/` cases are registered, a
+page each (`eacp_web_discover_tests(... CASES_MATCHING <regex>)`); its device
+cases print the adapter's name, and `[SKIPPED]`, which ctest reports as
+skipped, with none. The cases that compare with recordings skip as well, a page
+having no file system to read them from:
+
+```bash
+ctest --test-dir build-web -R '^Canvas/Compute/quick/|^Canvas(Paint|Text|Image)$|^UIDevice$'
+```
 
 CI's web lane (`build-web` in `.github/workflows/build.yml`, Ubuntu,
 `Debug`) runs all of this, `GPUTests` on SwiftShader (see "The GPU"). Its

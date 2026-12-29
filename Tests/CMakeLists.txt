@@ -135,7 +135,7 @@ if (EMSCRIPTEN)
 
     foreach (suite CoreTests NetworkTests GPUCodegenTests CpuComputeTests
             MLGraphTests ScriptHostTests GraphicsTests ShareTests GPUWidgetsTests
-            UITests SVGTests)
+            SVGTests)
         if (TARGET ${suite})
             target_link_options(${suite} PRIVATE ${node_link_options})
             target_link_libraries(${suite} PRIVATE eacp-core-nested-pump)
@@ -145,7 +145,8 @@ if (EMSCRIPTEN)
     endforeach ()
 
     # Discovered by their own directories, into headless Chrome rather than node.
-    foreach (suite GPUTests GPUNoPumpTests TextTests SVGImageTests)
+    foreach (suite GPUTests GPUNoPumpTests TextTests SVGImageTests UITests
+            CanvasComputeTests)
         if (TARGET ${suite})
             list(APPEND web_suites ${suite})
         endif ()

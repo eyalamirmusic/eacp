@@ -59,4 +59,18 @@ if (TARGET eacp-canvas-gpu)
     target_compile_definitions(CanvasComputeTests PRIVATE
             EACP_CANVAS_REFERENCE_DIR="${EACP_CANVAS_REFERENCE_DIR}"
             EACP_CANVAS_HELDOUT_DIR="${EACP_CANVAS_HELDOUT_DIR}")
+
+    # The quick set in headless Chrome, as GPUTests runs, since node has no
+    # WebGPU. A page has no file system, so no recordings.
+    if (EMSCRIPTEN)
+        eacp_web_link_options(canvas_compute_web_link_options)
+        target_link_options(CanvasComputeTests PRIVATE
+                ${canvas_compute_web_link_options})
+        target_link_libraries(CanvasComputeTests PRIVATE eacp-core-nested-pump)
+        set_target_properties(CanvasComputeTests PROPERTIES
+                EACP_WEB_NESTED_PUMP TRUE)
+        eacp_web_discover_tests(CanvasComputeTests HEADLESS
+                CASES_MATCHING "^Canvas/Compute/quick/"
+                SKIP_REGULAR_EXPRESSION "\\[SKIPPED\\]")
+    endif ()
 endif ()

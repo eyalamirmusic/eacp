@@ -71,3 +71,15 @@ endif ()
 # ModuleShaderTests emits every shader this tier builds as GLSL and compiles it
 # with glslang wherever eacp-spirv is built. The helper comes from Tests/GPU.
 eacp_enable_glsl_compile_checks(UITests)
+
+# The device cases need WebGPU, so on the web the suite runs in headless Chrome
+# as GPUTests does, one page per group.
+if (EMSCRIPTEN)
+    target_sources(UITests PRIVATE DevicePresenceTests-Web.cpp)
+
+    eacp_web_link_options(ui_web_link_options)
+    target_link_options(UITests PRIVATE ${ui_web_link_options})
+    target_link_libraries(UITests PRIVATE eacp-core-nested-pump)
+    set_target_properties(UITests PROPERTIES EACP_WEB_NESTED_PUMP TRUE)
+    eacp_web_discover_tests(UITests HEADLESS)
+endif ()
