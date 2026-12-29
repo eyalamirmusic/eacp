@@ -1,21 +1,16 @@
 #pragma once
 
 #include "LaneMath.h"
-#include "NativeAtomics.h"
 #include "NativeKernel.h"
 
+#include <ESIMD/Atomics.h>
 #include <ESIMD/ESIMD.h>
+#include <ESIMD/Loops.h>
 #include <ESIMD/Vector.h>
 #include <ESIMD/VectorMath.h>
 
 #include <array>
 #include <type_traits>
-
-#if defined(__GNUC__) && !defined(__clang__)
-#define EACP_INLINE_CALLS [[gnu::flatten]]
-#else
-#define EACP_INLINE_CALLS
-#endif
 
 // For the sources of native kernels, whose target links ESIMD itself. Internal
 // linkage, since a kernel's file can be compiled for several instruction sets.
@@ -26,18 +21,24 @@ namespace
 using esimd::F32;
 using esimd::I32;
 using esimd::Mask;
-using esimd::select;
 using esimd::U32;
 using esimd::UniformDivisor;
+
+using esimd::forEachActiveLane;
+using esimd::forEachBlock;
+using esimd::forEachCoveringRegister;
+using esimd::forEachRegister;
+using esimd::fusedMultiplyAdd;
+using esimd::roundHalfAway;
+using esimd::roundUpToRegisters;
+using esimd::select;
 
 using LaneMath::clamp;
 using LaneMath::faceForward;
 using LaneMath::fract;
-using LaneMath::fusedMultiplyAdd;
 using LaneMath::inverseSqrt;
 using LaneMath::reflect;
 using LaneMath::refract;
-using LaneMath::roundHalfAway;
 using LaneMath::sign;
 using LaneMath::smoothstep;
 using LaneMath::squaredDifference;
@@ -45,22 +46,12 @@ using LaneMath::step;
 
 constexpr auto laneCount = static_cast<Word>(F32::lanes);
 
-// std::min and std::countr_zero with internal linkage (NativeAtomics.h).
+// std::min with internal linkage: baseline code could end up running a copy of the
+// standard library's that was compiled here for AVX2.
 template <typename T>
 constexpr T lesser(T a, T b)
 {
     return b < a ? b : a;
-}
-
-inline int lowestSetBit(unsigned bits)
-{
-#if defined(_MSC_VER) && !defined(__clang__)
-    auto index = 0ul;
-    _BitScanForward(&index, bits);
-    return static_cast<int>(index);
-#else
-    return __builtin_ctz(bits);
-#endif
 }
 
 struct ThreadRange
@@ -85,63 +76,6 @@ inline ThreadRange takeThreadRow(NativeGroupRange& groups,
     groups.begin += groupCount;
     return {static_cast<Word>(lesser(begin, extent)),
             static_cast<Word>(lesser(end, extent))};
-}
-
-// Calls body(thread, activeLanes) for every register of threads in order.
-template <typename Body>
-EACP_INLINE_CALLS void forEachRegister(ThreadRange threads, const Body& body)
-{
-    auto thread = threads.begin;
-
-#if defined(__clang__)
-    constexpr auto unrolledLength = 4 * laneCount;
-
-    for (; threads.end - thread >= unrolledLength; thread += unrolledLength)
-    {
-        body(thread, laneCount);
-        body(thread + laneCount, laneCount);
-        body(thread + 2 * laneCount, laneCount);
-        body(thread + 3 * laneCount, laneCount);
-    }
-
-    for (; thread < threads.end; thread += laneCount)
-        body(thread, lesser(threads.end - thread, laneCount));
-#else
-    for (; threads.end - thread >= laneCount; thread += laneCount)
-        body(thread, laneCount);
-
-    if (thread < threads.end)
-        body(thread, threads.end - thread);
-#endif
-}
-
-// Calls body(thread, activeThreads) for every block of threads in order.
-template <Word blockLength, typename Body>
-EACP_INLINE_CALLS void forEachBlock(ThreadRange threads, const Body& body)
-{
-    static_assert(blockLength % laneCount == 0);
-
-    for (auto thread = threads.begin; thread < threads.end;)
-    {
-        auto activeThreads = lesser(threads.end - thread, blockLength);
-        body(thread, activeThreads);
-        thread += activeThreads;
-    }
-}
-
-// Calls body(lane) with the first lane of each register of a block, the last one
-// possibly past the active threads in part.
-template <typename Body>
-void forEachBlockRegister(Word activeThreads, const Body& body)
-{
-    for (auto lane = Word {0}; lane < activeThreads; lane += laneCount)
-        body(lane);
-}
-
-// The lanes forEachBlockRegister covers.
-constexpr int wholeRegisters(Word activeThreads)
-{
-    return static_cast<int>((activeThreads + laneCount - 1) / laneCount * laneCount);
 }
 
 inline Word uniformWord(const NativeDispatch& dispatch, int word)
@@ -183,14 +117,6 @@ inline bool holdsAllLanes(NativeSlot slot, Word firstElement)
 inline Mask leadingLanes(Word activeLanes)
 {
     return Mask::firstLanes(static_cast<int>(activeLanes));
-}
-
-// Calls visit(lane) for each active lane in ascending order.
-template <typename Visit>
-void forEachActiveLane(Mask active, const Visit& visit)
-{
-    for (auto lanes = active.bits(); lanes != 0; lanes &= lanes - 1)
-        visit(lowestSetBit(lanes));
 }
 
 template <typename Vector>
@@ -420,8 +346,8 @@ Vector fromBits(U32 bits)
         return bits;
 }
 
-// Calls visit(word, lane), the word a pointer for NativeAtomics.h, for the element
-// at each active lane in ascending order, leaving out those past the slot.
+// Calls visit(word, lane), the word a pointer for esimd::relaxed, for the element at
+// each active lane in ascending order, leaving out those past the slot.
 template <typename Visit>
 void forEachAtomic(NativeSlot slot, U32 elements, Mask active, const Visit& visit)
 {
@@ -446,7 +372,8 @@ Vector atomicLoad(NativeSlot slot, U32 elements, Mask active)
     forEachAtomic(slot,
                   elements,
                   active,
-                  [&](Word* word, int lane) { values[lane] = loadRelaxed(word); });
+                  [&](Word* word, int lane)
+                  { values[lane] = esimd::relaxed::load(word); });
 
     return fromBits<Vector>(U32::load(values));
 }
@@ -460,7 +387,8 @@ void atomicStore(NativeSlot slot, U32 elements, Vector values, Mask active)
     forEachAtomic(slot,
                   elements,
                   active,
-                  [&](Word* word, int lane) { storeRelaxed(word, stored[lane]); });
+                  [&](Word* word, int lane)
+                  { esimd::relaxed::store(word, stored[lane]); });
 }
 
 // Lane k is what operation(word, operand) returns for the element at lane k of
@@ -489,37 +417,37 @@ Vector applyAtomic(NativeSlot slot,
 template <typename Vector>
 Vector atomicAdd(NativeSlot slot, U32 elements, Vector values, Mask active)
 {
-    return applyAtomic(slot, elements, values, active, fetchAdd);
+    return applyAtomic(slot, elements, values, active, esimd::relaxed::fetchAdd);
 }
 
 template <typename Vector>
 Vector atomicSub(NativeSlot slot, U32 elements, Vector values, Mask active)
 {
-    return applyAtomic(slot, elements, values, active, fetchSub);
+    return applyAtomic(slot, elements, values, active, esimd::relaxed::fetchSub);
 }
 
 template <typename Vector>
 Vector atomicAnd(NativeSlot slot, U32 elements, Vector values, Mask active)
 {
-    return applyAtomic(slot, elements, values, active, fetchAnd);
+    return applyAtomic(slot, elements, values, active, esimd::relaxed::fetchAnd);
 }
 
 template <typename Vector>
 Vector atomicOr(NativeSlot slot, U32 elements, Vector values, Mask active)
 {
-    return applyAtomic(slot, elements, values, active, fetchOr);
+    return applyAtomic(slot, elements, values, active, esimd::relaxed::fetchOr);
 }
 
 template <typename Vector>
 Vector atomicXor(NativeSlot slot, U32 elements, Vector values, Mask active)
 {
-    return applyAtomic(slot, elements, values, active, fetchXor);
+    return applyAtomic(slot, elements, values, active, esimd::relaxed::fetchXor);
 }
 
 template <typename Vector>
 Vector atomicExchange(NativeSlot slot, U32 elements, Vector values, Mask active)
 {
-    return applyAtomic(slot, elements, values, active, exchange);
+    return applyAtomic(slot, elements, values, active, esimd::relaxed::exchange);
 }
 
 // Writes the leading `activeLanes`; an element past the slot is dropped.
@@ -638,5 +566,3 @@ inline void scatterVector(NativeSlot slot,
 }
 } // namespace
 } // namespace eacp::GPU::CpuCompute::Native
-
-#undef EACP_INLINE_CALLS

@@ -1,10 +1,12 @@
 #pragma once
 
+#include <eacp/Core/Utils/Containers.h>
 #include <eacp/GPU/Codegen/ShaderGraph.h>
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace eacp::GPU::CpuCompute
 {
@@ -39,8 +41,22 @@ NativeKernelSource emitNativeKernel(const ShaderGraph& graph,
 std::optional<std::uint64_t> identifyNativeKernel(const ShaderGraph& graph,
                                                   const Plan& plan);
 
-// The same code named after its identity, and a NativeKernelRegistration of it.
-// Every name in the file is local to it, or to its target when the build compiles
-// it for more than one instruction set (NativeKernelTiers.h).
-NativeKernelSource emitRegisteredNativeKernel(const ShaderGraph& graph);
+struct ExportedNativeKernel
+{
+    NativeKernelSource source;
+
+    // As identifyNativeKernel gives it; meaningless when the source is not valid.
+    std::uint64_t identity = 0;
+};
+
+// The same code named after its identity, exporting a GeneratedKernel to the
+// registration file. For esimd_target_kernel_sources. `setName` is a C++
+// identifier no other target linked into the same binary uses.
+ExportedNativeKernel emitExportedNativeKernel(const ShaderGraph& graph,
+                                              std::string_view setName);
+
+// A source file with a NativeKernelRegistration of each kernel exported under
+// `setName`, to compile once, at the settings of the target holding them.
+std::string emitNativeKernelRegistrations(const Vector<std::uint64_t>& identities,
+                                          std::string_view setName);
 } // namespace eacp::GPU::CpuCompute

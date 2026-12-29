@@ -1,4 +1,5 @@
 #include "ExecutableKernels.h"
+#include "LibraryKernel.h"
 
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
 #include <eacp/GPU/Codegen/ShaderSets.h>
@@ -26,6 +27,7 @@ EACP_SHADER_SET()
     visit<PrecompiledKernels::ScaleKernel,
           PrecompiledKernels::SoftClipKernel,
           PrecompiledKernels::SineKernel,
+          PrecompiledKernels::SharedKernel,
           PrecompiledKernels::ArcsineKernel>();
     visit(recordTriangleShader().graph());
 }

@@ -6,6 +6,7 @@
 
 #include <ESIMD/KernelTiers.h>
 #include <ESIMD/Vector.h>
+#include <ESIMD/VectorMath.h>
 
 namespace eacp::GPU::CpuCompute::LaneRows
 {
@@ -176,7 +177,7 @@ void setFloatRows(LaneKernels& kernels)
     kernels.floor = map([](F32 a) { return F32::floor(a); });
     kernels.ceil = map([](F32 a) { return F32::ceil(a); });
     kernels.trunc = map([](F32 a) { return F32::trunc(a); });
-    kernels.round = map([](F32 a) { return LaneMath::roundHalfAway(a); });
+    kernels.round = map([](F32 a) { return esimd::roundHalfAway(a); });
     kernels.fract = map([](F32 a) { return LaneMath::fract(a); });
 
     kernels.addF = zip([](F32 a, F32 b) { return a + b; });
@@ -192,8 +193,8 @@ void setFloatRows(LaneKernels& kernels)
     kernels.mix = zip3([](F32 a, F32 b, F32 t) { return a + (b - a) * t; });
     kernels.smoothstep = zip3([](F32 edge0, F32 edge1, F32 x)
                               { return LaneMath::smoothstep(edge0, edge1, x); });
-    kernels.fusedMultiplyAdd = zip3([](F32 a, F32 b, F32 c)
-                                    { return LaneMath::fusedMultiplyAdd(a, b, c); });
+    kernels.fusedMultiplyAdd =
+        zip3([](F32 a, F32 b, F32 c) { return esimd::fusedMultiplyAdd(a, b, c); });
 
     kernels.addProduct = update([](F32 sum, F32 a, F32 b) { return sum + a * b; });
     kernels.subtractProduct =

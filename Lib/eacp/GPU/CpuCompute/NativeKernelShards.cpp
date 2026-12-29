@@ -15,6 +15,7 @@
 #include <exception>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace eacp::GPU::CpuCompute
 {
@@ -76,9 +77,11 @@ std::string describeRefusals(const NativeKernelShards& shards)
     return text;
 }
 
-void writeShards(const FilePath& directory, int shardCount)
+void writeShards(const FilePath& directory,
+                 int shardCount,
+                 const std::string& setName)
 {
-    auto shards = NativeKernelShards {};
+    auto shards = NativeKernelShards {setName};
     auto visitor =
         ShaderGraphVisitor {[&](const ShaderGraph& graph) { shards.add(graph); }};
 
@@ -90,6 +93,9 @@ void writeShards(const FilePath& directory, int shardCount)
     for (auto shard = 0; shard < shardCount; ++shard)
         writeIfChanged(directory / Strings::format("Kernels{}.cpp", shard),
                        sources[shard]);
+
+    writeIfChanged(directory / "KernelRegistrations.cpp",
+                   shards.registrationSource());
 
     auto report = directory / "InterpretedKernels.txt";
     writeIfChanged(report, describeRefusals(shards));
@@ -105,13 +111,18 @@ void writeShards(const FilePath& directory, int shardCount)
 }
 } // namespace
 
+NativeKernelShards::NativeKernelShards(std::string setNameToUse)
+    : setName(std::move(setNameToUse))
+{
+}
+
 void NativeKernelShards::add(const ShaderGraph& graph)
 {
     if (!graph.isCompute())
         return;
 
     auto name = describeKernel(graph);
-    auto source = emitRegisteredNativeKernel(graph);
+    auto [source, identity] = emitExportedNativeKernel(graph, setName);
 
     if (!source.isValid())
     {
@@ -119,10 +130,10 @@ void NativeKernelShards::add(const ShaderGraph& graph)
         return;
     }
 
-    auto known = std::ranges::find(kernels, source.text, &GeneratedKernel::text);
+    auto known = std::ranges::find(kernels, source.text, &ShardedKernel::text);
 
     if (known == kernels.end())
-        kernels.add({name, source.text});
+        kernels.add({name, source.text, identity});
     else
         known->name = std::min(known->name, name);
 }
@@ -144,7 +155,7 @@ Vector<std::string> NativeKernelShards::sources(int shardCount) const
     auto ordered = kernels;
     std::ranges::sort(ordered,
                       {},
-                      [](const GeneratedKernel& kernel)
+                      [](const ShardedKernel& kernel)
                       { return std::tie(kernel.name, kernel.text); });
 
     auto files = Vector<std::string> {};
@@ -156,10 +167,21 @@ Vector<std::string> NativeKernelShards::sources(int shardCount) const
     return files;
 }
 
+std::string NativeKernelShards::registrationSource() const
+{
+    auto identities = Vector<std::uint64_t> {};
+
+    for (const auto& kernel: kernels)
+        identities.add(kernel.identity);
+
+    return emitNativeKernelRegistrations(identities, setName);
+}
+
 int runNativeKernelGenerator(int argc, const char* const* argv)
 {
     auto directory = FilePath {};
     auto shardCount = 0;
+    auto setName = std::string {};
 
     auto cli = Args::Parser {"CpuKernelGenerator",
                              "Generates C++ for an app's compute kernels."};
@@ -168,6 +190,9 @@ int runNativeKernelGenerator(int argc, const char* const* argv)
         .required();
     cli.option("--shards", shardCount, "the number of C++ files")
         .hint("<count>")
+        .required();
+    cli.option("--set", setName, "a C++ name of the target's own for its kernels")
+        .hint("<identifier>")
         .required();
 
     if (auto code = cli.exitCodeFor(cli.parse(argc, argv)))
@@ -189,7 +214,7 @@ int runNativeKernelGenerator(int argc, const char* const* argv)
 
     try
     {
-        writeShards(directory, shardCount);
+        writeShards(directory, shardCount, setName);
         return 0;
     }
     catch (const std::exception& error)

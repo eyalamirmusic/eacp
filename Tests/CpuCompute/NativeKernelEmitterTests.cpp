@@ -392,11 +392,11 @@ int countOf(std::string_view text, std::string_view part)
 }
 
 // A kernel in blocks has a loop before, between and after its array calls.
-constexpr auto blockLoop = std::string_view {"forEachBlockRegister("};
+constexpr auto blockLoop = std::string_view {"forEachCoveringRegister("};
 
 bool usesBlocks(const NativeKernelSource& source)
 {
-    auto isInBlocks = Strings::contains(source.text, "forEachBlock<128>(threads,");
+    auto isInBlocks = Strings::contains(source.text, "forEachBlock<128>(");
     check(source.isValid(), source.reason);
     check(isInBlocks != Strings::contains(source.text, "forEachRegister("));
     check(isInBlocks == Strings::contains(source.text, blockLoop));

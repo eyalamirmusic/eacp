@@ -23,7 +23,8 @@ void nativeCrossfade(const NativeDispatch& dispatch, NativeGroupRange groups)
     {
         auto threads = takeThreadRow(groups, dispatch, groupWidth);
 
-        forEachRegister(threads,
+        forEachRegister(threads.begin,
+                        threads.end,
                         [&](Word thread, Word activeLanes)
                         {
                             auto toneAValue = loadLanes(toneA, thread);

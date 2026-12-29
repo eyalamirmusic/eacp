@@ -432,18 +432,34 @@ enum class RunLength
     Block
 };
 
+struct KernelExport
+{
+    std::uint64_t identity = 0;
+    std::string setName;
+};
+
+NativeSourceBlock describeKernelSet(std::string_view setName)
+{
+    auto text = NativeSourceBlock {0};
+    text.add("namespace eacp::GPU::CpuCompute::GeneratedKernelSets");
+    text.add("{");
+    text.add(Strings::format("struct {};", setName));
+    text.add("} // namespace eacp::GPU::CpuCompute::GeneratedKernelSets");
+    return text;
+}
+
 class NativeKernelEmitter
 {
 public:
     NativeKernelEmitter(const ShaderGraph& graphToRead,
                         const Plan& planToRead,
                         const NativeKernelName& nameToUse,
-                        std::optional<std::uint64_t> identityToRegister,
+                        const std::optional<KernelExport>& exportToAdd,
                         RunLength lengthToRun)
         : graph(graphToRead)
         , plan(planToRead)
         , name(nameToUse)
-        , registeredIdentity(identityToRegister)
+        , kernelExport(exportToAdd)
         , runLength(lengthToRun)
     {
     }
@@ -685,13 +701,14 @@ private:
     NativeSourceBlock describeStruct() const;
     NativeSourceBlock describeRun() const;
     NativeSourceBlock describeFunction() const;
-    NativeSourceBlock describeRegistration() const;
-    NativeSourceBlock assemble() const;
+    std::string exportName() const;
+    NativeSourceBlock describeExport() const;
+    NativeSourceBlock assemble(const std::optional<KernelExport>& exported) const;
 
     const ShaderGraph& graph;
     const Plan& plan;
     NativeKernelName name;
-    std::optional<std::uint64_t> registeredIdentity;
+    std::optional<KernelExport> kernelExport;
     RunLength runLength;
     NativeBlockNames blockNames;
 
@@ -756,15 +773,18 @@ NativeKernelSource NativeKernelEmitter::emit()
     if (isRefused())
         return {{}, reason};
 
-    auto file = assemble();
+    auto kernelAlone = assemble({});
 
-    if (!file.fitsColumns())
+    if (!kernelAlone.fitsColumns())
     {
         refuse("names this long or blocks this deep");
         return {{}, reason};
     }
 
-    return {file.text(), {}};
+    if (kernelExport)
+        return {assemble(kernelExport).text(), {}};
+
+    return {kernelAlone.text(), {}};
 }
 
 void NativeKernelEmitter::emitConstructor()
@@ -2498,13 +2518,16 @@ NativeSourceBlock NativeKernelEmitter::describeFunction() const
 
     if (isInBlocks())
     {
-        text.add(Strings::format("forEachBlock<{}>(threads,", nativeBlockLength));
+        text.add(
+            Strings::format("forEachBlock<{}>(threads.begin,", nativeBlockLength));
+        text.add("                  threads.end,");
         text.add("                  [&](Word thread, Word activeThreads)");
         text.add("                  { kernel.run(thread, activeThreads); });");
     }
     else
     {
-        text.add("forEachRegister(threads,");
+        text.add("forEachRegister(threads.begin,");
+        text.add("                threads.end,");
         text.add("                [&](Word thread, Word activeLanes)");
         text.add("                { kernel.run(thread, activeLanes); });");
     }
@@ -2515,25 +2538,53 @@ NativeSourceBlock NativeKernelEmitter::describeFunction() const
     return text;
 }
 
-NativeSourceBlock NativeKernelEmitter::describeRegistration() const
+std::string NativeKernelEmitter::exportName() const
 {
+    return Strings::capitalize(name.function) + "Export";
+}
+
+NativeSourceBlock NativeKernelEmitter::describeExport() const
+{
+    auto exportType =
+        Strings::format("{}::{}", name.enclosingNamespace, exportName());
+
+    auto function = NativeSourceBlock {0};
+    function.add(exportType);
+    function.add("    exportKernel(");
+    function.add(Strings::format("        KernelFor<{},", exportType));
+    function.add("                  ThisTier>) noexcept");
+    function.openBrace();
+    function.add(Strings::format(
+        "return {{&{}::{}}};", name.enclosingNamespace, name.function));
+    function.closeBrace();
+
     auto text = NativeSourceBlock {0};
-    text.add(Strings::format("EACP_REGISTER_NATIVE_KERNEL(0x{}ull, {})",
-                             Strings::formatHex(*registeredIdentity),
-                             name.function));
+    text.add("namespace esimd");
+    text.add("{");
+    text.append(function);
+    text.add("} // namespace esimd");
     return text;
 }
 
-NativeSourceBlock NativeKernelEmitter::assemble() const
+NativeSourceBlock
+    NativeKernelEmitter::assemble(const std::optional<KernelExport>& exported) const
 {
     auto file = NativeSourceBlock {0};
 
     file.add("// Generated from a compute kernel; do not edit.");
 
+    if (exported)
+        file.add("#include <eacp/GPU/CpuCompute/GeneratedKernel.h>");
+
     file.add("#include <eacp/GPU/CpuCompute/NativeKernelSupport.h>");
 
-    if (registeredIdentity)
-        file.add("#include <eacp/GPU/CpuCompute/NativeKernelTiers.h>");
+    if (exported)
+    {
+        file.separate();
+        file.add("#include <ESIMD/KernelTiers.h>");
+        file.separate();
+        file.append(describeKernelSet(exported->setName));
+    }
 
     file.separate();
     file.add(Strings::format("namespace {}", name.enclosingNamespace));
@@ -2547,11 +2598,17 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
     file.separate();
     file.append(describeRun());
 
-    if (registeredIdentity)
+    if (exported)
     {
         file.separate();
         file.append(describeFunction());
         file.add("} // namespace");
+        file.separate();
+        file.add(Strings::format("using {} =", exportName()));
+        file.add(Strings::format("    GeneratedKernel<GeneratedKernelSets::{},",
+                                 exported->setName));
+        file.add(Strings::format("                    0x{}ull>;",
+                                 Strings::formatHex(exported->identity)));
     }
     else
     {
@@ -2562,10 +2619,10 @@ NativeSourceBlock NativeKernelEmitter::assemble() const
 
     file.add(Strings::format("}} // namespace {}", name.enclosingNamespace));
 
-    if (registeredIdentity)
+    if (exported)
     {
         file.separate();
-        file.append(describeRegistration());
+        file.append(describeExport());
     }
 
     return file;
@@ -2575,16 +2632,13 @@ NativeKernelSource
     emitPlannedKernel(const ShaderGraph& graph,
                       const Plan& plan,
                       const NativeKernelName& name,
-                      std::optional<std::uint64_t> identityToRegister = {})
+                      const std::optional<KernelExport>& kernelExport = {})
 {
     if (graph.functionCount() > 0 || graph.usesRayQueries())
         return {{}, "the native kernel generator does not support a function call"};
 
     auto emit = [&](RunLength length)
-    {
-        return NativeKernelEmitter {graph, plan, name, identityToRegister, length}
-            .emit();
-    };
+    { return NativeKernelEmitter {graph, plan, name, kernelExport, length}.emit(); };
 
     if (runsInBlocks(graph, plan))
         if (auto source = emit(RunLength::Block); source.isValid())
@@ -2619,11 +2673,64 @@ std::optional<std::uint64_t> identifyNativeKernel(const ShaderGraph& graph,
     return Hashing::fnv1a64(source.text);
 }
 
-NativeKernelSource emitRegisteredNativeKernel(const ShaderGraph& graph)
+ExportedNativeKernel emitExportedNativeKernel(const ShaderGraph& graph,
+                                              std::string_view setName)
 {
     auto plan = Plan {graph};
-    auto identity = identifyNativeKernel(graph, plan);
-    auto name = getIdentityName(identity.value_or(0));
-    return emitPlannedKernel(graph, plan, name, identity);
+    auto identity = identifyNativeKernel(graph, plan).value_or(0);
+    auto kernelExport = KernelExport {identity, std::string {setName}};
+
+    return {emitPlannedKernel(graph, plan, getIdentityName(identity), kernelExport),
+            identity};
+}
+
+std::string emitNativeKernelRegistrations(const Vector<std::uint64_t>& identities,
+                                          std::string_view setName)
+{
+    auto file = NativeSourceBlock {0};
+    file.add("// Generated from compute kernels; do not edit.");
+
+    if (identities.empty())
+        return file.text();
+
+    file.add("#include <eacp/GPU/CpuCompute/GeneratedKernel.h>");
+    file.add("#include <eacp/GPU/CpuCompute/NativeKernelRegistry.h>");
+    file.separate();
+    file.add("#include <ESIMD/KernelTiers.h>");
+    file.separate();
+    file.append(describeKernelSet(setName));
+    file.separate();
+    file.add("namespace eacp::GPU::CpuCompute::Generated");
+    file.add("{");
+    file.add("namespace");
+    file.add("{");
+    file.add("template <std::uint64_t identity>");
+    file.add("NativeKernelRegistration registerKernel()");
+    file.openBrace();
+    file.add("auto kernels = esimd::exportKernels<");
+    file.add(Strings::format(
+        "    GeneratedKernel<GeneratedKernelSets::{}, identity>>();", setName));
+    file.separate();
+    file.add("return {identity,");
+    file.add("        NativeKernelTiers {kernels.baseline().function,");
+    file.add("                           kernels.widest().function}};");
+    file.closeBrace();
+    file.separate();
+
+    auto ordered = identities;
+    std::ranges::sort(ordered);
+
+    for (auto identity: ordered)
+    {
+        file.add(Strings::format("const auto {}Registration =",
+                                 getIdentityName(identity).function));
+        file.add(Strings::format("    registerKernel<0x{}ull>();",
+                                 Strings::formatHex(identity)));
+    }
+
+    file.add("} // namespace");
+    file.add("} // namespace eacp::GPU::CpuCompute::Generated");
+
+    return file.text();
 }
 } // namespace eacp::GPU::CpuCompute
