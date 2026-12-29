@@ -73,6 +73,10 @@ public:
 
     int droppedAudioFrames() const;
 
+    // GpuDirect frames captured but missing from the file after a GPU or writer
+    // error. Final once stop() resolves.
+    int lostFrames() const;
+
 private:
     struct Native;
     Pimpl<Native> impl;

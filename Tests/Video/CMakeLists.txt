@@ -1,6 +1,13 @@
+set(video_apple_test_sources)
+
+if (APPLE)
+    list(APPEND video_apple_test_sources AsyncCaptureTests-Apple.mm)
+endif ()
+
 nano_add_executable(VideoTests
         NO_MAIN
         SOURCES
+            ${video_apple_test_sources}
             AudioTests.cpp
             EncoderPixelTests.cpp
             FrameImageTests.cpp

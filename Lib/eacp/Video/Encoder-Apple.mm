@@ -115,21 +115,27 @@ CMFormatDescriptionRef makeAudioFormat(const AudioSpec& spec)
     return format;
 }
 
-void waitForInput(AVAssetWriterInput* in, Time::MS timeout)
-{
-    auto deadline = Time::Deadline {timeout};
+constexpr auto longestAudioWait = Time::MS {200};
+constexpr auto writeRetryNanoseconds = 2 * NSEC_PER_MSEC;
 
-    while (![in isReadyForMoreMediaData] && !deadline.expired())
-        Time::sleepMS(1);
+CMTime videoTime(double seconds)
+{
+    return CMTimeMakeWithSeconds(seconds, 600);
 }
 } // namespace
 
-bool AppleEncoder::valid() const
+AppleMovie::AppleMovie(const WriterPatience& patienceToUse)
+    : patience(patienceToUse)
+    , writeQueue(dispatch_queue_create("eacp.video.write", DISPATCH_QUEUE_SERIAL))
 {
-    return writer && input && adaptor;
 }
 
-bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
+AppleMovie::~AppleMovie()
+{
+    dispatch_release(writeQueue);
+}
+
+bool AppleMovie::begin(const FilePath& path, const EncoderSpec& spec)
 {
     width = spec.video.width;
     height = spec.video.height;
@@ -190,28 +196,16 @@ bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
     writer = writerObject;
     input = in;
     adaptor = ad;
-
-    {
-        auto lock = Threads::ScopedLock {audioMutex};
-        audioInput = audioIn;
-        audioFormat = std::move(format);
-        audioSpec = spec.audio.value_or(AudioSpec {});
-    }
-
-    auto lock = Threads::ScopedLock {sessionMutex};
-    sessionStarted = false;
-    sessionEnd = kCMTimeInvalid;
+    pool.reset(CVPixelBufferPoolRetain(ad.pixelBufferPool));
+    audioInput = audioIn;
+    audioFormat = std::move(format);
+    audioSpec = spec.audio.value_or(AudioSpec {});
     frameDuration = CMTimeMake(1, std::max(spec.video.fps, 1));
 
     return true;
 }
 
-CVPixelBufferPoolRef AppleEncoder::pool() const
-{
-    return adaptor.get().pixelBufferPool;
-}
-
-void AppleEncoder::startSessionIfNeeded(CMTime pts)
+void AppleMovie::startSessionIfNeeded(CMTime pts)
 {
     auto lock = Threads::ScopedLock {sessionMutex};
 
@@ -222,7 +216,7 @@ void AppleEncoder::startSessionIfNeeded(CMTime pts)
     sessionStarted = true;
 }
 
-void AppleEncoder::extendSessionEnd(CMTime end)
+void AppleMovie::extendSessionEnd(CMTime end)
 {
     auto lock = Threads::ScopedLock {sessionMutex};
 
@@ -230,7 +224,7 @@ void AppleEncoder::extendSessionEnd(CMTime end)
         sessionEnd = end;
 }
 
-void AppleEncoder::endSession()
+void AppleMovie::endSession()
 {
     auto lock = Threads::ScopedLock {sessionMutex};
 
@@ -238,30 +232,63 @@ void AppleEncoder::endSession()
         [writer.get() endSessionAtSourceTime:sessionEnd];
 }
 
-void AppleEncoder::append(CVPixelBufferRef buffer, CMTime pts)
+bool AppleMovie::isWriting() const
 {
+    return [writer.get() status] == AVAssetWriterStatusWriting;
+}
+
+bool AppleMovie::isReadyForVideo() const
+{
+    return patience.allowsVideo() && [input.get() isReadyForMoreMediaData];
+}
+
+void AppleMovie::waitForInput(AVAssetWriterInput* in, Time::MS timeout) const
+{
+    auto deadline = Time::Deadline {timeout};
+
+    while (![in isReadyForMoreMediaData] && isWriting() && !deadline.expired())
+        Time::sleepMS(1);
+}
+
+AppleMovie::WriteResult AppleMovie::write(CVPixelBufferRef buffer, CMTime pts)
+{
+    auto lock = Threads::ScopedLock {videoMutex};
+
+    if (videoFinished || !isWriting())
+        return WriteResult::Refused;
+
     startSessionIfNeeded(pts);
 
-    if (![input.get() isReadyForMoreMediaData])
-        return;
+    if (!isReadyForVideo())
+        return WriteResult::NotReady;
 
-    if ([adaptor.get() appendPixelBuffer:buffer withPresentationTime:pts])
-        extendSessionEnd(CMTimeAdd(pts, frameDuration));
+    if (![adaptor.get() appendPixelBuffer:buffer withPresentationTime:pts])
+        return WriteResult::Refused;
+
+    extendSessionEnd(CMTimeAdd(pts, frameDuration));
+    return WriteResult::Written;
 }
 
-void AppleEncoder::waitUntilReady(Time::MS timeout)
+void AppleMovie::append(CVPixelBufferRef buffer, CMTime pts)
 {
-    if (input)
-        waitForInput(input.get(), timeout);
+    write(buffer, pts);
 }
 
-void AppleEncoder::appendImage(const Graphics::Image& image, double ptsSeconds)
+void AppleMovie::waitUntilReady(Time::MS timeout)
 {
-    auto* bufferPool = pool();
-    if (bufferPool == nullptr)
+    auto deadline = Time::Deadline {timeout};
+
+    while (!(isReadyForVideo() && hasRoomForCapture()) && isWriting()
+           && !deadline.expired())
+        Time::sleepMS(1);
+}
+
+void AppleMovie::appendImage(const Graphics::Image& image, double ptsSeconds)
+{
+    if (!pool)
         return;
 
-    auto buffer = encoderBufferFromPool(bufferPool);
+    auto buffer = encoderBufferFromPool(pool);
     if (!buffer)
         return;
 
@@ -272,20 +299,20 @@ void AppleEncoder::appendImage(const Graphics::Image& image, double ptsSeconds)
         compositeOverBlackBGRA(image, dst, width, height, dstStride);
     }
 
-    append(buffer, CMTimeMakeWithSeconds(ptsSeconds, 600));
+    append(buffer, videoTime(ptsSeconds));
 }
 
-bool AppleEncoder::acceptsAudio() const
+bool AppleMovie::acceptsAudio() const
 {
     auto lock = Threads::ScopedLock {audioMutex};
-    return audioInput && audioFormat;
+    return !finishing && audioInput && audioFormat;
 }
 
-void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
+void AppleMovie::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
 {
     auto lock = Threads::ScopedLock {audioMutex};
 
-    if (!audioInput || !audioFormat || !buffer.isValid())
+    if (finishing || !audioInput || !audioFormat || !buffer.isValid())
         return;
 
     auto channels = audioSpec.numChannels;
@@ -339,7 +366,7 @@ void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
 
     startSessionIfNeeded(pts);
 
-    waitForInput(audioInput.get(), Time::MS {200});
+    waitForInput(audioInput.get(), longestAudioWait);
 
     if (![audioInput.get() isReadyForMoreMediaData])
         return;
@@ -357,54 +384,323 @@ bool AppleEncoder::canCaptureNativeContent(Graphics::View& view,
     return probeBuffer && view.renderNativeContentToTarget(probeBuffer.get(), scale);
 }
 
-bool AppleEncoder::appendNativeContent(Graphics::View& view, float scale, double pts)
+AppleEncoder::~AppleEncoder()
 {
-    auto* bufferPool = pool();
-    if (bufferPool == nullptr)
+    if (auto current = currentMovie())
+        current->abandon();
+}
+
+std::shared_ptr<AppleMovie> AppleEncoder::currentMovie() const
+{
+    auto lock = Threads::ScopedLock {movieMutex};
+    return movie;
+}
+
+bool AppleEncoder::begin(const FilePath& path, const EncoderSpec& spec)
+{
+    auto next = std::make_shared<AppleMovie>(patience);
+
+    if (!next->begin(path, spec))
         return false;
 
-    auto buffer = encoderBufferFromPool(bufferPool);
-    if (!buffer)
-        return false;
+    if (auto previous = currentMovie())
+        previous->abandon();
 
-    auto captured = view.renderNativeContentToTarget(buffer.get(), scale);
-    if (captured)
-        append(buffer, CMTimeMakeWithSeconds(pts, 600));
+    auto lock = Threads::ScopedLock {movieMutex};
+    movie = std::move(next);
+    return true;
+}
 
-    return captured;
+void AppleEncoder::append(CVPixelBufferRef buffer, CMTime pts)
+{
+    if (auto current = currentMovie())
+        current->append(buffer, pts);
+}
+
+void AppleEncoder::appendImage(const Graphics::Image& image, double ptsSeconds)
+{
+    if (auto current = currentMovie())
+        current->appendImage(image, ptsSeconds);
+}
+
+void AppleEncoder::appendAudio(const AudioBuffer& buffer, double ptsSeconds)
+{
+    if (auto current = currentMovie())
+        current->appendAudio(buffer, ptsSeconds);
+}
+
+bool AppleEncoder::acceptsAudio() const
+{
+    auto current = currentMovie();
+    return current && current->acceptsAudio();
+}
+
+void AppleEncoder::waitUntilReady(Time::MS timeout)
+{
+    if (auto current = currentMovie())
+        current->waitUntilReady(timeout);
+}
+
+CaptureResult AppleEncoder::captureNativeContent(Graphics::View& view,
+                                                 float scale,
+                                                 double pts)
+{
+    if (auto current = currentMovie())
+        return current->captureNativeContent(view, scale, pts);
+
+    return CaptureResult::Unavailable;
+}
+
+int AppleEncoder::lostFrames() const
+{
+    auto current = currentMovie();
+    return current ? current->lostFrames() : 0;
 }
 
 Threads::Async<void> AppleEncoder::finish()
 {
+    if (auto current = currentMovie())
+        return current->finish();
+
     auto promise = Threads::AsyncPromise<void> {};
-    auto result = promise.get();
+    promise.resolve();
+    return promise.get();
+}
 
-    if (!writer)
+bool AppleMovie::hasRoomForCapture() const
+{
+    auto lock = Threads::ScopedLock {captureMutex};
+    return (int) captures.size() < maximumCapturesInFlight;
+}
+
+AppleMovie::CapturePtr AppleMovie::startCapture(double ptsSeconds)
+{
+    if (!pool)
+        return {};
+
+    auto capture = std::make_shared<Capture>();
+    capture->buffer = encoderBufferFromPool(pool);
+    capture->pts = videoTime(ptsSeconds);
+
+    if (!capture->buffer)
+        return {};
+
+    auto lock = Threads::ScopedLock {captureMutex};
+    captures.push_back(capture);
+    return capture;
+}
+
+void AppleMovie::removeCapture(const CapturePtr& capture)
+{
+    auto lock = Threads::ScopedLock {captureMutex};
+    std::erase(captures, capture);
+}
+
+CaptureResult AppleMovie::captureNativeContent(Graphics::View& view,
+                                               float scale,
+                                               double ptsSeconds)
+{
+    if (finishing || !isWriting())
+        return CaptureResult::Unavailable;
+
+    if (!hasRoomForCapture())
+        return CaptureResult::Busy;
+
+    auto capture = startCapture(ptsSeconds);
+
+    if (!capture)
+        return CaptureResult::Unavailable;
+
+    auto done = [movie = shared_from_this(), capture](bool succeeded)
+    { movie->captureCompleted(capture, succeeded); };
+
+    auto rendered =
+        view.renderNativeContentToTargetAsync(capture->buffer.get(), scale, done);
+
+    if (rendered == Graphics::NativeRenderResult::Submitted)
     {
-        promise.resolve();
-        return result;
+        startSessionIfNeeded(capture->pts);
+        return CaptureResult::Accepted;
     }
 
-    [input.get() markAsFinished];
+    removeCapture(capture);
 
+    return rendered == Graphics::NativeRenderResult::Busy
+               ? CaptureResult::Busy
+               : CaptureResult::Unavailable;
+}
+
+void AppleMovie::captureCompleted(const CapturePtr& capture, bool succeeded)
+{
     {
-        auto lock = Threads::ScopedLock {audioMutex};
-
-        if (audioInput)
-            [audioInput.get() markAsFinished];
-
-        // The writer keeps its own retain on the input until it finishes.
-        audioInput.release();
-        audioFormat.release();
+        auto lock = Threads::ScopedLock {captureMutex};
+        capture->state = succeeded ? CaptureState::Drawn : CaptureState::Failed;
     }
 
-    endSession();
+    scheduleWrites();
+}
 
-    [writer.get() finishWritingWithCompletionHandler:^{
-        Threads::callAsync([promise] { promise.resolve(); });
-    }];
+void AppleMovie::scheduleWrites()
+{
+    auto movie = shared_from_this();
+
+    dispatch_async(writeQueue, ^{
+        @autoreleasepool
+        {
+            movie->writeCompletedCaptures();
+        }
+    });
+}
+
+void AppleMovie::retryWritesLater()
+{
+    if (retryIsPending)
+        return;
+
+    retryIsPending = true;
+    auto movie = shared_from_this();
+
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW, writeRetryNanoseconds), writeQueue, ^{
+            @autoreleasepool
+            {
+                movie->retryIsPending = false;
+                movie->writeCompletedCaptures();
+            }
+        });
+}
+
+AppleMovie::CapturePtr AppleMovie::firstCompletedCapture() const
+{
+    auto lock = Threads::ScopedLock {captureMutex};
+
+    if (captures.empty() || captures.front()->state == CaptureState::Rendering)
+        return {};
+
+    return captures.front();
+}
+
+bool AppleMovie::isAbandoned() const
+{
+    auto lock = Threads::ScopedLock {captureMutex};
+    return abandoned;
+}
+
+bool AppleMovie::hasGivenUpOnWriter()
+{
+    if (!finishing)
+        return false;
+
+    if (!givingUpOnWriter)
+        givingUpOnWriter.emplace(patience.whenFinishing);
+
+    return givingUpOnWriter->expired();
+}
+
+// Only for a completed capture, whose state no longer changes.
+AppleMovie::WriteResult AppleMovie::writeCapture(const Capture& capture)
+{
+    if (capture.state == CaptureState::Failed || isAbandoned())
+        return WriteResult::Refused;
+
+    auto result = write(capture.buffer, capture.pts);
+
+    if (result == WriteResult::NotReady && hasGivenUpOnWriter())
+        return WriteResult::Refused;
 
     return result;
+}
+
+void AppleMovie::writeCompletedCaptures()
+{
+    while (auto capture = firstCompletedCapture())
+    {
+        auto result = writeCapture(*capture);
+
+        if (result == WriteResult::NotReady)
+        {
+            // An input can stay busy until the other has data or is finished.
+            if (finishing)
+                finishAudio();
+
+            retryWritesLater();
+            return;
+        }
+
+        if (result == WriteResult::Written)
+        {
+            ++writtenFrames;
+            givingUpOnWriter.reset();
+        }
+        else
+        {
+            ++lostFrameCount;
+        }
+
+        removeCapture(capture);
+    }
+
+    if (isReadyToClose())
+        close();
+}
+
+bool AppleMovie::isReadyToClose() const
+{
+    auto lock = Threads::ScopedLock {captureMutex};
+    return finishing && !closed && captures.empty();
+}
+
+void AppleMovie::abandon()
+{
+    auto lock = Threads::ScopedLock {captureMutex};
+    abandoned = !finishing;
+}
+
+Threads::Async<void> AppleMovie::finish()
+{
+    finishing = true;
+    scheduleWrites();
+    return finished.get();
+}
+
+void AppleMovie::finishAudio()
+{
+    auto lock = Threads::ScopedLock {audioMutex};
+
+    if (audioInput)
+        [audioInput.get() markAsFinished];
+
+    // The writer keeps its own retain on the input until it finishes.
+    audioInput.release();
+    audioFormat.release();
+}
+
+void AppleMovie::close()
+{
+    closed = true;
+
+    {
+        auto lock = Threads::ScopedLock {videoMutex};
+        [input.get() markAsFinished];
+        videoFinished = true;
+    }
+
+    finishAudio();
+    endSession();
+
+    auto movie = shared_from_this();
+
+    [writer.get() finishWritingWithCompletionHandler:^{
+        movie->countFramesOfFailedFile();
+        Threads::callAsync([promise = movie->finished] { promise.resolve(); });
+    }];
+}
+
+// After close(), when the write queue leaves writtenFrames alone.
+void AppleMovie::countFramesOfFailedFile()
+{
+    if ([writer.get() status] != AVAssetWriterStatusCompleted)
+        lostFrameCount += writtenFrames;
 }
 
 OwningPointer<Encoder> makeEncoder()

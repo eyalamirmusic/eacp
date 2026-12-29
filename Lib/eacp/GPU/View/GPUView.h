@@ -92,6 +92,11 @@ private:
 
     bool renderNativeContentToTarget(void* nativeTarget, float scale) final;
 
+    Graphics::NativeRenderResult renderNativeContentToTargetAsync(
+        void* nativeTarget,
+        float scale,
+        const std::function<void(bool)>& done) final;
+
     static GPUViewSettings defaultSettings();
     static int clampFramesInFlight(int count);
     static float clampRenderScale(float scale);

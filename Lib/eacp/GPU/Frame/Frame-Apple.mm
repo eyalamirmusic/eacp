@@ -7,9 +7,13 @@
 #include "../Device/Device.h"
 #include "../Device/MetalErrors-Apple.h"
 #include "../Timing/PassSamples-Apple.h"
+#include "FramesInFlight-Apple.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
+#include <eacp/Core/Threads/Mutex.h>
 #include <eacp/Core/Utils/Logging.h>
+
+#include <functional>
 
 namespace eacp::GPU
 {
@@ -136,6 +140,70 @@ void attachColor(MTLRenderPassColorAttachmentDescriptor* attachment,
     const auto& color = target.clearColor;
     attachment.clearColor = MTLClearColorMake(color.r, color.g, color.b, color.a);
 }
+
+// The command buffers of one Frame that does not wait. Reports once, and deletes
+// itself, when the frame has ended and every buffer is done.
+class UnwaitedWork
+{
+public:
+    explicit UnwaitedWork(const std::function<void(bool)>& onCompletedToUse)
+    {
+        auto lock = Threads::ScopedLock {sharedMutex()};
+        onCompleted = onCompletedToUse;
+    }
+
+    // Before `buffer` is committed.
+    void add(id<MTLCommandBuffer> buffer)
+    {
+        {
+            auto lock = Threads::ScopedLock {sharedMutex()};
+            ++unfinished;
+        }
+
+        auto* work = this;
+
+        [buffer addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+          work->partFinished(finished.status == MTLCommandBufferStatusCompleted);
+        }];
+    }
+
+    void frameEnded(bool succeeded) { partFinished(succeeded); }
+
+private:
+    ~UnwaitedWork() = default;
+
+    // Never destroyed: a buffer can finish while the process exits.
+    static Threads::Mutex& sharedMutex()
+    {
+        static auto& mutex = *new Threads::Mutex;
+        return mutex;
+    }
+
+    void partFinished(bool succeeded)
+    {
+        auto isLast = false;
+        auto allSucceeded = false;
+
+        {
+            auto lock = Threads::ScopedLock {sharedMutex()};
+            failed = failed || !succeeded;
+            allSucceeded = !failed;
+            isLast = --unfinished == 0;
+        }
+
+        if (!isLast)
+            return;
+
+        onCompleted(allSucceeded);
+        delete this;
+    }
+
+    std::function<void(bool)> onCompleted;
+    bool failed = false;
+
+    // The buffers still running, and the frame itself until it ends.
+    int unfinished = 1;
+};
 } // namespace
 
 struct Frame::Native
@@ -157,6 +225,9 @@ struct Frame::Native
     {
         if (target.colorTexture != nullptr)
             colorTexture.reset((__bridge NSObject<MTLTexture>*) target.colorTexture);
+
+        if (!target.waitsForCompletion)
+            unwaited = new UnwaitedWork {target.onCompleted};
 
         init(target.msaaTexture, target.depthTexture);
     }
@@ -219,6 +290,17 @@ struct Frame::Native
         return queries;
     }
 
+    void noteCommitted() const
+    {
+        auto buffer = (id<MTLCommandBuffer>) commandBuffer.get();
+        auto& frames = FramesInFlight::of(*device);
+
+        if (unwaited == nullptr)
+            frames.noteFrame(device->frameIndex(), buffer);
+        else
+            frames.noteUnwaitedFrame(device->frameIndex(), buffer);
+    }
+
     id<MTLTexture> storeTexture() const
     {
         if (auto d = drawable.get())
@@ -233,7 +315,19 @@ struct Frame::Native
     ObjC::Ptr<NSObject<MTLTexture>> depthTexture;
     ObjC::Ptr<NSObject<MTLCommandBuffer>> commandBuffer;
     Device* device = nullptr;
+
+    // Null for a frame that waits or presents. Owns itself; ended by ~Frame.
+    UnwaitedWork* unwaited = nullptr;
 };
+
+namespace
+{
+void beginFrameOn(Device& device)
+{
+    device.beginFrame();
+    FramesInFlight::of(device).waitToBegin(device.frameIndex());
+}
+} // namespace
 
 Frame::Frame(Device& device,
              void* drawable,
@@ -244,7 +338,7 @@ Frame::Frame(Device& device,
     , impl(device, drawable, msaaTexture, depthTexture)
     , scale(backingScaleToUse)
 {
-    device.beginFrame();
+    beginFrameOn(device);
 }
 
 Frame::Frame(Device& device, const OffscreenTarget& target, float backingScaleToUse)
@@ -252,7 +346,7 @@ Frame::Frame(Device& device, const OffscreenTarget& target, float backingScaleTo
     , impl(device, target)
     , scale(backingScaleToUse)
 {
-    device.beginFrame();
+    beginFrameOn(device);
 }
 
 Graphics::Point Frame::nativePixelSize() const
@@ -298,11 +392,17 @@ Frame::~Frame()
     auto target = impl->drawable.get();
 
     if (buffer == nil)
+    {
+        if (impl->unwaited != nullptr)
+            impl->unwaited->frameEnded(false);
+
         return;
+    }
 
     if (impl->device != nullptr)
     {
         impl->device->trackSubmittedWork((__bridge void*) buffer);
+        impl->noteCommitted();
 
         impl->device->frameTimer().endFrame((__bridge void*) buffer);
     }
@@ -315,6 +415,12 @@ Frame::~Frame()
             presentInTransaction(buffer, drawable);
         else
             presentAsynchronously(buffer, drawable);
+    }
+    else if (impl->unwaited != nullptr)
+    {
+        impl->unwaited->add(buffer);
+        [buffer commit];
+        impl->unwaited->frameEnded(true);
     }
     else
     {
@@ -332,6 +438,9 @@ void Frame::flush()
 
     if (impl->device != nullptr)
         impl->device->trackSubmittedWork((__bridge void*) buffer);
+
+    if (impl->unwaited != nullptr)
+        impl->unwaited->add(buffer);
 
     [buffer commit];
 

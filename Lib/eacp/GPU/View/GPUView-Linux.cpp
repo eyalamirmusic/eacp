@@ -1121,4 +1121,10 @@ bool GPUView::renderNativeContentToTarget(void*, float)
 {
     return false;
 }
+
+Graphics::NativeRenderResult GPUView::renderNativeContentToTargetAsync(
+    void*, float, const std::function<void(bool)>&)
+{
+    return Graphics::NativeRenderResult::Unavailable;
+}
 } // namespace eacp::GPU

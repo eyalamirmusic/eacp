@@ -23,9 +23,19 @@ bool Encoder::canCaptureNativeContent(Graphics::View&, float, int, int)
     return false;
 }
 
-bool Encoder::appendNativeContent(Graphics::View&, float, double)
+CaptureResult Encoder::captureNativeContent(Graphics::View&, float, double)
 {
-    return false;
+    return CaptureResult::Unavailable;
+}
+
+bool Encoder::appendNativeContent(Graphics::View& view, float scale, double pts)
+{
+    return captureNativeContent(view, scale, pts) == CaptureResult::Accepted;
+}
+
+int Encoder::lostFrames() const
+{
+    return 0;
 }
 
 } // namespace eacp::Video

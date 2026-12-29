@@ -5,6 +5,7 @@
 #include "ComputePass.h"
 #include "RenderPass.h"
 
+#include <functional>
 #include <span>
 #include <string_view>
 
@@ -69,12 +70,20 @@ struct ColorTarget
     int layerCount = 1;
 };
 
-// A Frame built from one commits and waits on destruction, and never presents.
+// A Frame built from one commits on destruction, and never presents.
 struct OffscreenTarget
 {
     void* colorTexture = nullptr;
     void* msaaTexture = nullptr;
     void* depthTexture = nullptr;
+
+    // Whether destroying the Frame blocks until the GPU is done. Only Metal can
+    // turn it off.
+    bool waitsForCompletion = true;
+
+    // Runs once, on any thread, when a Frame that does not wait is done; false
+    // after a GPU error.
+    std::function<void(bool succeeded)> onCompleted = [](bool) {};
 };
 
 struct FrameNesting
