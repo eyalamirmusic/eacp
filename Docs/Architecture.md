@@ -1118,6 +1118,9 @@ directly.
   for a wrapper that forwards the one it received (`wait()` then returns 128
   plus the signal if it ended the child). POSIX only: false on Windows. It takes
   the reap lock, so call it from a thread, never from a signal handler
+- Starting a `Process` ignores SIGPIPE in the launcher (POSIX). The child still
+  starts with the default SIGPIPE, unless it was ignored before the first
+  `Process`; every other ignored signal is inherited as it is
 - Tests: the `ProcessTests` binary (`Tests/Core/Process/`), whose own `main`
   runs it as a child in a mode (`--process-child echoInput`, ...) so the cases
   need no shell; `ProcessTests.cpp` (POSIX), `ProcessTests-Windows.cpp` (the

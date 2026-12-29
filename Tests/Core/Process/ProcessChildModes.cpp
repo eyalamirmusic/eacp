@@ -132,6 +132,14 @@ int sleepForSecondsOnceReady(const std::string& seconds)
     return sleepForSeconds(seconds);
 }
 
+int forwardShellGrandchild(const std::string& script)
+{
+    const auto result = eacp::Processes::run("sh", {"-c", script});
+    writeAndFlush(stdout, result.output);
+    writeAndFlush(stderr, result.errorOutput);
+    return result.exitCode;
+}
+
 struct ChildMode
 {
     std::string_view name;
@@ -148,6 +156,7 @@ constexpr ChildMode childModes[] = {
     {awaitStopRequest, writeMarkerOnStopRequest},
     {awaitStopRequestWithGrandchild, writeMarkersOnStopRequestWithGrandchild},
     {sleepWhenReady, sleepForSecondsOnceReady},
+    {runShellGrandchild, forwardShellGrandchild},
 };
 } // namespace
 
