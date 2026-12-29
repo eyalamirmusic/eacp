@@ -18,7 +18,19 @@ namespace
 constexpr auto imageTolerance = 2;
 
 // For sharp images at any fraction of a pixel.
-constexpr auto swiftShaderImageTolerance = 6;
+constexpr auto swiftShaderImageTolerance = 7;
+
+// For reduced images, whose mip level only the normal renderer leaves to the device.
+constexpr auto llvmpipeImageTolerance = 7;
+constexpr auto llvmpipePileTolerance = 6;
+
+int imageToleranceHere()
+{
+    if (isOnSwiftShader())
+        return swiftShaderImageTolerance;
+
+    return isOnLlvmpipe() ? llvmpipeImageTolerance : imageTolerance;
+}
 
 constexpr auto pictureWidth = 32;
 constexpr auto pictureHeight = 24;
@@ -145,9 +157,7 @@ void checkPicture(std::string_view name,
                   const Allowed& allowed = {})
 {
     auto pictures = Pictures {};
-    auto allowedWhole = isOnSwiftShader()
-                            ? std::max(allowed.whole, swiftShaderImageTolerance)
-                            : allowed.whole;
+    auto allowedWhole = std::max(allowed.whole, imageToleranceHere());
 
     for (const auto& image: {pictures.translucent, pictures.opaque})
     {
@@ -311,6 +321,7 @@ auto tOrder = test("CanvasImage/imagesTextAndShapesKeepTheirOrder") = []
     // For translucent pixels over each other, each of which can add to the rounding of
     // those below.
     constexpr auto pileTolerance = 3;
+    auto allowed = isOnLlvmpipe() ? llvmpipePileTolerance : pileTolerance;
 
     auto pictures = Pictures {};
     auto draw = [&](UI::Graphics& g)
@@ -331,7 +342,7 @@ auto tOrder = test("CanvasImage/imagesTextAndShapesKeepTheirOrder") = []
     for (auto scale: {1.f, 2.f})
     {
         auto difference = routeDifference(draw, scale, contentBounds);
-        check(difference <= pileTolerance, std::to_string(difference));
+        check(difference <= allowed, std::to_string(difference));
     }
 };
 

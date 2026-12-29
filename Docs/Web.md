@@ -1150,7 +1150,7 @@ callers need no special case:
 
 `Tests/` builds `CoreTests`, `NetworkTests`, `GPUCodegenTests`,
 `CpuComputeTests`, `MLGraphTests`, `ScriptHostTests`, `GraphicsTests`,
-`GPUWidgetsTests` and `SVGTests` for the web, each linked with
+`GPUWidgetsTests`, `SVGTests` and `CanvasTests` for the web, each linked with
 `eacp-core-nested-pump` and `-sNODERAWFS=1`, and runs them under node, where
 the device cases of `GPUWidgetsTests` stand down. `TextTests`,
 `SVGImageTests`, `UITests` and `CanvasComputeTests` draw through the GPU, so
@@ -1508,9 +1508,11 @@ yet been seen green on SwiftShader, so it stays out until it is.
 
 SwiftShader also moves a quad's corners to the nearest 1/16 of a pixel, so what
 is drawn at another fraction lands up to 1/32 of a pixel off: by up to 8 of 255
-at an edge. `CanvasImage` and `CanvasPaint` (`UITests`), which compare the normal
-renderer with the canvas, allow for it on that adapter alone (`isOnSwiftShader`
-in `Tests/UI/CanvasPaintFixture.h`).
+at an edge, and more in a layer scaled down, whose texels are closer together.
+`CanvasImage`, `CanvasLayer` and `CanvasPaint` (`UITests`), which compare the
+normal renderer with the canvas, allow for it on that adapter alone
+(`isOnSwiftShader` in `Tests/UI/CanvasPaintFixture.h`). The same snapping, done by
+hand in `LayerRenderer` on Metal, gives the same differences.
 
 ## Not there yet
 

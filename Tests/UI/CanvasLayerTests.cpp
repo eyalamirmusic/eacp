@@ -31,6 +31,10 @@ namespace
 // the canvas, once more than a fill's.
 constexpr auto layerTolerance = 2;
 
+// For layers whose edges land on a fraction of a pixel, and for one only scaled up.
+constexpr auto swiftShaderTransformTolerance = 11;
+constexpr auto swiftShaderScaleTolerance = 4;
+
 // The canvas takes the exact area a rounded corner covers of a pixel, the normal
 // renderer a distance from the pixel's centre.
 constexpr auto cutTolerance = 26;
@@ -209,7 +213,8 @@ using Change = std::function<void(SharedLayer&)>;
 void checkChange(
     std::string_view name,
     const Change& change,
-    const Change& setUp = [](SharedLayer&) {})
+    const Change& setUp = [](SharedLayer&) {},
+    int allowedOnceChanged = layerTolerance)
 {
     auto expected = SharedLayer {false};
     setUp(expected);
@@ -226,7 +231,10 @@ void checkChange(
     check(actual.drawer.paints == 1);
 
     change(actual);
-    checkDifference(after, actual.render(), Strings::concat(name, ", changed,"));
+    checkDifference(after,
+                    actual.render(),
+                    Strings::concat(name, ", changed,"),
+                    allowedOnceChanged);
     check(actual.drawer.paints == 2, Strings::concat(name, " repaints once"));
 
     actual.render();
@@ -320,6 +328,11 @@ auto tTransforms = test("CanvasLayer/movedAndScaledLayersLookTheSame") = []
 
     for (auto i = 0; i < transforms.size(); ++i)
     {
+        auto movesWholePixels = i == 0;
+        auto allowed = isOnSwiftShader() && !movesWholePixels
+                           ? swiftShaderTransformTolerance
+                           : layerTolerance;
+
         for (const auto& area: {layerArea, Rect {4.6f, 3.4f, 34.f, 26.f}})
         {
             auto setUp = [&](Scene& s)
@@ -327,7 +340,8 @@ auto tTransforms = test("CanvasLayer/movedAndScaledLayersLookTheSame") = []
                 s.layer.setBounds(area);
                 s.layer.setTransform(transforms[i]);
             };
-            checkScene(Strings::concat("transform ", std::to_string(i)), setUp);
+            checkScene(
+                Strings::concat("transform ", std::to_string(i)), setUp, allowed);
         }
     }
 };
@@ -777,7 +791,11 @@ auto tChanged = test("CanvasLayer/aChangedLayerRepaintsWhatDrewIt") = []
 
     auto scale = [](SharedLayer& s)
     { s.layer->setTransform(AffineTransform::scaling(1.4f, 1.4f)); };
-    checkChange("a scale", scale);
+    checkChange(
+        "a scale",
+        scale,
+        [](SharedLayer&) {},
+        isOnSwiftShader() ? swiftShaderScaleTolerance : layerTolerance);
 
     checkChange("size",
                 [](SharedLayer& s) { s.layer->setBounds({1.f, 2.f, 20.f, 45.f}); });

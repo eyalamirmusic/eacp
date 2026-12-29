@@ -513,7 +513,7 @@ constexpr auto curvedEdges = 26;
 constexpr auto taperingEdges = 40;
 constexpr auto thinCapEdges = 40;
 constexpr auto fractionalCornerEdges = 64;
-constexpr auto swiftShaderFractionalCornerEdges = 68;
+constexpr auto swiftShaderFractionalCornerEdges = 69;
 constexpr auto underAPixelEdges = 75;
 
 // `radii` must fit the box.

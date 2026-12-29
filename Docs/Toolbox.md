@@ -492,6 +492,9 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
   (`EACP_VK_VALIDATION=1`) reports of the GPU work done in `work`;
   `validateShaderReads()`, before the first device, has D3D12's also catch a
   texture read with no transition
+- `isOnLlvmpipe()` / `isOnSwiftShader()` / `isOnAdapter(name)`
+  (`SoftwareAdapters.h`, `EACP_HAS_GPU`) — whether the shared device is one whose
+  sampling or edges are too coarse for a test's usual limit
 
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 

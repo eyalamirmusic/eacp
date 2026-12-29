@@ -4,6 +4,7 @@
 #include <eacp/CanvasGPU/ComputeCanvas.h>
 #include <eacp/TestSupport/GPUReadback.h>
 #include <eacp/TestSupport/GPUValidation.h>
+#include <eacp/TestSupport/SoftwareAdapters.h>
 
 #include <algorithm>
 #include <cmath>
@@ -701,7 +702,7 @@ auto tLayerBlend = nano::test("Canvas/Compute/quick/deviceSampledLayerBlend") = 
         return;
 
     constexpr auto unscaledLimit = 1.31;
-    constexpr auto scaledLimit = 1.42;
+    auto scaledLimit = Testing::isOnLlvmpipe() ? 2.96 : 1.42;
     auto layer = premultipliedTexels(makeStraightLayer());
     auto unscaled = placed({0, 0, 60, 44}, {21, 30, 60, 44});
     auto enlarged = placed({0, 0, 60, 44}, {12.3, 9.6, 131, 97});
