@@ -16,8 +16,14 @@ target_sources(eacp-video PRIVATE
         Decode/FrameImage.cpp
         Decode/FrameStream.cpp
         Decode/Player.cpp
+        Decode/PresentationQueue.cpp
         Decode/VideoFrame.cpp
-        Demux/Mp4Demuxer.cpp)
+        Demux/AvcStream.cpp
+        Demux/Mp4Demuxer.cpp
+        Mux/AvcBitstream.cpp
+        Mux/MovieBox.cpp
+        Mux/MovieInterleaver.cpp
+        Mux/Mp4Muxer.cpp)
 
 if (APPLE)
     target_sources(eacp-video PRIVATE
@@ -61,6 +67,19 @@ elseif (WIN32)
             ole32
             propsys
             windowsapp)
+elseif (LINUX)
+    include(FindVoAacEnc)
+
+    target_sources(eacp-video PRIVATE
+            Decode/Decoder-Linux.cpp
+            Encode/AacEncoder-Linux.cpp
+            Encode/H264Encoder-Linux.cpp
+            Encode/I420Frame-Linux.cpp
+            Encode/OpenH264-Linux.cpp
+            Encoder-Linux.cpp
+            ScreenCapture-Linux.cpp)
+
+    target_link_libraries(eacp-video PRIVATE eacp-openh264 eacp-vo-aacenc)
 endif ()
 
 set_default_target_setting(eacp-video)

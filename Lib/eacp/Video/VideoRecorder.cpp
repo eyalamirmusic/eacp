@@ -324,9 +324,16 @@ Threads::Async<void> VideoRecorder::stop()
         return impl->encoder->finish();
     }();
 
-    finished.then([finalizing = impl->finalizing] { *finalizing = false; });
+    auto promise = Threads::AsyncPromise<void> {};
+    auto settle = [finalizing = impl->finalizing, promise]
+    {
+        *finalizing = false;
+        promise.resolve();
+    };
 
-    return finished;
+    finished.then(settle, [settle](const std::string&) { settle(); });
+
+    return promise.get();
 }
 
 } // namespace eacp::Video

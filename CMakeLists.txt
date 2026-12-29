@@ -80,7 +80,10 @@ endif ()
 #   EACP_HAS_GPU     a GPU backend: GPU, GPUWidgets, Sprites.
 #   EACP_HAS_TEXT    a glyph rasterizer: Text, UI, the portable half of SVG.
 #   EACP_HAS_CONTEXT the platform's own 2D tier: Context, Font, the codecs.
-#   EACP_HAS_CAPTURE Camera, CameraView; Video, VideoView but not on Android.
+#   EACP_HAS_CAPTURE a camera: Camera, CameraView.
+#   EACP_HAS_VIDEO   Video, VideoView. On Linux the encoder and the decoder need
+#                    OpenH264 at run time, and the screen capture is a stub
+#                    that refuses to start.
 #   EACP_HAS_WEBVIEW a native web runtime (WKWebView, WebView2, and on Linux
 #                    WebKitGTK 4.1 or WPE WebKit where pkg-config finds one;
 #                    EACP_LINUX_WEBVIEW says which).
@@ -138,6 +141,12 @@ if (EACP_HAS_DRAW AND (APPLE OR WIN32 OR ANDROID))
     set(EACP_HAS_CAPTURE ON)
 endif ()
 
+set(EACP_HAS_VIDEO OFF)
+
+if (EACP_HAS_GPU AND (APPLE OR WIN32 OR LINUX) AND NOT ANDROID)
+    set(EACP_HAS_VIDEO ON)
+endif ()
+
 set(EACP_HAS_WEBVIEW OFF)
 
 option(EACP_REQUIRE_WEBVIEW
@@ -193,14 +202,14 @@ if (EACP_HAS_GPU AND APPLE)
     set(EACP_HAS_COREML ON)
 endif ()
 
-# The same ten, published to the cache so a project that pulls eacp in with
+# The same eleven, published to the cache so a project that pulls eacp in with
 # add_subdirectory or CPM -- where these normal variables stay in eacp's own
 # scope -- can read them after the call. INTERNAL forces the value on every
 # configure, so the cache always holds what was decided just above, never a
 # stale answer from an earlier run.
 foreach (capability IN ITEMS
         THREADS SOCKETS ALLOCATION_CHECKS
-        DRAW GPU TEXT CONTEXT CAPTURE WEBVIEW COREML)
+        DRAW GPU TEXT CONTEXT CAPTURE VIDEO WEBVIEW COREML)
     set(EACP_HAS_${capability} ${EACP_HAS_${capability}} CACHE INTERNAL
             "Whether eacp built with the ${capability} capability")
 endforeach ()

@@ -66,7 +66,14 @@ that `eacp-webview` links PRIVATE on that backend); `Dockerfile.webview` is a
 Debian image with WPE, which Ubuntu does not ship. Nothing
 links `libvulkan`: `volkInitialize()` opens it by name at runtime, so a
 machine with no driver builds the same binary and reports `Device::isValid()`
-false. The package names are in [Linux.md](Linux.md). An Android build
+false. The package names are in [Linux.md](Linux.md). Where `EACP_HAS_VIDEO` is
+on, a Linux build also fetches
+[`vo-aacenc`](https://github.com/mstorsjo/vo-aacenc) (0.1.3,
+Apache-2.0, copyright 2003-2010 VisualOn, `CMake/FindVoAacEnc.cmake`): its
+portable C sources alone, compiled as the static `eacp-vo-aacenc` target with
+its warnings silenced and its symbols hidden, which `eacp-video` links PRIVATE.
+Its license and notice travel with an app that links it
+([Linux.md](Linux.md), "AAC encoding"). An Android build
 fetches nothing more and needs no libcurl: its HTTP and WebSocket clients are
 Java's own, reached through JNI. A web build fetches nothing more either and
 links nothing of the system's: its HTTP and WebSocket clients are the
@@ -77,14 +84,14 @@ Emscripten's own ports (`emdawnwebgpu`, `freetype`, `harfbuzz`, and the
 use. It needs Emscripten and
 node on the machine (see [Web.md](Web.md)).
 
-Two dependencies are carried in the tree instead. One is `ThirdParty/miniz`,
+Three dependencies are carried in the tree instead. One is `ThirdParty/miniz`,
 the amalgamated miniz 3.1.2 pair beside its MIT license, built as its own C
 target so it never joins a unity build and its warnings are silenced. Only
 `eacp-core` links it, PRIVATE, and only `Utils/Zip.cpp` includes its header,
 so the whole of it is reached through `eacp::Zip`. To update it, replace the
 files under `ThirdParty/miniz` and the version in its README.
 
-The other, `ThirdParty/fmt`, is carried the same way: fmt 12.2.0's
+Another, `ThirdParty/fmt`, is carried the same way: fmt 12.2.0's
 `include/fmt` headers and `src/format.cc` alone, unmodified, beside its MIT
 license, built as its own static C++ target with its warnings silenced. Only
 `eacp-core` links it, PRIVATE, so no eacp header may include it, and only
@@ -94,6 +101,14 @@ requires `/utf-8` on MSVC of every translation unit that includes it, so the
 fmt target sets the flag PRIVATE on its own `format.cc` and `eacp-core` sets it
 on `Format.cpp` alone. To update it, replace those files and the version in
 its README.
+
+The third, `ThirdParty/openh264`, is headers alone: the four public ones of
+[OpenH264](https://github.com/cisco/openh264) 2.7.0, unmodified, beside its
+BSD-2-Clause license. The header-only `eacp-openh264` target exists only on
+desktop Linux with `EACP_HAS_VIDEO` on, where `eacp-video` links it PRIVATE.
+None of the library is built or linked: `libopenh264.so.8` is opened by name at
+runtime ([Linux.md](Linux.md), "H.264 encoding and decoding"). To update it,
+replace the headers and the license and change the version in its README.
 
 One more is data rather than code: `ThirdParty/DejaVu`, DejaVu Sans and DejaVu
 Sans Mono 2.37 (regular and bold, unmodified, beside their license), which the
@@ -827,17 +842,17 @@ to fool the Linux check.
 
 ## Capability variables
 
-The top-level `CMakeLists.txt` decides this once, in ten capability variables
+The top-level `CMakeLists.txt` decides this once, in eleven capability variables
 that `Lib`, `Apps` and `Tests` all read rather than restating the platform test.
-Seven decide what draws (and, last of them, Core ML); of them
+Eight decide what draws (and, last of them, Core ML); of them
 `EACP_HAS_DRAW`, `EACP_HAS_GPU` and `EACP_HAS_TEXT` are on for the web, a
 window being a `<canvas>`, the GPU WebGPU and text the FreeType rasterizer
 over fonts the build embeds ([Web.md](Web.md)). The three drawing ones are on
 together on every platform that draws — they
 stay three nested variables because each gates a different set of modules, and
-a new port reaches them one at a time; the next three hang off
+a new port reaches them one at a time; the next four hang off
 `EACP_HAS_DRAW` and are Apple/Windows-only, capture excepted, which Android
-has too, and the WebView, which desktop Linux has wherever WebKitGTK 4.1 or
+has too, video, which desktop Linux has too, and the WebView, which desktop Linux has wherever WebKitGTK 4.1 or
 WPE WebKit 2.0 is installed, and `EACP_HAS_COREML` hangs off
 `EACP_HAS_GPU` and is Apple-only. `Core` and `Network` need none of them:
 `Core` builds on every platform, and `Network` is unconditional too, over
@@ -855,7 +870,8 @@ decide what the host can run rather than what it draws: `EACP_HAS_THREADS` and
 | `EACP_HAS_GPU` | `EACP_HAS_DRAW`, and Apple, Windows, Linux, Android or the web | `GPU`, `GPUWidgets`, `Sprites`, their tests, `Apps/GPU` and `Apps/Plugins` (not on Android or the web, which load no dynamic library) |
 | `EACP_HAS_TEXT` | `EACP_HAS_GPU`, and Apple, Windows, Linux, Android or the web | `Text`, `UI`, `SVG` (`SVGComponent`, its only renderer), their tests, `Apps/UI` (`SVGDocument` included), `Apps/SVG` and the GPU examples that draw glyphs |
 | `EACP_HAS_CONTEXT` | `EACP_HAS_DRAW`, and Apple or Windows | the platform's own 2D tier: `Graphics::Context`, `Font`, `TextMetrics`, `TextInput`, the retained layers and layer views, the image codecs (Android and Linux have those without the rest) — and so the examples that paint a 2D overlay, and `Apps/Graphics`'s 2D apps (the directory itself is added with `EACP_HAS_CONTEXT`, or with `EACP_HAS_TEXT` off Linux for its component apps, so on the web too) |
-| `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests and `Apps/Camera`; `Video`, `VideoView` and theirs too but on Android, which has no decoder or encoder behind them (on iOS the Screen capture tier is unavailable, and Camera's tests are not built there; `VideoTests` is, as an app the simulator runs) |
+| `EACP_HAS_CAPTURE` | `EACP_HAS_DRAW`, and Apple, Windows or Android | `Camera`, `CameraView`, their tests (not on iOS) and `Apps/Camera` |
+| `EACP_HAS_VIDEO` | `EACP_HAS_GPU`, and Apple, Windows or desktop Linux | `Video`, `VideoView`, `VideoTests` (on iOS an app the simulator runs), `VideoRecorderDemo` and `Apps/Video`. On iOS the Screen capture tier is unavailable. On Linux recording and decoding take OpenH264 at run time, recording has the Snapshot mode alone, decoding takes no B-frames, which leaves out the `DownloadAndPlay` demo, and `VideoTests` lists the tests that need a codec as skipped where OpenH264 does not load |
 | `EACP_HAS_WEBVIEW` | `EACP_HAS_DRAW` and `EACP_BUILD_WEBVIEW`, and Apple or Windows; or `EACP_HAS_GPU` and `EACP_BUILD_WEBVIEW` on desktop Linux where the WebKit `EACP_LINUX_WEBVIEW_BACKEND` asks for is found | the native `WebView`: WKWebView, WebView2, and on Linux WebKitGTK 4.1 in a helper process embedded over XEmbed (`gtk`) or WPE WebKit presented through a `GPUView` child, with no input yet (`wpe`) |
 | `EACP_HAS_COREML` | `EACP_HAS_GPU`, and Apple | `eacp-ml`, the Core ML runner, `MLTests` and `Apps/ML` |
 | `EACP_HAS_THREADS` | not Emscripten | threads a body can run on: `MutexTests`, `ThreadTests` and `ThreadPoolTests` (`ThreadlessTests-Web.cpp` without), and in `Network` the worker-thread async calls, parallel chunk downloads and `OnlineResource`'s threaded fetch (the web's own asynchronous ones without) |
@@ -1074,7 +1090,10 @@ back to GTK, and runs the full suite once with
 bubblewrap cannot start in an unprivileged container. Then it runs the Linux
 Clang Vulkan lane's Weston and Xvfb steps with the same filters plus
 `WebViewPresent` in the Xvfb one, so the page reaching the swapchain is
-checked on both window systems. It compiles through ccache like the matrix,
+checked on both window systems. It is also the lane that runs `VideoTests`
+against a real OpenH264: sid's `libopenh264-8` is new enough, where the runners'
+Ubuntu packages 2.4, so the other Linux lanes skip the tests that need it. It
+compiles through ccache like the matrix,
 under a key of its own. `Dockerfile.webview`'s `ci-build` reproduces it locally (see
 [Linux.md](Linux.md), "WebView").
 

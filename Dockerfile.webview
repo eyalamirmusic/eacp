@@ -48,6 +48,7 @@ RUN apt-get update \
         libfontconfig-dev \
         libfreetype-dev \
         libharfbuzz-dev \
+        libopenh264-8 \
         libvulkan1 \
         libwayland-bin \
         libwayland-dev \

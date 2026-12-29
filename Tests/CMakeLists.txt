@@ -107,8 +107,9 @@ endif ()
 
 # The video playback stack above the Decoder interface — frame queueing,
 # playhead-to-frame selection, the clock — is portable C++, so these run
-# against a synthetic decoder with no media file and no codec involved.
-if (EACP_HAS_CAPTURE AND NOT ANDROID)
+# against a synthetic decoder with no media file and no codec involved. The ones
+# that do need a codec skip themselves on Linux (codecTest in Video/Common.h).
+if (EACP_HAS_VIDEO)
     add_subdirectory(Video)
 endif ()
 

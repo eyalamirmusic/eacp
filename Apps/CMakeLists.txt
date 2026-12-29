@@ -39,9 +39,9 @@ endif ()
 
 # Desktop-shell examples: a few paint through the platform's own 2D stack, the
 # rest are the component tier, each gated on its own needs inside. Linux has
-# the component tier, but none of these has been built there yet; the web has
+# the component tier, but only the recorder has been built there yet; the web has
 # them, bar the ones a page has no shell for.
-if (EACP_HAS_CONTEXT OR (EACP_HAS_TEXT AND NOT LINUX))
+if (EACP_HAS_CONTEXT OR EACP_HAS_TEXT)
     add_subdirectory(Graphics)
 endif ()
 
@@ -52,7 +52,7 @@ if (EACP_HAS_TEXT)
     add_subdirectory(SVG)
 
     # Video decode + playback through the GPU display stack. No WebView needed.
-    if (EACP_HAS_CAPTURE)
+    if (EACP_HAS_VIDEO)
         add_subdirectory(Video)
     endif ()
 

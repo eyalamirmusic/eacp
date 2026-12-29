@@ -288,6 +288,50 @@ window that it cannot present, and renders off-screen only.
 The HTTP client is libcurl on Linux, so a build needs its development headers
 too (`libcurl4-openssl-dev` on Debian/Ubuntu).
 
+### H.264 encoding and decoding
+
+`VideoRecorder` and `makeEncoder()` encode with OpenH264, and `makeDecoder()`,
+`FrameStream` and `Player` decode with it. Nothing links it: a build needs no
+package for it, and on a machine without the library the same binary has
+`start()`, `begin()` and `open()` return false and log the reason.
+
+At run time it opens `libopenh264.so.8`, OpenH264 2.6 or a later 2.x, from the
+loader's usual places. `EACP_OPENH264_LIBRARY=<path>` names another file, and
+then only that one is tried. Fedora installs the library as `openh264`, Debian 13
+and later as `libopenh264-8`, and Cisco publishes prebuilt ones; eacp never
+downloads one. `VideoTests` lists the tests that need it as skipped where it does
+not load. In CI the "Linux WebView" lane, on Debian sid, is the one that installs
+it and runs them ([Build.md](Build.md), "Continuous integration").
+
+Decoding is on the CPU, on the thread that asks for the frame. Which streams it
+takes is in `Lib/eacp/Video/README.md`, "Decoding on Linux".
+
+A recording is High profile with CABAC, no B-frames, a keyframe at least every
+two seconds' worth of frames at the given `fps`, and tagged BT.709 limited
+range. Pictures are at least 16x16 and never dropped to hold the bitrate.
+
+Encoding, muxing and file writes run on a thread of the encoder's own, behind a
+queue of four pictures and a second of sound. How the queue, dropped pictures
+and failures behave is in `Lib/eacp/Video/README.md`, "Encoding on Linux". The
+`Screen` and `GpuDirect` capture modes refuse to start on Linux.
+
+### AAC encoding
+
+The sound of a recording is encoded with vo-aacenc, fetched and compiled into
+`eacp-video` as a static library, so neither a build nor a machine needs a
+package for it.
+
+It encodes AAC-LC at 44.1 or 48 kHz, mono or stereo, at `AudioSpec::bitrate`: 64
+kbps per channel by default, clamped to 4 to 160 kbps per channel. The encoder
+delays its input by 1600 frames (`aacPrimingFrames`), which
+`Mp4AudioTrackSpec::primingFrames` has players skip.
+
+An app that ships `eacp-video` on Linux redistributes vo-aacenc, and Apache-2.0
+asks for a copy of its license and notice with it: `COPYING` and `NOTICE` in the
+fetched source.
+
+### WebKit
+
 The `WebView` module needs a WebKit: WebKitGTK 4.1, 2.40 or later
 (`libwebkit2gtk-4.1-dev` on Debian/Ubuntu, `webkit2gtk4.1-devel` on Fedora),
 for the default backend, or WPE WebKit 2.0 (`libwpewebkit-2.0-dev`, Debian
@@ -1013,6 +1057,7 @@ those steps run.
 | `EACP_VK_VALIDATION=1` | Enables `VK_LAYER_KHRONOS_validation` with a debug-utils messenger that logs |
 | `EACP_VK_RENDER_PASSES=1` | Runs a Vulkan 1.3 device on the render-pass path a 1.1 device takes |
 | `EACP_VK_LEGACY_SYNC=1` | Runs a device with `VK_KHR_synchronization2` on the Vulkan 1.0 barrier and submit path a device without it takes |
+| `EACP_OPENH264_LIBRARY=<path>` | The OpenH264 library the H.264 encoder and decoder open, instead of the system's `libopenh264.so.8` |
 | `EACP_X11_NO_XI2=1` | Refuses XInput 2, so the X11 backend takes the core pointer path |
 | `EACP_REQUIRE_GPU=1` | Makes `GPUTests` fail rather than self-skip when no device came up |
 | `EACP_REQUIRE_DISPLAY=1` | Makes the window and present tests fail rather than self-skip without a display server |

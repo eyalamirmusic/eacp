@@ -95,7 +95,7 @@ add_subdirectory(Tests)
   Release under Clang and module scanning off. A project that is itself
   fetched by another leaves it to that one.
 - The capability variables (`EACP_HAS_DRAW`, `_GPU`, `_TEXT`, `_CONTEXT`,
-  `_CAPTURE`, `_WEBVIEW`, `_COREML`, `_THREADS`, `_SOCKETS`,
+  `_CAPTURE`, `_VIDEO`, `_WEBVIEW`, `_COREML`, `_THREADS`, `_SOCKETS`,
   `_ALLOCATION_CHECKS`) are published to the cache once eacp has been added, so
   the project gates on them as eacp's own directories do, never on a platform
   test of its own or on

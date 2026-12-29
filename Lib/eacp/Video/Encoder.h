@@ -95,7 +95,8 @@ struct Encoder
     // be completed. Any thread; final once finish() resolves.
     virtual int lostFrames() const;
 
-    // Resolves on the main thread once the file is written, or has failed.
+    // Resolves on the main thread once the file is written, or has failed. On Linux
+    // it rejects when the recording failed.
     virtual Threads::Async<void> finish() = 0;
 };
 

@@ -27,7 +27,7 @@ Graphics::Color cornerColor(const Video::VideoFrame& frame)
 
 // The encoder wrote a file the platform decoder can open, and it agrees about
 // the dimensions and the duration.
-auto tOpensEncodedFile = test("Decoder/opensEncodedFile") = []
+auto tOpensEncodedFile = codecTest("Decoder/opensEncodedFile") = []
 {
     check(!testClip().empty());
 
@@ -41,7 +41,7 @@ auto tOpensEncodedFile = test("Decoder/opensEncodedFile") = []
 };
 
 // Every frame comes out, in presentation order, with rising timestamps.
-auto tDecodesEveryFrame = test("Decoder/decodesEveryFrameInOrder") = []
+auto tDecodesEveryFrame = codecTest("Decoder/decodesEveryFrameInOrder") = []
 {
     auto decoder = Video::makeDecoder();
     check(decoder->open(testClip()));
@@ -67,7 +67,7 @@ auto tDecodesEveryFrame = test("Decoder/decodesEveryFrameInOrder") = []
 // writeSyntheticClip painted it with. This is the end-to-end check that the
 // backend's pixel format, stride and row order are all right — get any of them
 // wrong and the corner is the wrong colour.
-auto tDecodesCorrectPixels = test("Decoder/decodesEncodedPixels") = []
+auto tDecodesCorrectPixels = codecTest("Decoder/decodesEncodedPixels") = []
 {
     auto stream = Video::FrameStream {};
     check(stream.open(testClip()));
@@ -84,7 +84,7 @@ auto tDecodesCorrectPixels = test("Decoder/decodesEncodedPixels") = []
 
 // Seeking lands on the frame covering the requested time, which the frame's own
 // colour proves rather than its timestamp.
-auto tSeekLandsOnRightFrame = test("Decoder/seekLandsOnRequestedFrame") = []
+auto tSeekLandsOnRightFrame = codecTest("Decoder/seekLandsOnRequestedFrame") = []
 {
     auto stream = Video::FrameStream {};
     check(stream.open(testClip()));
@@ -118,7 +118,7 @@ auto tMissingFile = test("Decoder/missingFileFailsToOpen") = []
 // What the platform encoder wrote when it was asked for sound as well: a real
 // audio track, of the shape it was given and as long as the picture beside it.
 // The container is the only witness that does not need an audio decoder.
-auto tWritesAudioTrack = test("Encoder/writesAudioTrackBesideVideo") = []
+auto tWritesAudioTrack = encoderTest("Encoder/writesAudioTrackBesideVideo") = []
 {
     auto options = smallTestClip();
     options.audio = Video::AudioSpec {};
@@ -138,7 +138,8 @@ auto tWritesAudioTrack = test("Encoder/writesAudioTrackBesideVideo") = []
 
 // The video-only clip the other tests use must stay video-only: a track that
 // appears when nothing asked for one would put silence in every recording.
-auto tWritesNoAudioTrackByDefault = test("Encoder/writesNoAudioTrackByDefault") = []
+auto tWritesNoAudioTrackByDefault =
+    encoderTest("Encoder/writesNoAudioTrackByDefault") = []
 {
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(testClip()));

@@ -4,6 +4,7 @@
 
 #include <eacp/Core/App/App.h>
 #include <eacp/Core/Maths/Maths.h>
+#include <eacp/Core/Platform/Platform.h>
 #include <eacp/Video/Decode/FrameImage.h>
 #include <eacp/Video/Decode/Player.h>
 #include <eacp/Video/SyntheticClip.h>
@@ -12,12 +13,74 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
+#include <string>
+#include <string_view>
 
 using namespace eacp::Testing;
 
 namespace VideoTests
 {
 using namespace eacp;
+
+// Empty when there is an OpenH264 here that encodes and decodes.
+std::string findOpenH264Problem();
+
+// Why this machine has no codec, empty when it has one.
+inline const std::string& codecProblem()
+{
+    if constexpr (Platform::isLinux())
+    {
+        static const auto problem = findOpenH264Problem();
+        return problem;
+    }
+    else
+    {
+        static const auto noProblem = std::string {};
+        return noProblem;
+    }
+}
+
+struct SkippedTest
+{
+    std::string name;
+    std::string reason;
+};
+
+inline Vector<SkippedTest>& skippedTests()
+{
+    static auto tests = Vector<SkippedTest> {};
+    return tests;
+}
+
+struct CodecTest
+{
+    CodecTest& operator=(const std::function<void()>& body)
+    {
+        if (skipReason.empty())
+            nano::test(name, body);
+        else
+            skippedTests().push_back({name, skipReason});
+
+        return *this;
+    }
+
+    std::string name;
+    std::string skipReason;
+};
+
+// A test that needs the platform's encoder: not registered, and listed as
+// skipped, where there is none.
+inline CodecTest encoderTest(std::string_view name)
+{
+    return {std::string {name}, codecProblem()};
+}
+
+// The same for a test that decodes what the encoder wrote.
+inline CodecTest codecTest(std::string_view name)
+{
+    return {std::string {name}, codecProblem()};
+}
 
 // A decoder that makes frames up. The entire queueing, playhead and clock layer
 // above Decoder is portable C++, so it can be exercised end to end without a
