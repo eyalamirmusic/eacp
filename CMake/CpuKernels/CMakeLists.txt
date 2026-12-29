@@ -9,6 +9,8 @@ set(shard_count 8)
 set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
 set(stamp "${output_dir}/generated.stamp")
 set(report "${output_dir}/InterpretedKernels.txt")
+set(registrations "${output_dir}/KernelRegistrations.cpp")
+string(MAKE_C_IDENTIFIER "${kernel_objects}" kernel_set)
 set(shards "")
 math(EXPR last_shard "${shard_count} - 1")
 
@@ -16,19 +18,20 @@ foreach (shard RANGE ${last_shard})
     list(APPEND shards "${output_dir}/Kernels${shard}.cpp")
 endforeach ()
 
-# The generator leaves an unchanged shard untouched, so it does not recompile.
+# The generator leaves an unchanged file untouched, so it does not recompile.
 add_custom_command(
         OUTPUT "${stamp}"
-        BYPRODUCTS ${shards} "${report}"
+        BYPRODUCTS ${shards} "${registrations}" "${report}"
         COMMAND ${kernel_generator} --out "${output_dir}" --shards ${shard_count}
+                --set ${kernel_set}
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS ${kernel_generator}
         COMMENT "Generating CPU kernels for ${kernel_app}"
         VERBATIM)
 
-add_library(${kernel_objects} OBJECT "${stamp}")
+add_library(${kernel_objects} OBJECT "${stamp}" "${registrations}")
 target_link_libraries(${kernel_objects} PRIVATE eacp-cpu-compute ESIMD)
-eacp_add_tiered_kernel_sources(${kernel_objects} ${shards})
+esimd_target_kernel_sources(${kernel_objects} ${shards})
 target_compile_features(${kernel_objects} PRIVATE cxx_std_20)
 set_target_properties(${kernel_objects} PROPERTIES
         CXX_SCAN_FOR_MODULES OFF

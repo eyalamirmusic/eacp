@@ -72,4 +72,8 @@ auto tRefusedKernel = test("PrecompiledKernels/aRefusedKernelInterprets") = []
 auto tLibraryKernel =
     test("PrecompiledKernels/anExecutableRunsTheKernelsOfALibraryItLinks") = []
 { checkAgainstInterpreter(makeLibraryKernel(), true); };
+
+auto tSharedKernel =
+    test("PrecompiledKernels/aKernelInTheSetsOfBothLinksAndRuns") = []
+{ checkAgainstInterpreter(SharedKernel {}, true); };
 } // namespace PrecompiledKernelTests

@@ -1791,15 +1791,19 @@ It needs neither `eacp-gpu` nor a shader backend, and works on an executable, a
 shared library or a static one, whose kernels go into whatever links it. The
 app's code does not change. A host tool, `MyApp-cpu-kernel-generator`, spreads
 the kernels over eight files in `<binary dir>/MyApp-CpuKernels`; editing one
-kernel recompiles only its own file.
+kernel recompiles only its own file and `KernelRegistrations.cpp`, which
+registers them all.
 
 An x86-64 build compiles each kernel twice, at the target's own instruction set
 and for AVX2, and an executor runs the widest this CPU does, with the same
 results from both. Everywhere else, an Apple universal build included, there is
-one compile. The AVX2 one is registered by the baseline one
-(`CpuCompute/NativeKernelTiers.h`), so no AVX2 code runs before the CPU has been
-asked, and `findRegisteredNativeKernel(identity).baseline` is the function to
-hand `setNativeKernel` to run the narrower one.
+one compile. Each compile only exports its function (ESIMD's `exportKernel`).
+`KernelRegistrations.cpp`, compiled once at the target's own instruction set,
+asks the CPU before it calls an AVX2 export, so no AVX2 code runs before that.
+`findRegisteredNativeKernel(identity).baseline` is the function to hand
+`setNativeKernel` to run the narrower one. The exports are named after the
+target too (`--set`), so an executable and a library it links can each hold the
+same kernel.
 
 A generated kernel computes one register of threads at a time, or blocks of 128
 threads when it calls `sin`, `cos`, `tan`, `atan`, `atan2`, `tanh`, `exp`,
@@ -5390,11 +5394,15 @@ read-only slot. `Executor {graph}` takes a bare `ShaderGraph` instead, with its
 uniforms set by slot through `setUniform`. The kernel must outlive the
 executor, which is neither copyable nor movable.
 
-A kernel can run as compiled C++ instead. `emitRegisteredNativeKernel(graph)`
-(`NativeKernelEmitter.h`) returns a source file, or a `reason` for the first
-construct it has no C++ for. Compiled against ESIMD into an executable or a
-plugin, the file registers its function (`NativeKernelRegistry.h`), and every
-`Executor` constructed for a kernel generating the same code runs it:
+A kernel can run as compiled C++ instead.
+`emitExportedNativeKernel(graph, setName)` (`NativeKernelEmitter.h`) returns a
+source file and its identity, or a `reason` for the first construct it has no
+C++ for, and `emitNativeKernelRegistrations(identities, setName)` the one file
+that registers their functions (`NativeKernelRegistry.h`). The target links
+ESIMD, takes the kernels' files through `esimd_target_kernel_sources` and the
+registration file as an ordinary source. `setName` is an identifier of that
+target's own. In the executable or plugin they are linked into, every `Executor`
+constructed for a kernel generating the same code then runs it:
 `usesNativeKernel()` says whether one was found, and `setNativeKernel(nullptr)`
 interprets anyway. The code is matched by a hash of its text, so a changed body,
 constant, group width, slot or uniform order, or name interprets; so does an
