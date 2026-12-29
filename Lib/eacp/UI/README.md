@@ -303,19 +303,22 @@ every other component stay on the normal renderer, in their usual order.
   multisampling. Its rounded corners cut as a rounded clip does, by exact area. A
   rectangle or colour with a NaN or infinite part draws nothing.
 - A layer is drawn as its texture, opacity and transform are when `paint` runs,
-  in the blend mode in force, on the pixels the normal renderer gives it. A later
-  change to any of them shows once the component is repainted, which the layer asks
-  for only of its owner, when its bounds or content are set or `setDirty` is called.
-  A paint ahead of the frame (`paintDirtyComponents`) that draws a layer runs again
-  in the frame, after the layers have rendered. Inside another layer's content, a
-  layer that renders after that one is missing or a frame old, on either renderer.
+  in the blend mode in force, on the pixels the normal renderer gives it. When the
+  layer renders again, changes its opacity, transform or opaqueness, or is
+  deleted, every component whose last `paint` drew it is painted again in the
+  frame that shows the change, a `GPUComponent`'s new frame included. A change made
+  from inside a `paint` in step 3 shows on the next frame. A paint ahead of the
+  frame (`paintDirtyComponents`) draws the layers as they are, and runs again in
+  the frame only if one of them changes. Inside another layer's content, a layer
+  that renders after that one shows a frame late.
 - Every nested rounded or shaped clip applies, not two at most, a large shape
   cuts by its path and not its bounds, and one corner rounded past the middle of
   its box is drawn whole. `reduceClipToShape` with an empty shape, or one with a
   NaN or infinite coordinate, cuts everything.
 - What falls outside the bounds is cut, `setPaintingIsUnclipped` or not.
 - The canvas is cleared and drawn again after a `repaint()`, a change of size,
-  scale or glyph engine, or a move to another fraction of a device pixel. Otherwise its texture
+  scale, glyph engine or a layer it drew, or a move to another fraction of a device
+  pixel. Otherwise its texture
   is reused; a whole-pixel move costs nothing.
 - It costs a buffer and a texture of the component's size in device pixels, and
   creating both again whenever that size changes. The limit is a layer's 4096

@@ -25,21 +25,22 @@ class CanvasPainter
 {
 public:
     explicit CanvasPainter(Component& owner);
+    ~CanvasPainter();
 
     // In fractions of a device pixel. Returns whether it changed, which leaves
     // what the canvas holds out of place.
     bool setPixelPhase(Point newPhase);
 
     // Starts from a clear canvas. Within a frame, both calls and the drawing
-    // between them belong inside one Frame::Pause. Outside one, layers have yet to
-    // render: they draw nothing and leave the canvas lacking them.
-    void begin(const Rect& bounds,
-               float scaleToUse,
-               Text::GlyphEngine engine,
-               bool isWithinFrame);
+    // between them belong inside one Frame::Pause.
+    void begin(const Rect& bounds, float scaleToUse, Text::GlyphEngine engine);
     void end();
 
-    bool lacksLayers() const { return hasSkippedLayers; }
+    // Whether a layer drawn since begin() has changed.
+    bool isOutdated() const { return outdated; }
+
+    void drawnLayerChanged();
+    void drawnLayerDeleted(const Layer& deleted);
 
     bool needsShowing() const;
 
@@ -101,6 +102,8 @@ public:
     void reportUnsupported(std::string_view call);
 
 private:
+    void forgetDrawnLayers();
+
     bool ensureCanvas();
     void clear();
 
@@ -149,8 +152,10 @@ private:
     int canvasHeight = 0;
     float scale = 1.f;
     Point phase;
-    bool layersAreRendered = false;
-    bool hasSkippedLayers = false;
+
+    // Each holds this painter in its drawnBy.
+    Vector<const Layer*> drawnLayers;
+    bool outdated = false;
 
     std::shared_ptr<const PlacedGradient> gradientInForce;
     Vector<std::shared_ptr<const PlacedGradient>> savedGradients;

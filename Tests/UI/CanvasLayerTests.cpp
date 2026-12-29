@@ -157,6 +157,82 @@ struct WashComponent final : GPUComponent
 
     Wash wash;
 };
+
+struct FlatComponent final : GPUComponent
+{
+    void render(GPU::Frame& frame) override { frame.beginPass({colour}); }
+
+    void update(Threads::FrameTime) override { colour = {0.1f, 0.3f, 0.9f, 0.5f}; }
+
+    Color colour {0.8f, 0.2f, 0.1f, 0.5f};
+};
+
+// A layer of a component other than the one that draws it, rendered after the walk
+// has passed the drawer.
+struct SharedLayer
+{
+    explicit SharedLayer(bool onCanvas)
+    {
+        drawer.setPaintedOnCanvas(onCanvas);
+        host.root.addAndMakeVisible(drawer);
+        host.root.addAndMakeVisible(owner);
+        drawer.setBounds(sceneBounds);
+        makeLayer(paintPatches);
+        drawer.draw = [this](UI::Graphics& g)
+        {
+            g.setColour(Color::black());
+            g.fillRect({0.f, 0.f, 3.f, 3.f});
+
+            if (layer.has_value())
+                g.drawLayer(*layer);
+        };
+    }
+
+    void makeLayer(const Draw& paint)
+    {
+        layer.emplace(owner);
+        layer->setBounds(layerArea);
+        layer->onPaint = paint;
+    }
+
+    eacp::Graphics::Image render() { return host.renderToImage(1.f); }
+
+    CanvasHost host;
+    Painted drawer;
+    Component owner;
+    std::optional<Layer> layer;
+};
+
+using Change = std::function<void(SharedLayer&)>;
+
+// The normal renderer's drawer is told to repaint, the canvas's is not.
+void checkChange(
+    std::string_view name,
+    const Change& change,
+    const Change& setUp = [](SharedLayer&) {})
+{
+    auto expected = SharedLayer {false};
+    setUp(expected);
+    auto before = expected.render();
+    change(expected);
+    expected.drawer.repaint();
+    auto after = expected.render();
+    check(Testing::largestDifference(before, after) > layerTolerance,
+          Strings::concat(name, " shows"));
+
+    auto actual = SharedLayer {true};
+    setUp(actual);
+    checkDifference(before, actual.render(), name);
+    check(actual.drawer.paints == 1);
+
+    change(actual);
+    checkDifference(after, actual.render(), Strings::concat(name, ", changed,"));
+    check(actual.drawer.paints == 2, Strings::concat(name, " repaints once"));
+
+    actual.render();
+    check(actual.drawer.paints == 2, Strings::concat(name, " settles"));
+    check(actual.host.getLastRenderedLayerCount() == 0);
+}
 } // namespace
 
 auto tContent = test("CanvasLayer/layersLookAsOnTheNormalRenderer") = []
@@ -680,5 +756,494 @@ auto tNotReady = test("CanvasLayer/aLayerWithNothingToShowDrawsNothing") = []
     auto offTree = [&](Scene& s)
     { s.content().draw = [&](UI::Graphics& g) { g.drawLayer(unrendered); }; };
     check(inkOf(offTree) == 0, "of a component no host shows");
+};
+
+auto tChanged = test("CanvasLayer/aChangedLayerRepaintsWhatDrewIt") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto content = [](SharedLayer& s)
+    {
+        s.layer->onPaint = paintOpaque;
+        s.layer->setDirty();
+    };
+    checkChange("content", content);
+    checkChange("opacity", [](SharedLayer& s) { s.layer->setOpacity(0.4f); });
+
+    auto move = [](SharedLayer& s)
+    { s.layer->setTransform(AffineTransform::translation(9.f, 6.f)); };
+    checkChange("a move", move);
+
+    auto scale = [](SharedLayer& s)
+    { s.layer->setTransform(AffineTransform::scaling(1.4f, 1.4f)); };
+    checkChange("a scale", scale);
+
+    checkChange("size",
+                [](SharedLayer& s) { s.layer->setBounds({1.f, 2.f, 20.f, 45.f}); });
+    checkChange("no size",
+                [](SharedLayer& s) { s.layer->setBounds({4.f, 3.f, 0.f, 20.f}); });
+    checkChange("deletion", [](SharedLayer& s) { s.layer.reset(); });
+    checkChange("another in its place",
+                [](SharedLayer& s) { s.makeLayer(paintOpaque); });
+};
+
+auto tCapturedContentChanged =
+    test("CanvasLayer/aCapturedComponentRepaintedRepaintsWhatDrewItsLayer") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto captured = Painted {paintPatches};
+
+    auto setUp = [&](SharedLayer& s)
+    {
+        captured.draw = paintPatches;
+        captured.repaint();
+        s.owner.addAndMakeVisible(captured);
+        captured.setBounds(layerArea);
+        s.layer->setContent(&captured);
+    };
+    auto change = [&](SharedLayer&)
+    {
+        captured.draw = paintOpaque;
+        captured.repaint();
+    };
+    checkChange("captured content", change, setUp);
+};
+
+auto tSampleCount = test("CanvasLayer/anotherSampleCountRepaintsWhatDrewIt") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto wash = Wash {};
+
+    auto setUp = [&](SharedLayer& s)
+    {
+        s.layer->onRender = [&](GPU::RenderPass& pass, const Rect&)
+        {
+            wash.prepare(s.layer->getSampleCount(),
+                         false,
+                         GPU::PrimitiveTopology::Triangles,
+                         GPU::BlendMode::None,
+                         s.layer->getColorFormat());
+            pass.draw(wash);
+        };
+    };
+    checkChange(
+        "samples", [](SharedLayer& s) { s.layer->setSampleCount(4); }, setUp);
+};
+
+auto tGPUFrames = test("CanvasLayer/aGPUComponentsNewFrameRepaintsWhatDrewIt") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto render = [](bool onCanvas)
+    {
+        auto scene = SharedLayer {onCanvas};
+        auto gpu = FlatComponent {};
+        gpu.setTransparent(true);
+        gpu.setContinuous(true);
+        scene.host.root.addAndMakeVisible(gpu);
+        gpu.setBounds({0.f, 0.f, 20.f, 15.f});
+        scene.drawer.draw = [&](UI::Graphics& g) { g.drawLayer(gpu.getLayer()); };
+
+        auto images = Vector<eacp::Graphics::Image> {};
+        auto renderNext = [&](int paints)
+        {
+            if (!onCanvas)
+                scene.drawer.repaint();
+
+            images.add(scene.render());
+
+            if (onCanvas)
+                check(scene.drawer.paints == paints,
+                      Strings::concat("painted ", std::to_string(paints)));
+        };
+
+        renderNext(1);
+        scene.host.advanceAnimations(0.1);
+        renderNext(2);
+        gpu.setContinuous(false);
+        gpu.setTransparent(false);
+        renderNext(3);
+        gpu.setTransparent(false);
+        renderNext(3);
+        gpu.setBounds({0.f, 0.f, 30.f, 25.f});
+        renderNext(4);
+        renderNext(4);
+        return images;
+    };
+    auto expected = render(false);
+    auto actual = render(true);
+
+    for (auto i = 0; i < expected.size(); ++i)
+        checkDifference(
+            expected[i], actual[i], Strings::concat("frame ", std::to_string(i)));
+
+    check(Testing::largestDifference(expected[0], expected[1]) > layerTolerance);
+    check(Testing::largestDifference(expected[1], expected[2]) > layerTolerance);
+    check(Testing::largestDifference(expected[3], expected[4]) > layerTolerance);
+};
+
+auto tOwnGPULayer =
+    test("CanvasLayer/fadingAGPUComponentOnACanvasRendersNoNewFrame") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto render = [](bool onCanvas)
+    {
+        auto host = CanvasHost {};
+        auto gpu = FlatComponent {};
+        gpu.setPaintedOnCanvas(onCanvas);
+        host.root.addAndMakeVisible(gpu);
+        gpu.setBounds(sceneBounds);
+        host.renderToImage(1.f);
+        gpu.setOpacity(0.3f);
+
+        auto image = host.renderToImage(1.f);
+        check(gpu.getRenderCount() == 1);
+        return image;
+    };
+    checkDifference(render(false), render(true), "a faded component");
+};
+
+auto tUnchanged = test("CanvasLayer/anUnchangedLayerRepaintsNothing") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = SharedLayer {true};
+    scene.layer->setOpacity(0.5f);
+    scene.render();
+
+    scene.layer->setOpacity(0.5f);
+    scene.layer->setTransform({});
+    scene.layer->setBounds(layerArea);
+    check(!scene.drawer.needsRepaint());
+
+    for (auto i = 0; i < 3; ++i)
+    {
+        scene.render();
+        check(scene.host.getLastRenderedLayerCount() == 0);
+    }
+    check(scene.drawer.paints == 1);
+
+    scene.drawer.repaint();
+    scene.render();
+    check(scene.host.getLastRenderedLayerCount() == 1, "the canvas's own alone");
+    scene.render();
+    check(scene.drawer.paints == 2);
+};
+
+auto tStopped = test("CanvasLayer/aLayerNoLongerDrawnRepaintsNothing") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = SharedLayer {true};
+    scene.render();
+
+    scene.drawer.draw = [](UI::Graphics& g) { g.fillAll(Color::black()); };
+    scene.drawer.repaint();
+    scene.render();
+    check(scene.drawer.paints == 2);
+
+    scene.layer->setOpacity(0.5f);
+    scene.layer->setDirty();
+    scene.render();
+    scene.layer.reset();
+    scene.render();
+    check(scene.drawer.paints == 2);
+};
+
+auto tSharedByTwo = test("CanvasLayer/everyComponentThatDrewTheLayerRepaints") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto render = [](bool onCanvas)
+    {
+        auto scene = SharedLayer {onCanvas};
+        auto second = Painted {scene.drawer.draw};
+        second.setPaintedOnCanvas(onCanvas);
+        scene.host.root.addAndMakeVisible(second);
+        second.setBounds({35.f, 45.f, 40.f, 30.f});
+        scene.render();
+
+        scene.layer->onPaint = paintOpaque;
+        scene.layer->setDirty();
+        auto both = scene.render();
+
+        if (onCanvas)
+            check(scene.drawer.paints == 2 && second.paints == 2);
+
+        scene.drawer.draw = [](UI::Graphics&) {};
+        scene.drawer.repaint();
+        scene.layer->setOpacity(0.5f);
+        auto one = scene.render();
+
+        if (onCanvas)
+            check(scene.drawer.paints == 3 && second.paints == 3);
+
+        return Array {both, one};
+    };
+    auto expected = render(false);
+    auto actual = render(true);
+
+    checkDifference(expected[0], actual[0], "drawn by both");
+    checkDifference(expected[1], actual[1], "drawn by one");
+};
+
+auto tDeletionOrders = test("CanvasLayer/deletedInAnyOrder") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto touch = [](Layer& layer)
+    {
+        layer.setOpacity(0.2f);
+        layer.setTransform(AffineTransform::translation(1.f, 1.f));
+        layer.setDirty();
+    };
+
+    auto makeDrawer = [](const Layer& layer)
+    {
+        auto drawer = std::make_unique<Painted>([&layer](UI::Graphics& g)
+                                                { g.drawLayer(layer); });
+        drawer->setPaintedOnCanvas(true);
+        drawer->setBounds(sceneBounds);
+        return drawer;
+    };
+
+    {
+        auto scene = SharedLayer {true};
+        auto drawer = makeDrawer(*scene.layer);
+        scene.host.root.addAndMakeVisible(*drawer);
+        scene.render();
+        drawer.reset();
+        touch(*scene.layer);
+        scene.render();
+        check(scene.drawer.paints == 2, "the drawer first");
+    }
+
+    {
+        auto scene = SharedLayer {true};
+        scene.render();
+        scene.drawer.setPaintedOnCanvas(false);
+        touch(*scene.layer);
+        scene.render();
+        check(scene.drawer.paints == 2, "the canvas first");
+    }
+
+    for (auto isLayerNext: {true, false})
+    {
+        auto host = std::make_unique<CanvasHost>();
+        auto owner = Component {};
+        auto layer = std::make_unique<Layer>(owner);
+        layer->setBounds(layerArea);
+        layer->onPaint = paintPatches;
+        auto drawer = makeDrawer(*layer);
+        host->root.addAndMakeVisible(owner);
+        host->root.addAndMakeVisible(*drawer);
+        host->renderToImage(1.f);
+        check(drawer->paints == 1);
+
+        host.reset();
+        touch(*layer);
+        check(drawer->needsRepaint(), "the host first");
+
+        if (isLayerNext)
+            layer.reset();
+        else
+            drawer.reset();
+    }
+};
+
+auto tDetached = test("CanvasLayer/aChangeWhileOutOfTheTreeShowsOnceBack") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto render = [](bool onCanvas)
+    {
+        auto scene = SharedLayer {onCanvas};
+        scene.render();
+        scene.host.root.removeChildComponent(scene.drawer);
+        scene.layer->setOpacity(0.4f);
+        scene.render();
+        scene.host.root.addAndMakeVisible(scene.drawer);
+        auto returned = scene.render();
+
+        scene.drawer.setVisible(false);
+        scene.layer->setOpacity(0.8f);
+        scene.render();
+        scene.drawer.setVisible(true);
+        return Array {returned, scene.render()};
+    };
+    auto expected = render(false);
+    auto actual = render(true);
+
+    checkDifference(expected[0], actual[0], "added again");
+    checkDifference(expected[1], actual[1], "shown again");
+};
+
+auto tCapturedOrders = test("CanvasLayer/aCapturedCanvasFollowsTheLayersItDrew") = []
+{
+    if (!hasDevice())
+        return;
+
+    for (auto isRenderedFirst: {true, false})
+    {
+        auto render = [&](bool onCanvas)
+        {
+            auto host = CanvasHost {};
+            auto owner = Component {};
+            auto group = Painted {};
+
+            if (isRenderedFirst)
+                host.root.addAndMakeVisible(owner);
+
+            host.root.addAndMakeVisible(group);
+
+            if (!isRenderedFirst)
+                host.root.addAndMakeVisible(owner);
+
+            auto drawn = Layer {owner};
+            drawn.setBounds(layerArea);
+            drawn.onPaint = paintPatches;
+
+            auto inner = Painted {[&](UI::Graphics& g) { g.drawLayer(drawn); }};
+            inner.setPaintedOnCanvas(onCanvas);
+            group.addAndMakeVisible(inner);
+            group.setBounds(sceneBounds);
+            inner.setBounds({5.f, 5.f, 45.f, 40.f});
+
+            auto capture = Layer {group};
+            capture.setBounds({0.f, 0.f, 60.f, 50.f});
+            capture.setContent(&inner);
+            group.draw = [&](UI::Graphics& g) { g.drawLayer(capture); };
+
+            auto renderSettled = [&]
+            {
+                if (!isRenderedFirst)
+                {
+                    host.renderToImage(1.f);
+
+                    if (!onCanvas)
+                        inner.repaint();
+                }
+
+                return host.renderToImage(1.f);
+            };
+            auto first = renderSettled();
+
+            drawn.onPaint = paintOpaque;
+            drawn.setDirty();
+
+            if (!onCanvas)
+                inner.repaint();
+
+            auto content = renderSettled();
+
+            drawn.setOpacity(0.5f);
+
+            if (!onCanvas)
+                inner.repaint();
+
+            auto faded = renderSettled();
+
+            auto paints = inner.paints;
+            host.renderToImage(1.f);
+            check(inner.paints == paints);
+            check(host.getLastRenderedLayerCount() == 0, "settled");
+            return Array {first, content, faded};
+        };
+        auto expected = render(false);
+        auto actual = render(true);
+        auto order = isRenderedFirst ? "first" : "last";
+
+        for (auto i = 0; i < expected.size(); ++i)
+            checkDifference(
+                expected[i],
+                actual[i],
+                Strings::concat("rendered ", order, " ", std::to_string(i)));
+    }
+};
+
+auto tChangedInPaint = test("CanvasLayer/aChangeFromAPaintShowsOnTheNextFrame") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto render = [](bool onCanvas, bool isDrawersChild)
+    {
+        auto scene = SharedLayer {onCanvas};
+        auto changer =
+            Painted {[&](UI::Graphics&) { scene.layer->setOpacity(0.4f); }};
+        auto& parent = isDrawersChild ? scene.drawer : scene.host.root;
+        parent.addAndMakeVisible(changer);
+        changer.setBounds({0.f, 0.f, 5.f, 5.f});
+        scene.render();
+        auto image = scene.render();
+
+        if (onCanvas)
+            check(scene.drawer.paints == 2);
+
+        scene.render();
+        check(scene.drawer.paints <= 2);
+        return image;
+    };
+    checkDifference(render(false, false), render(true, false), "from a sibling's");
+    checkDifference(render(false, true), render(true, true), "from a child's");
+};
+
+auto tChangedInOwnPaint =
+    test("CanvasLayer/aChangeFromTheDrawersOwnPaintShowsOnTheNextFrame") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto render = [](bool onCanvas)
+    {
+        auto scene = SharedLayer {onCanvas};
+        auto nested = Component {};
+        scene.host.root.addAndMakeVisible(nested);
+        nested.setBounds(sceneBounds);
+        nested.addAndMakeVisible(scene.drawer);
+
+        scene.drawer.draw = [&](UI::Graphics& g)
+        {
+            g.drawLayer(*scene.layer);
+            scene.layer->setOpacity(0.4f);
+        };
+        scene.render();
+        auto image = scene.render();
+
+        if (onCanvas)
+            check(scene.drawer.paints == 2);
+
+        scene.render();
+        check(scene.drawer.paints <= 2);
+        return image;
+    };
+    checkDifference(render(false), render(true), "faded from its own paint");
+};
+
+auto tAheadOnce = test("CanvasLayer/paintedAheadOfTheFrameJustTheOnce") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto scene = SharedLayer {true};
+    auto expected = scene.render();
+
+    scene.drawer.repaint();
+    check(scene.host.paintDirtyComponents() == 1);
+    checkDifference(expected, scene.render(), "painted ahead", 0);
+    check(scene.drawer.paints == 2);
 };
 } // namespace CanvasLayerTests

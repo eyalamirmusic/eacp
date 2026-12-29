@@ -91,6 +91,10 @@ private:
 
     void contentChanged();
 
+    // For any change to what compositing the layer shows.
+    void repaintCanvases();
+    void stopShowing();
+
     // Called by the host's walk while a frame is being built; asks for no frame.
     void syncFrameBounds(const Rect& newBounds);
 
@@ -157,5 +161,8 @@ private:
 
     // Set by the CanvasPainter that owns this layer.
     CanvasPainter* canvasPainter = nullptr;
+
+    // Those whose last painting drew this layer; each takes itself out.
+    mutable Vector<CanvasPainter*> drawnBy;
 };
 } // namespace eacp::UI

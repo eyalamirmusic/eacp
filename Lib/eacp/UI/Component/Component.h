@@ -213,6 +213,7 @@ private:
     friend class SafePointer;
 
     friend class ComponentHost;
+    friend class CanvasPainter;
     friend class PathShape;
     friend class Layer;
     friend class GPUComponent;
@@ -244,6 +245,9 @@ private:
 
     void markAncestorsDirty();
 
+    void canvasOutdated();
+    bool isCanvasOutdated() const;
+
     bool needsRecording() const;
 
     Rect bounds;
@@ -251,7 +255,8 @@ private:
     DrawList paintList;
     DrawList overList;
 
-    // Either bit set implies descendantDirty on every ancestor.
+    // Either bit set implies descendantDirty on every ancestor. An outdated
+    // canvas implies descendantDirty on the component itself as well.
     bool selfDirty = true;
     bool descendantDirty = true;
 

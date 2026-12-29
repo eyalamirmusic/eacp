@@ -1,6 +1,7 @@
 #include "Layer.h"
 
 #include "../Component/Component.h"
+#include "../Graphics/CanvasPainter.h"
 
 #include <eacp/Core/Utils/Logging.h>
 #include <eacp/GPU/Device/Device.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace eacp::UI
 {
@@ -48,6 +50,9 @@ Layer::~Layer()
 {
     owner.removeLayer(*this);
 
+    for (auto* painter: drawnBy)
+        painter->drawnLayerDeleted(*this);
+
     if (content != nullptr)
         content->capturingLayer = nullptr;
 
@@ -65,13 +70,21 @@ void Layer::setBounds(const Rect& newBounds)
 
 void Layer::setOpacity(float newOpacity)
 {
-    opacity = std::clamp(newOpacity, 0.f, 1.f);
+    auto previous = std::exchange(opacity, std::clamp(newOpacity, 0.f, 1.f));
+
+    if (opacity != previous)
+        repaintCanvases();
+
     owner.invalidateHost();
 }
 
 void Layer::setTransform(const GPUWidgets::AffineTransform& newTransform)
 {
-    transform = newTransform;
+    auto previous = std::exchange(transform, newTransform);
+
+    if (transform != previous)
+        repaintCanvases();
+
     owner.invalidateHost();
 }
 
@@ -156,6 +169,18 @@ void Layer::contentChanged()
     dirty = true;
 }
 
+void Layer::repaintCanvases()
+{
+    for (auto* painter: drawnBy)
+        painter->drawnLayerChanged();
+}
+
+void Layer::stopShowing()
+{
+    if (std::exchange(ready, false))
+        repaintCanvases();
+}
+
 void Layer::syncFrameBounds(const Rect& newBounds)
 {
     if (sameRect(bounds, newBounds))
@@ -163,7 +188,7 @@ void Layer::syncFrameBounds(const Rect& newBounds)
 
     bounds = newBounds;
     dirty = true;
-    ready = false;
+    stopShowing();
 
     if (!owner.selfDirty)
     {
@@ -200,7 +225,7 @@ int Layer::wantedSampleCount() const
 void Layer::setDirty()
 {
     dirty = true;
-    ready = false;
+    stopShowing();
     owner.repaint();
 }
 
@@ -223,7 +248,7 @@ bool Layer::ensureTexture(float scale, Point phase)
 
     if (width <= 0 || height <= 0)
     {
-        ready = false;
+        stopShowing();
         return false;
     }
 
@@ -231,7 +256,7 @@ bool Layer::ensureTexture(float scale, Point phase)
     {
         reportTooLarge(width, height);
         texture.reset();
-        ready = false;
+        stopShowing();
         return false;
     }
 
@@ -265,7 +290,7 @@ bool Layer::ensureTexture(float scale, Point phase)
     if (!texture->isValid())
     {
         texture.reset();
-        ready = false;
+        stopShowing();
         reportTooLarge(width, height);
         return false;
     }
@@ -291,6 +316,7 @@ void Layer::markRendered()
 {
     dirty = false;
     ready = true;
+    repaintCanvases();
 }
 
 Rect Layer::getBounds() const

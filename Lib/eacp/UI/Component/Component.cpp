@@ -340,6 +340,22 @@ void Component::markAncestorsDirty()
         current->descendantDirty = true;
 }
 
+void Component::canvasOutdated()
+{
+    descendantDirty = true;
+    markAncestorsDirty();
+
+    auto* found = findHost();
+
+    if (found != nullptr && !found->renderingLayers)
+        invalidateHost();
+}
+
+bool Component::isCanvasOutdated() const
+{
+    return canvasPainter != nullptr && canvasPainter->isOutdated();
+}
+
 void Component::invalidateHost()
 {
     markCapturingLayersStale();
@@ -527,7 +543,7 @@ const eacp::Graphics::MouseCursor& Component::getMouseCursor() const
 
 bool Component::needsRepaint() const
 {
-    return selfDirty;
+    return selfDirty || isCanvasOutdated();
 }
 
 void Component::paint(Graphics&) {}

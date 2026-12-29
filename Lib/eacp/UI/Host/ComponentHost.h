@@ -420,6 +420,9 @@ private:
     // Null outside render().
     GPU::Frame* frameBeingBuilt = nullptr;
 
+    // While set, recordTree is still to come in this frame.
+    bool renderingLayers = false;
+
     bool painting = false;
     bool pathsSetWhilePainting = false;
 

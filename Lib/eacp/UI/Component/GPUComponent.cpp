@@ -69,6 +69,7 @@ void GPUComponent::setTransparent(bool shouldBeTransparent)
         return;
 
     layer.opaque = !shouldBeTransparent;
+    layer.repaintCanvases();
     invalidateHost();
 }
 

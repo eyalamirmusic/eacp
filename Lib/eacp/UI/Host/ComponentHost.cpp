@@ -565,8 +565,7 @@ void ComponentHost::recordOnCanvas(Component& component)
             pause.emplace(*frameBeingBuilt);
 
         renderer().setViewport({local.w, local.h}, backingScale());
-        painter.begin(
-            local, backingScale(), glyphEngine, frameBeingBuilt != nullptr);
+        painter.begin(local, backingScale(), glyphEngine);
 
         auto g = Graphics {
             component.paintList, gradientRamps(), renderer(), local, &painter};
@@ -586,17 +585,16 @@ void ComponentHost::updateCanvasLayer(Component& component, Point position)
     auto& painter = *component.canvasPainter;
     auto phase = PathShape::pixelPhaseOf(position, backingScale());
 
-    auto isOutdated = painter.setPixelPhase(phase)
-                      || painter.getLayer().holdsGlyphsOfOtherEngine(glyphEngine)
-                      || painter.lacksLayers();
+    auto isMisplaced = painter.setPixelPhase(phase)
+                       || painter.getLayer().holdsGlyphsOfOtherEngine(glyphEngine);
 
-    if (isOutdated && !component.selfDirty)
+    if (isMisplaced && !component.selfDirty)
     {
         component.selfDirty = true;
         component.markAncestorsDirty();
     }
 
-    if (!component.selfDirty)
+    if (!component.needsRepaint())
         showCanvas(painter);
 }
 
@@ -611,21 +609,24 @@ void ComponentHost::showCanvas(CanvasPainter& painter)
 
 bool ComponentHost::recordComponent(Component& component)
 {
+    if (!component.needsRecording())
+        return false;
+
     if (!component.isVisible())
-        return component.needsRecording();
+        return true;
 
     auto paintedBefore = paintedThisWalk;
 
-    if (component.selfDirty)
+    if (component.needsRepaint())
         record(component);
 
-    auto pending = false;
-
-    if (component.descendantDirty)
+    if (std::exchange(component.descendantDirty, false))
         for (auto* child: component.getChildren())
-            pending = recordComponent(*child) || pending;
+            if (recordComponent(*child))
+                component.descendantDirty = true;
 
-    component.descendantDirty = pending;
+    if (component.isCanvasOutdated())
+        component.descendantDirty = true;
 
     if (component.capturingLayer != nullptr && &component != recordingContent
         && paintedThisWalk != paintedBefore)
@@ -634,7 +635,7 @@ bool ComponentHost::recordComponent(Component& component)
         repaint();
     }
 
-    return pending || component.selfDirty;
+    return component.needsRecording();
 }
 
 int ComponentHost::paintDirtyComponents()
@@ -1111,7 +1112,7 @@ void ComponentHost::dropLayerTextures(Component& component)
     for (auto* layer: component.getLayers())
     {
         layer->texture.reset();
-        layer->ready = false;
+        layer->stopShowing();
         layer->dirty = true;
 
         if (layer->canvasPainter != nullptr)
@@ -1295,7 +1296,12 @@ void ComponentHost::render(GPU::Frame& frame)
 
     struct FrameScope
     {
-        ~FrameScope() { host.frameBeingBuilt = nullptr; }
+        ~FrameScope()
+        {
+            host.frameBeingBuilt = nullptr;
+            host.renderingLayers = false;
+        }
+
         ComponentHost& host;
     } frameScope {*this};
 
@@ -1316,7 +1322,10 @@ void ComponentHost::render(GPU::Frame& frame)
     }
 
     rasterizePaths(frame);
+
+    renderingLayers = true;
     renderLayers(frame);
+    renderingLayers = false;
 
     auto paintedForLayers = paintedThisWalk;
 

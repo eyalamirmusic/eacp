@@ -1,5 +1,6 @@
 #include "CanvasPainter.h"
 
+#include "../Component/Component.h"
 #include "../Render/CanvasMask.h"
 #include "RepeatedGradient.h"
 
@@ -293,6 +294,31 @@ CanvasPainter::CanvasPainter(Component& owner)
     layer.canvasPainter = this;
 }
 
+CanvasPainter::~CanvasPainter()
+{
+    forgetDrawnLayers();
+}
+
+void CanvasPainter::forgetDrawnLayers()
+{
+    for (auto* drawn: drawnLayers)
+        drawn->drawnBy.removeAllMatches(this);
+
+    drawnLayers.clear();
+}
+
+void CanvasPainter::drawnLayerChanged()
+{
+    outdated = true;
+    layer.owner.canvasOutdated();
+}
+
+void CanvasPainter::drawnLayerDeleted(const Layer& deleted)
+{
+    drawnLayers.removeAllMatches(&deleted);
+    drawnLayerChanged();
+}
+
 bool CanvasPainter::setPixelPhase(Point newPhase)
 {
     if (phase.x == newPhase.x && phase.y == newPhase.y)
@@ -332,11 +358,10 @@ void CanvasPainter::dropCanvas()
 
 void CanvasPainter::begin(const Rect& bounds,
                           float scaleToUse,
-                          Text::GlyphEngine engine,
-                          bool isWithinFrame)
+                          Text::GlyphEngine engine)
 {
-    layersAreRendered = isWithinFrame;
-    hasSkippedLayers = false;
+    forgetDrawnLayers();
+    outdated = false;
     scale = scaleToUse;
     layer.bounds = bounds;
     layer.renderedGlyphEngine = engine;
@@ -719,11 +744,8 @@ void CanvasPainter::drawImage(const ImageRef& image,
 
 void CanvasPainter::drawLayer(const Layer& drawn, const Rect& destination)
 {
-    if (!layersAreRendered)
-    {
-        hasSkippedLayers = true;
-        return;
-    }
+    if (drawnLayers.addIfNotThere(&drawn))
+        drawn.drawnBy.add(this);
 
     if (!canvas.has_value() || drawn.isEmpty() || destination.w <= 0.f
         || destination.h <= 0.f || drawn.getOpacity() <= 0.f)
