@@ -39,6 +39,11 @@ if (EMSCRIPTEN)
             WebSocketWebTests-Web.cpp)
 endif ()
 
+# Stands in for libc's getaddrinfo, which libcurl calls on desktop Linux.
+if (LINUX)
+    list(APPEND network_test_sources HttpStalledLookupTests-Linux.cpp)
+endif ()
+
 # The lock and channel cross-process cases drive a real second process, which
 # iOS cannot spawn (Process-Default.cpp is a stub).
 if (EACP_HAS_SOCKETS AND NOT IOS)
@@ -60,6 +65,12 @@ endif ()
 nano_add_executable(NetworkTests
         SOURCES ${network_test_sources}
         TARGETS ${network_test_targets})
+
+if (LINUX)
+    find_package(CURL ${EACP_FIND_QUIET} REQUIRED)
+    target_link_libraries(NetworkTests PRIVATE
+            CURL::libcurl ${CMAKE_DL_LIBS})
+endif ()
 
 if (EMSCRIPTEN)
     set(http_web_tests_library "${CMAKE_CURRENT_SOURCE_DIR}/HttpWebTests-Web.js")

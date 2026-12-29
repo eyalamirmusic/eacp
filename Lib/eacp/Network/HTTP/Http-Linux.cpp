@@ -291,6 +291,20 @@ struct CurlEasy
     CURL* handle = nullptr;
 };
 
+void detachStalledLookups([[maybe_unused]] CURL* easy)
+{
+#if LIBCURL_VERSION_NUM >= 0x075700
+    curl_easy_setopt(easy, CURLOPT_QUICK_EXIT, 1L);
+#endif
+}
+
+void detachStalledMultiLookups([[maybe_unused]] CURLM* multi)
+{
+#if LIBCURL_VERSION_NUM >= 0x081400
+    curl_multi_setopt(multi, CURLMOPT_QUICK_EXIT, 1L);
+#endif
+}
+
 void applyTimeouts(CURL* curl, const Request& req)
 {
     if (req.timeout.count > 0)
@@ -323,6 +337,7 @@ void applyCommonOptions(CURL* curl, const Request& req, CurlSlist& headers)
 
     applyRedirectPolicy(curl, req);
     applyTimeouts(curl, req);
+    detachStalledLookups(curl);
 
     if (auto agent = userAgentToAdd(req); !agent.empty())
         curl_easy_setopt(curl, CURLOPT_USERAGENT, agent.c_str());
@@ -369,6 +384,7 @@ struct CurlMulti
         if (!handle)
             throw std::runtime_error("Failed to initialise curl");
 
+        detachStalledMultiLookups(handle);
         curl_multi_add_handle(handle, easy);
     }
 
