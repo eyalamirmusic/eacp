@@ -196,7 +196,7 @@ auto tUnsupported = test("NativeKernelRegistry/anUnsupportedKernelInterprets") =
 
     check(executor.isValid());
     check(!executor.usesNativeKernel());
-    check(!emitRegisteredNativeKernel(kernel.graph()).isValid());
+    check(!emitExportedNativeKernel(kernel.graph(), "Tested").source.isValid());
 };
 
 auto tNull = test("NativeKernelRegistry/aNullNativeKernelInterprets") = []
@@ -249,15 +249,17 @@ auto tThreads = test("NativeKernelRegistry/registeringWhileExecutorsAreMade") = 
     registering.join();
 };
 
-auto tText = test("NativeKernelRegistry/theRegisteredTextIsNamedByItsIdentity") = []
+auto tText = test("NativeKernelRegistry/theExportedTextIsNamedByItsIdentity") = []
 {
     auto kernel = ScaleKernel {};
-    auto source = emitRegisteredNativeKernel(kernel.graph());
+    auto [source, identity] = emitExportedNativeKernel(kernel.graph(), "Tested");
     auto hash = Strings::formatHex(identityOf(kernel).value());
 
     check(source.isValid());
+    check(identity == identityOf(kernel));
     check(Strings::contains(source.text, "void kernel" + hash + "("));
-    check(Strings::contains(source.text, "0x" + hash + "ull, kernel" + hash));
+    check(Strings::contains(source.text, "0x" + hash + "ull>;"));
+    check(Strings::contains(source.text, "Generated::kernel" + hash + "};"));
 };
 
 #if EACP_GENERATED_KERNELS

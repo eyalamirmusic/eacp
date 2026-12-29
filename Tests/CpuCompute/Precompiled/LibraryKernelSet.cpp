@@ -4,5 +4,5 @@
 
 EACP_SHADER_SET()
 {
-    visit<PrecompiledKernels::LibraryKernel>();
+    visit<PrecompiledKernels::LibraryKernel, PrecompiledKernels::SharedKernel>();
 }
