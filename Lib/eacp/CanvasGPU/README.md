@@ -32,6 +32,8 @@ canvases draw it, a pixel column at a time (Thin strokes, below).
 
 `Backend::device` runs the kernels on `GPU::Device::shared()` (Metal, Vulkan or
 D3D12); `Backend::executor` runs the same kernels on EACP's CPU interpreter.
+Canvases on the device belong to its owning thread, the main one, and share one set
+of prepared kernels, freed with the last canvas: the first canvas pays for them.
 
 ## In a frame
 

@@ -199,7 +199,8 @@ std::optional<CanvasGradient> RepeatedGradient::over(const Canvas::Rect& area) c
     if (isShorterThanAPixel() || cells > Canvas::largestGradientCells)
         return std::nullopt;
 
-    auto result = CanvasGradient {.kind = kind};
+    auto result = CanvasGradient {};
+    result.kind = kind;
     auto mostStops = mostStopsTimesCells / (last - first + 1.0);
 
     for (auto cell = first; cell <= last;)

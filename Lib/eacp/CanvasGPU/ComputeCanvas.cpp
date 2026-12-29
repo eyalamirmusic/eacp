@@ -805,6 +805,85 @@ private:
     std::optional<GPU::Buffer> uploadedTarget;
 };
 
+// One set for all the canvases of a device, freed with the last of them. A kernel
+// keeps what the last dispatch set: set every member before each dispatch.
+struct DeviceKernels
+{
+    explicit DeviceKernels(GPU::Device& deviceToUse)
+        : device(deviceToUse)
+        , generation(device.backendGeneration())
+    {
+        coverage.prepare(device);
+        paint.prepare(device);
+        gradient.prepare(device);
+        hairline.prepare(device);
+    }
+
+    // On the device's owning thread.
+    static std::shared_ptr<DeviceKernels> of(GPU::Device& device);
+
+    void prepareFor(const Vector<PaintCall>& paints)
+    {
+        auto prepareIf = [&](auto& kernel, bool (*isDrawnBy)(const PaintCall&))
+        {
+            if (!kernel && std::any_of(paints.begin(), paints.end(), isDrawnBy))
+                kernel.emplace().prepare(device);
+        };
+        prepareIf(advancedPaint, isAdvancedPaint);
+        prepareIf(advancedGradient, isAdvancedGradient);
+        prepareIf(clear, isClear);
+        prepareIf(landing, isBasicLanding);
+        prepareIf(advancedLanding, isAdvancedLanding);
+        prepareIf(image, isBasicImage);
+        prepareIf(advancedImage, isAdvancedImage);
+        prepareIf(transformedImage, isBasicTransformedImage);
+        prepareIf(advancedTransformedImage, isAdvancedTransformedImage);
+        prepareIf(rowBlur, isRowBlur);
+        prepareIf(columnBlur, isColumnBlur);
+        prepareIf(firstReduction, isFirstReduction);
+        prepareIf(secondReduction, isSecondReduction);
+    }
+
+    GPU::Device& device;
+    std::uint64_t generation;
+    CoverageKernel coverage;
+    PaintKernel paint;
+    std::optional<AdvancedPaintKernel> advancedPaint;
+    GradientKernel gradient;
+    std::optional<AdvancedGradientKernel> advancedGradient;
+    std::optional<ClearKernel> clear;
+    std::optional<LandingKernel> landing;
+    std::optional<AdvancedLandingKernel> advancedLanding;
+    std::optional<ImageKernel> image;
+    std::optional<AdvancedImageKernel> advancedImage;
+    std::optional<TransformedImageKernel> transformedImage;
+    std::optional<AdvancedTransformedImageKernel> advancedTransformedImage;
+    std::optional<RowBlurKernel> rowBlur;
+    std::optional<ColumnBlurKernel> columnBlur;
+    std::optional<FirstReductionKernel> firstReduction;
+    std::optional<SecondReductionKernel> secondReduction;
+    HairlineKernel hairline;
+};
+
+struct KernelsInUse
+{
+    std::weak_ptr<DeviceKernels> kernels;
+};
+
+std::shared_ptr<DeviceKernels> DeviceKernels::of(GPU::Device& device)
+{
+    auto& inUse = device.perDevice<KernelsInUse>();
+    auto kernels = inUse.kernels.lock();
+
+    if (kernels == nullptr || kernels->generation != device.backendGeneration())
+    {
+        kernels = std::make_shared<DeviceKernels>(device);
+        inUse.kernels = kernels;
+    }
+
+    return kernels;
+}
+
 class DeviceEngine final : public ComputeCanvas::Engine
 {
 public:
@@ -839,10 +918,6 @@ public:
         table.resize(hairlineTableWords, 0u);
         hairline.write(table);
         sums.updateUnordered(table.data(), 4 * hairlineSumWords);
-        coverageKernel.prepare(device);
-        paintKernel.prepare(device);
-        gradientKernel.prepare(device);
-        hairlineKernel.prepare(device);
     }
 
     void upload(const Vector<std::int32_t>& piecesToUse,
@@ -874,25 +949,7 @@ public:
                   bool waits) override
     {
         items.write(itemsToUse);
-
-        auto prepareFor = [&](auto& kernel, bool (*isDrawnBy)(const PaintCall&))
-        {
-            if (!kernel && std::any_of(paints.begin(), paints.end(), isDrawnBy))
-                kernel.emplace().prepare(device);
-        };
-        prepareFor(advancedPaintKernel, isAdvancedPaint);
-        prepareFor(advancedGradientKernel, isAdvancedGradient);
-        prepareFor(clearKernel, isClear);
-        prepareFor(landingKernel, isBasicLanding);
-        prepareFor(advancedLandingKernel, isAdvancedLanding);
-        prepareFor(imageKernel, isBasicImage);
-        prepareFor(advancedImageKernel, isAdvancedImage);
-        prepareFor(transformedImageKernel, isBasicTransformedImage);
-        prepareFor(advancedTransformedImageKernel, isAdvancedTransformedImage);
-        prepareFor(rowBlurKernel, isRowBlur);
-        prepareFor(columnBlurKernel, isColumnBlur);
-        prepareFor(firstReductionKernel, isFirstReduction);
-        prepareFor(secondReductionKernel, isSecondReduction);
+        kernels->prepareFor(paints);
 
         auto started = Time::Instant::now();
         auto submission = makeOwned<SubmissionQueue::Submission>(device);
@@ -902,13 +959,14 @@ public:
 
             if (!itemsToUse.empty())
             {
-                coverageKernel.pieces = pieces.get();
-                coverageKernel.rows = rows.get();
-                coverageKernel.items = items.get();
-                coverageKernel.state = state.get();
-                coverageKernel.scratch = scratch.buffer;
-                coverageKernel.coverage = coverage.buffer;
-                pass.dispatch(coverageKernel, itemsToUse.size() / 2);
+                auto& kernel = kernels->coverage;
+                kernel.pieces = pieces.get();
+                kernel.rows = rows.get();
+                kernel.items = items.get();
+                kernel.state = state.get();
+                kernel.scratch = scratch.buffer;
+                kernel.coverage = coverage.buffer;
+                pass.dispatch(kernel, itemsToUse.size() / 2);
             }
 
             for (const auto& paint: paints)
@@ -1019,9 +1077,9 @@ private:
         {
             case PaintKind::gradient:
                 if (isAdvancedGradient(paint))
-                    dispatchGradient(pass, *advancedGradientKernel, paint);
+                    dispatchGradient(pass, *kernels->advancedGradient, paint);
                 else
-                    dispatchGradient(pass, gradientKernel, paint);
+                    dispatchGradient(pass, kernels->gradient, paint);
                 break;
             case PaintKind::hairline:
                 dispatchHairline(pass, paint);
@@ -1031,53 +1089,54 @@ private:
                 break;
             case PaintKind::landing:
                 if (isAdvancedLanding(paint))
-                    dispatchLanding(pass, *advancedLandingKernel, paint);
+                    dispatchLanding(pass, *kernels->advancedLanding, paint);
                 else
-                    dispatchLanding(pass, *landingKernel, paint);
+                    dispatchLanding(pass, *kernels->landing, paint);
                 break;
             case PaintKind::image:
                 if (isAdvancedImage(paint))
-                    dispatchImage(pass, *advancedImageKernel, paint);
+                    dispatchImage(pass, *kernels->advancedImage, paint);
                 else
-                    dispatchImage(pass, *imageKernel, paint);
+                    dispatchImage(pass, *kernels->image, paint);
                 break;
             case PaintKind::transformedImage:
                 if (isAdvancedTransformedImage(paint))
-                    dispatchImage(pass, *advancedTransformedImageKernel, paint);
+                    dispatchImage(pass, *kernels->advancedTransformedImage, paint);
                 else
-                    dispatchImage(pass, *transformedImageKernel, paint);
+                    dispatchImage(pass, *kernels->transformedImage, paint);
                 break;
             case PaintKind::rowBlur:
-                rowBlurKernel->source = blurSourceOf(paint);
-                dispatchBlur(pass, *rowBlurKernel, paint);
+                kernels->rowBlur->source = blurSourceOf(paint);
+                dispatchBlur(pass, *kernels->rowBlur, paint);
                 break;
             case PaintKind::columnBlur:
-                dispatchBlur(pass, *columnBlurKernel, paint);
+                dispatchBlur(pass, *kernels->columnBlur, paint);
                 break;
             case PaintKind::firstReduction:
-                dispatchReduction(pass, *firstReductionKernel, paint);
+                dispatchReduction(pass, *kernels->firstReduction, paint);
                 break;
             case PaintKind::secondReduction:
-                dispatchReduction(pass, *secondReductionKernel, paint);
+                dispatchReduction(pass, *kernels->secondReduction, paint);
                 break;
             case PaintKind::coverage:
                 if (isAdvancedPaint(paint))
-                    dispatchPaint(pass, *advancedPaintKernel, paint);
+                    dispatchPaint(pass, *kernels->advancedPaint, paint);
                 else
-                    dispatchPaint(pass, paintKernel, paint);
+                    dispatchPaint(pass, kernels->paint, paint);
                 break;
         }
     }
 
     void dispatchHairline(GPU::ComputePass& pass, const PaintCall& paint)
     {
-        hairlineKernel.hairline = hairline.get();
-        hairlineKernel.sums = sums;
+        auto& kernel = kernels->hairline;
+        kernel.hairline = hairline.get();
+        kernel.sums = sums;
 
         auto dispatchPart = [&](std::int64_t first, int threads)
         {
-            setHairline(hairlineKernel, paint, first);
-            pass.dispatch(hairlineKernel, threads);
+            setHairline(kernel, paint, first);
+            pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatchPart);
     }
@@ -1129,12 +1188,13 @@ private:
 
     void dispatchClear(GPU::ComputePass& pass, const PaintCall& paint)
     {
-        clearKernel->target = surfaces[paint.target.surface];
+        auto& kernel = *kernels->clear;
+        kernel.target = surfaces[paint.target.surface];
 
         auto dispatchPart = [&](std::int64_t first, int threads)
         {
-            setClear(*clearKernel, paint, first);
-            pass.dispatch(*clearKernel, threads);
+            setClear(kernel, paint, first);
+            pass.dispatch(kernel, threads);
         };
         inDispatches(paint, dispatchPart);
     }
@@ -1241,23 +1301,7 @@ private:
     RotatingBuffer hairline;
     GPU::Buffer sums;
     Vector<std::int32_t> zeros;
-    CoverageKernel coverageKernel;
-    PaintKernel paintKernel;
-    std::optional<AdvancedPaintKernel> advancedPaintKernel;
-    GradientKernel gradientKernel;
-    std::optional<AdvancedGradientKernel> advancedGradientKernel;
-    std::optional<ClearKernel> clearKernel;
-    std::optional<LandingKernel> landingKernel;
-    std::optional<AdvancedLandingKernel> advancedLandingKernel;
-    std::optional<ImageKernel> imageKernel;
-    std::optional<AdvancedImageKernel> advancedImageKernel;
-    std::optional<TransformedImageKernel> transformedImageKernel;
-    std::optional<AdvancedTransformedImageKernel> advancedTransformedImageKernel;
-    std::optional<RowBlurKernel> rowBlurKernel;
-    std::optional<ColumnBlurKernel> columnBlurKernel;
-    std::optional<FirstReductionKernel> firstReductionKernel;
-    std::optional<SecondReductionKernel> secondReductionKernel;
-    HairlineKernel hairlineKernel;
+    std::shared_ptr<DeviceKernels> kernels = DeviceKernels::of(device);
 };
 
 std::unique_ptr<ComputeCanvas::Engine>
