@@ -23,6 +23,23 @@ struct LibraryKernel final : ComputeKernel
     EACP_SHADER(input, output, amount)
 };
 
+// In the executable's set and in the library's.
+struct SharedKernel final : ComputeKernel
+{
+    SharedKernel() { compile(); }
+
+    void define() override
+    {
+        auto i = threadId();
+        write(output, i, min(input[i], 0.5f) + amount);
+    }
+
+    Uniform<InputBuffer> input;
+    Uniform<OutputBuffer> output;
+    Uniform<Float> amount;
+    EACP_SHADER(input, output, amount)
+};
+
 // Defined in the library, so that its archive is linked.
 LibraryKernel makeLibraryKernel();
 } // namespace PrecompiledKernels

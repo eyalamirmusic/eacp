@@ -16,6 +16,7 @@ target_link_libraries(CpuComputeNativeKernels
 if (NOT CMAKE_CROSSCOMPILING)
     set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/Generated")
     set(generated_stamp "${generated_dir}/generated.stamp")
+    set(generated_registrations "${generated_dir}/KernelRegistrations.cpp")
     set(generated_sources "")
 
     add_executable(CpuComputeGenerateKernels GenerateKernels.cpp)
@@ -46,15 +47,17 @@ if (NOT CMAKE_CROSSCOMPILING)
 
     add_custom_command(
             OUTPUT "${generated_stamp}"
-            BYPRODUCTS ${generated_sources}
+            BYPRODUCTS ${generated_sources} "${generated_registrations}"
             COMMAND CpuComputeGenerateKernels "${generated_dir}"
+                    CpuComputeNativeKernels
             COMMAND "${CMAKE_COMMAND}" -E touch "${generated_stamp}"
             DEPENDS CpuComputeGenerateKernels
             COMMENT "Generating native kernels"
             VERBATIM)
 
-    target_sources(CpuComputeNativeKernels PRIVATE "${generated_stamp}")
-    eacp_add_tiered_kernel_sources(CpuComputeNativeKernels ${generated_sources})
+    target_sources(CpuComputeNativeKernels PRIVATE
+            "${generated_stamp}" "${generated_registrations}")
+    esimd_target_kernel_sources(CpuComputeNativeKernels ${generated_sources})
     target_compile_definitions(CpuComputeNativeKernels
             PUBLIC EACP_GENERATED_KERNELS=1)
 endif ()

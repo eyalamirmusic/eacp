@@ -496,7 +496,7 @@ void BlockScheduler::describeLoop(NativeSourceBlock& text, int loop) const
         return;
 
     text.separate();
-    text.add(Strings::format("forEachBlockRegister({}, [&](Word {})",
+    text.add(Strings::format("forEachCoveringRegister({}, [&](Word {})",
                              blockNames.activeThreads,
                              blockNames.lane));
     text.openBrace();
@@ -536,7 +536,7 @@ std::optional<NativeSourceBlock> BlockScheduler::describe(int indentation)
         text.add(Strings::format(
             "alignas(64) {} {}[{}];", array.element, array.name, blockNames.length));
 
-    text.add(Strings::format("auto {} = wholeRegisters({});",
+    text.add(Strings::format("auto {} = static_cast<int>(roundUpToRegisters({}));",
                              blockNames.count,
                              blockNames.activeThreads));
 

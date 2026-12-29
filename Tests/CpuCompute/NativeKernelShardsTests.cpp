@@ -1,7 +1,9 @@
 #include "Common.h"
 #include "StreamKernels.h"
 
+#include <eacp/Core/Utils/Strings.h>
 #include <eacp/GPU/Codegen/ShaderBuilder.h>
+#include <eacp/GPU/CpuCompute/NativeKernelEmitter.h>
 #include <eacp/GPU/CpuCompute/NativeKernelShards.h>
 
 #include <NanoTest/NanoTest.h>
@@ -21,6 +23,7 @@ namespace NativeKernelShardsTests
 namespace
 {
 constexpr auto manyShards = 8;
+constexpr auto setName = "TestedKernels";
 
 struct AddKernel final : ComputeKernel
 {
@@ -83,21 +86,32 @@ int countOf(std::string_view text, std::string_view wanted)
     return count;
 }
 
-int registrationsIn(const Vector<std::string>& sources)
+int exportsIn(const Vector<std::string>& sources)
 {
     auto count = 0;
 
     for (const auto& source: sources)
-        count += countOf(source, "EACP_REGISTER_NATIVE_KERNEL(");
+        count += countOf(source, "exportKernel(");
 
     return count;
+}
+
+std::string registrationOf(const ComputeKernel& kernel)
+{
+    auto identity = identifyNativeKernel(kernel.graph(), Plan {kernel.graph()});
+    return "registerKernel<0x" + Strings::formatHex(identity.value()) + "ull>()";
+}
+
+int registrationsIn(std::string_view source)
+{
+    return countOf(source, "registerKernel<");
 }
 
 int emptyShardsIn(const Vector<std::string>& sources)
 {
     return static_cast<int>(std::ranges::count_if(
         sources,
-        [](const std::string& source) { return registrationsIn({source}) == 0; }));
+        [](const std::string& source) { return exportsIn({source}) == 0; }));
 }
 
 int changedShards(const Vector<std::string>& a, const Vector<std::string>& b)
@@ -114,13 +128,13 @@ int changedShards(const Vector<std::string>& a, const Vector<std::string>& b)
 
 auto tShardOrder = test("NativeKernelShards/theOrderOfTheKernelsDoesNotMatter") = []
 {
-    auto forwards = NativeKernelShards {};
+    auto forwards = NativeKernelShards {setName};
     forwards.add(AddKernel {}.graph());
     forwards.add(CrossfadeKernel {}.graph());
     forwards.add(SmoothKernel {}.graph());
     forwards.add(SameCodeKernel {}.graph());
 
-    auto backwards = NativeKernelShards {};
+    auto backwards = NativeKernelShards {setName};
     backwards.add(SameCodeKernel {}.graph());
     backwards.add(SmoothKernel {}.graph());
     backwards.add(CrossfadeKernel {}.graph());
@@ -128,28 +142,29 @@ auto tShardOrder = test("NativeKernelShards/theOrderOfTheKernelsDoesNotMatter") 
 
     check(forwards.sources(1) == backwards.sources(1));
     check(forwards.sources(manyShards) == backwards.sources(manyShards));
-    check(registrationsIn(forwards.sources(1)) == 3);
-    check(registrationsIn(forwards.sources(manyShards)) == 3);
+    check(forwards.registrationSource() == backwards.registrationSource());
+    check(exportsIn(forwards.sources(1)) == 3);
+    check(exportsIn(forwards.sources(manyShards)) == 3);
 };
 
 auto tShardDuplicates =
     test("NativeKernelShards/kernelsGeneratingTheSameCodeCountOnce") = []
 {
-    auto shards = NativeKernelShards {};
+    auto shards = NativeKernelShards {setName};
     shards.add(AddKernel {}.graph());
     shards.add(AddKernel {}.graph());
     shards.add(SameCodeKernel {}.graph());
     check(shards.generatedCount() == 1);
-    check(registrationsIn(shards.sources(manyShards)) == 1);
+    check(exportsIn(shards.sources(manyShards)) == 1);
 
     shards.add(AddKernel {2.0f}.graph());
     check(shards.generatedCount() == 2);
-    check(registrationsIn(shards.sources(manyShards)) == 2);
+    check(exportsIn(shards.sources(manyShards)) == 2);
 };
 
 auto tShardEmpty = test("NativeKernelShards/aShardWithNoKernelIsAFileToo") = []
 {
-    auto shards = NativeKernelShards {};
+    auto shards = NativeKernelShards {setName};
     check(shards.sources(manyShards).size() == manyShards);
     check(emptyShardsIn(shards.sources(manyShards)) == manyShards);
 
@@ -160,15 +175,75 @@ auto tShardEmpty = test("NativeKernelShards/aShardWithNoKernelIsAFileToo") = []
     check(std::ranges::none_of(sources, &std::string::empty));
 };
 
+auto tShardRegistrations =
+    test("NativeKernelShards/theRegistrationFileListsEveryKernelOnce") = []
+{
+    auto shards = NativeKernelShards {setName};
+    shards.add(AddKernel {}.graph());
+    shards.add(SameCodeKernel {}.graph());
+    shards.add(CrossfadeKernel {}.graph());
+    shards.add(CrossfadeKernel {}.graph());
+    shards.add(ArcsineKernel {}.graph());
+
+    auto source = shards.registrationSource();
+    check(registrationsIn(source) == 2, source);
+    check(countOf(source, registrationOf(AddKernel {})) == 1, source);
+    check(countOf(source, registrationOf(CrossfadeKernel {})) == 1, source);
+};
+
+auto tShardNoRegistrations =
+    test("NativeKernelShards/theRegistrationFileOfNoKernelsIsAFileToo") = []
+{
+    auto shards = NativeKernelShards {setName};
+    shards.add(ArcsineKernel {}.graph());
+
+    auto source = shards.registrationSource();
+    check(source.starts_with("//"));
+    check(registrationsIn(source) == 0, source);
+};
+
+auto tShardSetName =
+    test("NativeKernelShards/theSetNameIsInTheFilesAndNotInTheIdentity") = []
+{
+    auto shards = NativeKernelShards {setName};
+    shards.add(AddKernel {}.graph());
+
+    auto otherShards = NativeKernelShards {"OtherKernels"};
+    otherShards.add(AddKernel {}.graph());
+
+    for (const auto& source: {shards.sources(1)[0], shards.registrationSource()})
+    {
+        check(Strings::contains(source, "struct TestedKernels;"), source);
+        check(Strings::contains(source, "GeneratedKernelSets::TestedKernels,"),
+              source);
+        check(!Strings::contains(source, "OtherKernels"), source);
+    }
+
+    auto registration = registrationOf(AddKernel {});
+    check(Strings::contains(shards.registrationSource(), registration));
+    check(Strings::contains(otherShards.registrationSource(), registration));
+    check(shards.registrationSource() != otherShards.registrationSource());
+};
+
+auto tShardLongSetName =
+    test("NativeKernelShards/aLongSetNameDoesNotRefuseAKernel") = []
+{
+    auto shards = NativeKernelShards {std::string(200, 'a')};
+    shards.add(AddKernel {}.graph());
+
+    check(shards.generatedCount() == 1);
+    check(shards.refused().empty());
+};
+
 auto tShardEdit =
     test("NativeKernelShards/anEditedKernelChangesOnlyItsOwnShard") = []
 {
-    auto before = NativeKernelShards {};
+    auto before = NativeKernelShards {setName};
     before.add(AddKernel {1.0f}.graph());
     before.add(CrossfadeKernel {}.graph());
     before.add(SmoothKernel {}.graph());
 
-    auto after = NativeKernelShards {};
+    auto after = NativeKernelShards {setName};
     after.add(AddKernel {2.0f}.graph());
     after.add(CrossfadeKernel {}.graph());
     after.add(SmoothKernel {}.graph());
@@ -179,7 +254,7 @@ auto tShardEdit =
 auto tShardRefusals =
     test("NativeKernelShards/aRefusedKernelIsListedOnceWithItsReason") = []
 {
-    auto shards = NativeKernelShards {};
+    auto shards = NativeKernelShards {setName};
     shards.add(ArcsineKernel {}.graph());
     shards.add(ArcsineKernel {}.graph());
 
@@ -197,7 +272,7 @@ auto tShardUnnamed =
     auto graph = ArcsineKernel {}.graph();
     graph.setShaderName({});
 
-    auto shards = NativeKernelShards {};
+    auto shards = NativeKernelShards {setName};
     shards.add(graph);
 
     const auto& refusal = shards.refused().front();
@@ -211,7 +286,7 @@ auto tShardRender = test("NativeKernelShards/aRenderShaderIsIgnored") = []
     builder.position(float4(position, 0.0f, 1.0f));
     builder.fragment(float4(builder.varying(position), 0.0f, 1.0f));
 
-    auto shards = NativeKernelShards {};
+    auto shards = NativeKernelShards {setName};
     shards.add(builder.graph());
 
     check(shards.generatedCount() == 0);

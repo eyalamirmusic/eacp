@@ -222,7 +222,8 @@ void nativeBinCount(const NativeDispatch& dispatch, NativeGroupRange groups)
     {
         auto threads = takeThreadRow(groups, dispatch, groupWidth);
 
-        forEachRegister(threads,
+        forEachRegister(threads.begin,
+                        threads.end,
                         [&](Word thread, Word activeLanes)
                         { kernel.run(thread, activeLanes); });
     }

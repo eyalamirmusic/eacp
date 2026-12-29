@@ -43,7 +43,7 @@ constexpr std::string_view supportNames[] = {
     "forEachActiveLane",
     "forEachAtomic",
     "forEachBlock",
-    "forEachBlockRegister",
+    "forEachCoveringRegister",
     "forEachRegister",
     "floatsOf",
     "fract",
@@ -67,6 +67,7 @@ constexpr std::string_view supportNames[] = {
     "reflect",
     "refract",
     "roundHalfAway",
+    "roundUpToRegisters",
     "scatterActive",
     "scatterComponents",
     "scatterVector",
@@ -84,7 +85,6 @@ constexpr std::string_view supportNames[] = {
     "uniformInt",
     "uniformUInt",
     "uniformWord",
-    "wholeRegisters",
 };
 
 constexpr std::string_view keywords[] = {

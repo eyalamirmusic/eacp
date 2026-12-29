@@ -23,7 +23,8 @@ void nativeSmooth(const NativeDispatch& dispatch, NativeGroupRange groups)
     {
         auto threads = takeThreadRow(groups, dispatch, groupWidth);
 
-        forEachRegister(threads,
+        forEachRegister(threads.begin,
+                        threads.end,
                         [&](Word thread, Word activeLanes)
                         {
                             auto threadLanes = U32::laneIndices(thread);

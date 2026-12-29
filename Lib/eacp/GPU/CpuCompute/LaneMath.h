@@ -2,65 +2,21 @@
 
 #include <ESIMD/Vector.h>
 
-#include <math.h>
-
 // The float builtins that are more than one register operation, the same bits in
 // the interpreter and in native kernels. Internal linkage, as in
 // ESIMD/VectorMath.h: call them from code that has it too.
 namespace eacp::GPU::CpuCompute::LaneMath
 {
 using esimd::F32;
-using esimd::U32;
-
-#if defined(ESIMD_VECTOR_AVX2) || defined(ESIMD_VECTOR_AVX512)                      \
-    || defined(ESIMD_VECTOR_NEON)
-constexpr auto fusesMultiplyAdd = true;
-#else
-constexpr auto fusesMultiplyAdd = false;
-#endif
 
 static inline F32 clamp(F32 x, F32 low, F32 high)
 {
     return F32::fmin(F32::fmax(x, low), high);
 }
 
-static inline F32 fusedMultiplyAdd(F32 a, F32 b, F32 c)
-{
-    if constexpr (fusesMultiplyAdd)
-    {
-        return c.fma(a, b);
-    }
-    else
-    {
-        float lanes[3][F32::lanes];
-        F32::store(lanes[0], a);
-        F32::store(lanes[1], b);
-        F32::store(lanes[2], c);
-
-        for (auto lane = 0; lane < F32::lanes; ++lane)
-            lanes[0][lane] = ::fmaf(lanes[0][lane], lanes[1][lane], lanes[2][lane]);
-
-        return F32::load(lanes[0]);
-    }
-}
-
 static inline F32 inverseSqrt(F32 x)
 {
     return F32::broadcast(1.f) / F32::sqrt(x);
-}
-
-static inline F32 roundHalfAway(F32 x)
-{
-#if defined(ESIMD_VECTOR_NEON)
-    return {vrndaq_f32(x.v)};
-#else
-    auto whole = F32::trunc(x);
-    auto signBit = x.asUnsigned() & U32::broadcast(0x80000000u);
-    auto awayFromZero = F32::fromBits(signBit | F32::broadcast(1.f).asUnsigned());
-
-    return esimd::select(
-        F32::abs(x - whole) >= F32::broadcast(0.5f), whole + awayFromZero, whole);
-#endif
 }
 
 static inline F32 fract(F32 x)
