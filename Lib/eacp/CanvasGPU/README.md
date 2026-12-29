@@ -111,7 +111,8 @@ The clip masks live in **clip slots**, one word per pixel each, in one buffer,
 so fills under different clips share a batch. `save` shares the current slot
 and `restore` returns to the saved one, neither touching the GPU. A clip
 writes its slot in place unless a saved state shares it; then it multiplies
-into a free slot, growing the buffer (after submitting the batch) up to
+into a free slot, growing the buffer (the next submission copies the words before
+it and zeroes the rest on the GPU, before its passes) up to
 `CoverageLimits::clipSlotWords` words (2^24) and at most `largestSlotCount`
 (64) slots. With no slot free, the oldest saved slot other than the current
 one is read back to the CPU and freed (`CoverageStatistics::clipSpills`), and
@@ -309,8 +310,8 @@ grant each of the batch's rows one unit of fuel, the batch paints at most
 `submissionFuel` pixels and its rows' scratch fits `scratchWords`, up to 1024
 fills; otherwise the batch is submitted first. A fill beyond one submission on
 its own runs alone, its paint in submissions of at most `submissionFuel`
-pixels. `getMask`, `getBitmap` and `statistics` submit the batch first, as do
-growing the clip buffer and reading a clip slot back.
+pixels. `getMask`, `getBitmap` and `statistics` submit the batch first, as does
+reading a clip slot back.
 Buffers grow as needed and are kept.
 
 ## Bounded submissions
@@ -397,8 +398,7 @@ the oldest submission.
 Drawing also waits:
 
 - for each coverage submission that cannot grant every row its whole bound;
-- to grow the clip buffer, and to move a saved clip to the CPU and back when the clip
-  slots run out.
+- to move a saved clip to the CPU and back when the clip slots run out.
 
 `CoverageStatistics::blockingWaits` counts the waits made while drawing.
 

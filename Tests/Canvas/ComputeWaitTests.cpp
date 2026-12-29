@@ -105,9 +105,44 @@ void showIn(const GPU::Texture& texture,
     canvas.drawInto(frame);
 }
 
+constexpr auto nestedClips = 5;
+constexpr auto nestedSteps = nestedClips + 2;
+
+template <typename CanvasType>
+void fillNested(CanvasType& canvas, int step)
+{
+    auto tint = 0.12 * step;
+    canvas.setBlendMode(BlendMode::normal);
+    canvas.setFillColor(1.0 - tint, tint, 0.5, 0.7);
+    canvas.fillRect(unitSquare);
+}
+
+// A saved clip more each step, then two restored in each of the last steps, with a
+// fill through every clip.
+template <typename CanvasType>
+void drawNestedStep(CanvasType& canvas, int step)
+{
+    if (step < nestedClips)
+    {
+        auto inset = 23.5 * step;
+        canvas.save();
+        canvas.clip(
+            ellipseIn({inset, 0.5 * inset, side - 1.5 * inset, side - 2 * inset}));
+        fillNested(canvas, step);
+        return;
+    }
+
+    for (auto i = 0; i < 2; ++i)
+    {
+        canvas.restore();
+        fillNested(canvas, 2 * (nestedSteps - step) - i);
+    }
+}
+
 // Draws every step on one canvas and shows each in a texture of its own, all in one
 // frame, which waits for the GPU only as it ends; then compares the textures.
-void checkSteps(ComputeColorCanvas& canvas, int steps)
+template <typename DrawStep>
+void checkSteps(ComputeColorCanvas& canvas, int steps, const DrawStep& drawNext)
 {
     auto reference = ColorCanvas {side, side};
     auto expected = Vector<Vector<std::uint8_t>> {};
@@ -116,7 +151,7 @@ void checkSteps(ComputeColorCanvas& canvas, int steps)
 
     for (auto step = 0; step < steps; ++step)
     {
-        drawStep(reference, step);
+        drawNext(reference, step);
         expected.add(bytesOf(reference.getBitmap()));
         shown.createNew(makeTarget());
     }
@@ -132,7 +167,7 @@ void checkSteps(ComputeColorCanvas& canvas, int steps)
         {
             {
                 auto pause = GPU::Frame::Pause {frame};
-                drawStep(canvas, step);
+                drawNext(canvas, step);
             }
 
             showIn(*shown[step], frame, canvas);
@@ -145,6 +180,19 @@ void checkSteps(ComputeColorCanvas& canvas, int steps)
                     "step " + std::to_string(step) + " as ColorCanvas draws it");
 
     nano::check(bytesOf(canvas.getBitmap()) == expected.back());
+}
+
+void checkSteps(ComputeColorCanvas& canvas, int steps)
+{
+    auto draw = [](auto& canvasToUse, int step) { drawStep(canvasToUse, step); };
+    checkSteps(canvas, steps, draw);
+}
+
+void checkNestedSteps(ComputeColorCanvas& canvas)
+{
+    auto draw = [](auto& canvasToUse, int step)
+    { drawNestedStep(canvasToUse, step); };
+    checkSteps(canvas, nestedSteps, draw);
 }
 
 auto tNoWaits = nano::test("Canvas/Compute/quick/deviceRedrawsWithoutWaiting") = []
@@ -181,6 +229,48 @@ auto tResumed = nano::test("Canvas/Compute/quick/deviceRedrawsResumed") = []
     checkSteps(canvas, 3);
     nano::check(canvas.statistics().blockingWaits > 0,
                 "a resumed row is waited for");
+};
+
+auto tFirstClips = nano::test("Canvas/Compute/quick/deviceFirstClips") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceFirstClips"))
+        return;
+
+    auto reference = ColorCanvas {side, side};
+    auto canvas = ComputeColorCanvas {side, side, Backend::device};
+
+    for (auto step = 0; step < nestedSteps; ++step)
+    {
+        drawNestedStep(reference, step);
+        drawNestedStep(canvas, step);
+    }
+
+    nano::check(canvas.statistics().clipSlots > 1, "the clip buffer grows");
+    nano::check(canvas.statistics().blockingWaits == 0);
+    nano::check(bytesOf(canvas.getBitmap()) == bytesOf(reference.getBitmap()));
+};
+
+auto tSavedClips = nano::test("Canvas/Compute/quick/deviceGrowsUnderSavedClips") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceGrowsUnderSavedClips"))
+        return;
+
+    auto canvas = ComputeColorCanvas {side, side, Backend::device};
+    checkNestedSteps(canvas);
+    nano::check(canvas.statistics().clipSlots == 8, "the clip buffer grows thrice");
+    nano::check(canvas.statistics().blockingWaits == 0);
+};
+
+auto tSpilledClips = nano::test("Canvas/Compute/quick/deviceGrowsThenSpills") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceGrowsThenSpills"))
+        return;
+
+    constexpr auto twoSlots = CoverageLimits {.clipSlotWords = 2 * side * side};
+    auto canvas = ComputeColorCanvas {side, side, Backend::device, twoSlots};
+    checkNestedSteps(canvas);
+    nano::check(canvas.statistics().clipSlots == 2);
+    nano::check(canvas.statistics().clipSpills > 0);
 };
 
 auto tDestroyed = nano::test("Canvas/Compute/quick/deviceDestroyedInFlight") = []

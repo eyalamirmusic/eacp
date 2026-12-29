@@ -908,7 +908,6 @@ public:
     {
         auto blank = Vector<std::uint32_t> {};
         blank.resize(std::max(width * height, 1), 0u);
-        clip.updateUnordered(blank.data(), pixelBytes);
         surfaces.add(device.makeBuffer(pixelBytes));
         surfaces[0].updateUnordered(blank.data(), pixelBytes);
         auto record = Vector<std::uint32_t> {};
@@ -953,6 +952,7 @@ public:
 
         auto started = Time::Instant::now();
         auto submission = makeOwned<SubmissionQueue::Submission>(device);
+        fillNewClip(submission->commands);
 
         {
             auto pass = submission->commands.beginCompute("canvas");
@@ -974,6 +974,7 @@ public:
         }
 
         queue.submit(std::move(submission));
+        clipBeforeGrowth.reset();
 
         if (!waits)
             return 0;
@@ -1025,14 +1026,13 @@ public:
 
     void growClip(std::int64_t words) override
     {
-        auto kept = Vector<std::uint32_t> {};
-        kept.resize((int) clipWords, 0u);
-        queue.noteWait();
-        clip.read(kept.data(), 4 * clipWords);
-        kept.resize((int) words, 0u);
+        if (!clipIsNew)
+        {
+            clipBeforeGrowth.emplace(std::move(clip));
+            clipIsNew = true;
+        }
+
         clip = device.makeBuffer(4 * words);
-        clip.updateUnordered(kept.data(), 4 * words);
-        clipWords = words;
     }
 
     Vector<std::uint32_t> readClip(std::int64_t first, int count) override
@@ -1042,6 +1042,7 @@ public:
 
         if (count > 0)
         {
+            submitNewClip();
             queue.noteWait();
             clip.read(words.data(), 4 * (std::int64_t) count, 4 * first);
         }
@@ -1053,6 +1054,8 @@ public:
     {
         if (words.empty())
             return;
+
+        submitNewClip();
 
         // Buffer::update waits on some backends.
         if (queue.completed() < queue.submitted())
@@ -1071,6 +1074,35 @@ public:
     const GPU::Buffer& targetBuffer() override { return surfaces[0]; }
 
 private:
+    // The words before the growth, then zeros.
+    void fillNewClip(GPU::CommandBuffer& commands)
+    {
+        if (!clipIsNew)
+            return;
+
+        auto kept = std::int64_t {0};
+
+        if (clipBeforeGrowth)
+        {
+            kept = clipBeforeGrowth->size();
+            commands.copy(*clipBeforeGrowth, clip, 0, 0, kept);
+        }
+
+        commands.fill({&clip, kept, clip.size() - kept});
+        clipIsNew = false;
+    }
+
+    void submitNewClip()
+    {
+        if (!clipIsNew)
+            return;
+
+        auto submission = makeOwned<SubmissionQueue::Submission>(device);
+        fillNewClip(submission->commands);
+        queue.submit(std::move(submission));
+        clipBeforeGrowth.reset();
+    }
+
     void dispatch(GPU::ComputePass& pass, const PaintCall& paint)
     {
         switch (paint.kind)
@@ -1284,10 +1316,11 @@ private:
     int height;
     GPU::Device& device;
     std::int64_t pixelBytes;
-    std::int64_t clipWords = pixelBytes / 4;
     SubmissionQueue queue;
     SpareMemory spareMemory;
     GPU::Buffer clip;
+    std::optional<GPU::Buffer> clipBeforeGrowth;
+    bool clipIsNew = true;
     Vector<GPU::Buffer> surfaces;
     RotatingBuffer pieces;
     RotatingBuffer rows;
@@ -3597,8 +3630,6 @@ int ComputeCanvas::freeSlot(const PixelBox& frame)
 
 void ComputeCanvas::addSlots(int count, std::int64_t words)
 {
-    flush();
-
     for (auto i = 0; i < count; ++i)
     {
         auto& slot = slots.create();
