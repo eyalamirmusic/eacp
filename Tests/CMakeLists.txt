@@ -135,7 +135,7 @@ if (EMSCRIPTEN)
 
     foreach (suite CoreTests NetworkTests GPUCodegenTests CpuComputeTests
             MLGraphTests ScriptHostTests GraphicsTests ShareTests GPUWidgetsTests
-            SVGTests)
+            SVGTests CanvasTests)
         if (TARGET ${suite})
             target_link_options(${suite} PRIVATE ${node_link_options})
             target_link_libraries(${suite} PRIVATE eacp-core-nested-pump)

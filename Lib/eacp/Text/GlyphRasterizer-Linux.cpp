@@ -163,11 +163,14 @@ struct LinuxSizedFace
     }
 };
 
+// An advance is in 16.16 fixed point: 32 bits of it hold less than 32768 pixels.
+constexpr auto linuxLargestFixedPixelSize =
+    sizeof(FT_Fixed) > 4 ? 1048576.f : (float) largestCanvasMaskSide;
+
 // In 26.6 fixed point, 0 for a NaN.
 int linuxFixedSizeOf(float pixelSize)
 {
-    constexpr auto largestFixedPixelSize = 1048576.f;
-    const auto size = std::min(std::max(0.f, pixelSize), largestFixedPixelSize);
+    const auto size = std::min(std::max(0.f, pixelSize), linuxLargestFixedPixelSize);
 
     return (int) std::lround(size * 64.0);
 }
@@ -943,6 +946,9 @@ struct GlyphRasterizer::Native
                                   GlyphBitmap& bitmap)
     {
         auto* face = sized.face.get();
+
+        if (FT_IS_SCALABLE(face) && sized.pixelSize > linuxLargestFixedPixelSize)
+            return;
 
         auto flags = FT_Int32 {FT_LOAD_TARGET_LIGHT};
 

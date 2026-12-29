@@ -513,18 +513,26 @@ auto tUndrawableSizes = test("CanvasEngine/aSizeNoMaskCanHoldDrawsNothing") = []
 auto tHugeAdvances = test("CanvasEngine/aHugeAdvanceStaysThatOfALargeSize") = []
 {
     // FreeType and HarfBuzz hold a size in fixed point.
-    if (!canDrawEmbeddedFont() || !Platform::isLinuxFamily())
+    if (!canDrawEmbeddedFont() || !(Platform::isLinuxFamily() || Platform::isWeb()))
         return;
 
     const auto advanceAt = [](float size)
     { return drawn(rasterizerFor(GlyphEngine::Canvas, size), "@").advance; };
 
-    const auto largest = advanceAt(1048576.f);
+    constexpr auto largestSize = Platform::isWeb() ? 16384.f : 1048576.f;
+    const auto pastLargestSize = largestSize + 1.f;
+    const auto largest = advanceAt(pastLargestSize);
 
-    check(largest > 1048576.f * 0.9f && largest < 1048576.f * 1.1f);
+    check(largest > largestSize * 0.9f && largest < largestSize * 1.1f);
 
     for (const auto size: {1e9f, 1e18f, std::numeric_limits<float>::max()})
-        check(advanceAt(size) == largest, Strings::format("{} pixels", size));
+    {
+        const auto what = Strings::format("{} pixels", size);
+
+        check(advanceAt(size) == largest, what);
+        check(drawn(rasterizerFor(GlyphEngine::Platform, size), "@").isEmpty(),
+              what);
+    }
 };
 
 } // namespace CanvasEngineTests

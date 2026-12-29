@@ -1506,6 +1506,12 @@ that the texture is valid. They now also skip a format `supportsTextureFormat`
 or `supportsRenderTarget` refuses, which may be enough, but the group has not
 yet been seen green on SwiftShader, so it stays out until it is.
 
+SwiftShader also moves a quad's corners to the nearest 1/16 of a pixel, so what
+is drawn at another fraction lands up to 1/32 of a pixel off: by up to 8 of 255
+at an edge. `CanvasImage` and `CanvasPaint` (`UITests`), which compare the normal
+renderer with the canvas, allow for it on that adapter alone (`isOnSwiftShader`
+in `Tests/UI/CanvasPaintFixture.h`).
+
 ## Not there yet
 
 - **Graphics.** Windows, views, input, the GPU, text, UI and SVG are there,

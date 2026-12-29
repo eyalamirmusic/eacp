@@ -80,10 +80,27 @@ auto tGlyphShadow = nano::test("Canvas/BadInput/glyphShadowAlpha") = []
 };
 
 // Runs `work` on its own thread and fails if it takes more than `seconds`,
-// leaving it running rather than hanging the suite.
+// leaving it running rather than hanging the suite. Without threads it runs
+// here, and work that never ends is left to the suite's own time limit.
 template <typename Work>
 void checkFinishesWithin(const std::string& what, double seconds, Work work)
 {
+    auto start = std::chrono::steady_clock::now();
+    auto isLate = [start, seconds]
+    {
+        auto elapsed = std::chrono::steady_clock::now() - start;
+        return std::chrono::duration<double>(elapsed).count() > seconds;
+    };
+    auto tooLong = Strings::format("{} takes more than {} s", what, seconds);
+
+    if (!Platform::hasThreads())
+    {
+        auto passed = work();
+        nano::check(!isLate(), tooLong);
+        nano::check(passed, what + " gives the expected result");
+        return;
+    }
+
     struct Shared
     {
         std::atomic<bool> done {false};
@@ -100,18 +117,11 @@ void checkFinishesWithin(const std::string& what, double seconds, Work work)
         Threads::ThreadOptions {.name = "BadInput deadline",
                                 .joinAtShutdown = false});
 
-    auto start = std::chrono::steady_clock::now();
-
     while (!shared->done)
     {
-        auto elapsed =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-                .count();
-
-        if (elapsed > seconds)
+        if (isLate())
         {
-            nano::check(false,
-                        Strings::format("{} takes more than {} s", what, seconds));
+            nano::check(false, tooLong);
             return;
         }
 
