@@ -257,7 +257,7 @@ private:
     {
         Canvas::PixelBox box;
         Canvas::PixelBox frame;
-        Canvas::PixelBox stored;
+        Canvas::PixelBox stored {};
         Canvas::PixelBox ink;
         int surface = 0;
 

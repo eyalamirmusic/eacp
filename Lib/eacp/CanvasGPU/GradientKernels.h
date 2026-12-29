@@ -130,10 +130,10 @@ struct PreparedGradient
 // coverage, the global alpha and the blend mode.
 struct GradientPaint
 {
-    std::optional<Canvas::PixelBox> clipBox;
+    std::optional<Canvas::PixelBox> clipBox {};
 
     // With a shadow, Canvas::shadowedShapeBox of clipBox, which may leave the bitmap.
-    std::optional<Canvas::PixelBox> shadowBox;
+    std::optional<Canvas::PixelBox> shadowBox {};
     bool clipped = false;
     double globalAlpha = 1.0;
     Canvas::BlendMode mode = Canvas::BlendMode::normal;

@@ -8,8 +8,13 @@ namespace eacp::GPU
 {
 std::string getShaderTypeName(const std::type_info& type)
 {
+    const auto* mangled = type.name();
+
+    if (*mangled == '*')
+        ++mangled;
+
     auto status = 0;
-    auto* demangled = abi::__cxa_demangle(type.name(), nullptr, nullptr, &status);
+    auto* demangled = abi::__cxa_demangle(mangled, nullptr, nullptr, &status);
 
     if (status == 0 && demangled != nullptr)
     {
@@ -19,6 +24,6 @@ std::string getShaderTypeName(const std::type_info& type)
     }
 
     std::free(demangled);
-    return type.name();
+    return mangled;
 }
 } // namespace eacp::GPU
