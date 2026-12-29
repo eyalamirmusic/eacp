@@ -54,6 +54,12 @@ Lock::Lock(std::string_view name)
     impl->file = detail::lockFileOpen(lockFilePath(name));
 }
 
+Lock::Lock(const FilePath& path, IfMissing ifMissing)
+{
+    impl.create();
+    impl->file = detail::lockFileOpenShareable(path, ifMissing);
+}
+
 Lock::~Lock() = default;
 
 bool Lock::tryAcquire(LockMode mode)

@@ -2,8 +2,6 @@
 
 #include "Lock.h"
 
-#include <eacp/Core/Utils/FilePath.h>
-
 namespace eacp::IPC::detail
 {
 
@@ -13,6 +11,10 @@ inline constexpr NativeFile invalidFile = -1;
 
 // Creates the file when absent. Child processes do not inherit the handle.
 NativeFile lockFileOpen(const FilePath& path);
+
+// As lockFileOpen, but read-only, and a file it creates is not private to this
+// user.
+NativeFile lockFileOpenShareable(const FilePath& path, IfMissing ifMissing);
 
 // False when a conflicting holder has the lock. The file must not be locked
 // through this handle already.

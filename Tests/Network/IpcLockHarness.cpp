@@ -13,12 +13,23 @@
 //   IpcLockHarness <name> wait <milliseconds>
 //   IpcLockHarness <name> hold <milliseconds>
 //
-// A trailing "shared" takes the lock in LockMode::Shared.
+// A trailing "shared" takes the lock in LockMode::Shared. An absolute path in
+// place of the name locks the file there.
 namespace
 {
 constexpr auto acquired = 0;
 constexpr auto contended = 3;
 constexpr auto failed = 4;
+
+eacp::IPC::Lock openLock(const std::string& nameOrPath)
+{
+    auto path = eacp::FilePath {nameOrPath};
+
+    if (path.isAbsolute())
+        return eacp::IPC::Lock {path, eacp::IPC::IfMissing::Create};
+
+    return eacp::IPC::Lock {nameOrPath};
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -35,7 +46,7 @@ int main(int argc, char** argv)
 
     try
     {
-        auto lock = eacp::IPC::Lock {name};
+        auto lock = openLock(name);
 
         if (mode == "try")
         {
