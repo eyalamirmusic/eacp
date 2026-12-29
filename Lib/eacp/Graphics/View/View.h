@@ -132,6 +132,17 @@ struct ViewProperties
     bool ignoresMouseEvents = false;
 };
 
+enum class NativeRenderResult
+{
+    Submitted,
+
+    // Nothing was drawn: too much is still in flight on the GPU. Try again later.
+    Busy,
+
+    // Nothing was drawn: the view has no native GPU content for this target.
+    Unavailable
+};
+
 class View
 {
     using ChildViews = std::initializer_list<std::reference_wrapper<View>>;
@@ -169,6 +180,12 @@ public:
     // On Apple `nativeTarget` is a CVPixelBufferRef. Returns false when the view
     // has no native GPU content.
     virtual bool renderNativeContentToTarget(void* nativeTarget, float scale);
+
+    // The same without waiting for the GPU. `done` runs once, on any thread, when
+    // the target is drawn (false after a GPU error); keep `nativeTarget` alive
+    // until then. It never runs unless the result is Submitted.
+    virtual NativeRenderResult renderNativeContentToTargetAsync(
+        void* nativeTarget, float scale, const std::function<void(bool)>& done);
 
     // `done` runs on the main thread, with an invalid Image on failure.
     virtual bool hasAsyncContent() const;

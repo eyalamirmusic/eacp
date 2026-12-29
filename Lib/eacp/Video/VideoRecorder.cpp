@@ -10,6 +10,7 @@
 #include <eacp/Graphics/View/View.h>
 
 #include <atomic>
+#include <memory>
 
 namespace eacp::Video
 {
@@ -217,7 +218,9 @@ struct VideoRecorder::Native
     OwningPointer<ScreenCapture> screen;
     std::atomic<bool> recording {false};
 
-    std::atomic<bool> finalizing {false};
+    // Shared with stop()'s continuation, which can outlive the recorder.
+    std::shared_ptr<std::atomic<bool>> finalizing =
+        std::make_shared<std::atomic<bool>>(false);
     double startSeconds = 0.0;
 
     Graphics::View* view = nullptr;
@@ -254,11 +257,16 @@ int VideoRecorder::droppedAudioFrames() const
     return impl->audioRing.droppedFrames();
 }
 
+int VideoRecorder::lostFrames() const
+{
+    return impl->encoder->lostFrames();
+}
+
 bool VideoRecorder::start(Graphics::View& view,
                           const FilePath& path,
                           const RecordingOptions& options)
 {
-    if (impl->recording || impl->finalizing)
+    if (impl->recording || *impl->finalizing)
         return false;
 
     impl->mode = options.mode;
@@ -302,7 +310,7 @@ Threads::Async<void> VideoRecorder::stop()
     }
 
     impl->recording = false;
-    impl->finalizing = true;
+    *impl->finalizing = true;
 
     // Before encoder->finish() and screen->stop().
     impl->stopAudio();
@@ -316,8 +324,7 @@ Threads::Async<void> VideoRecorder::stop()
         return impl->encoder->finish();
     }();
 
-    auto* native = impl.get();
-    finished.then([native] { native->finalizing = false; });
+    finished.then([finalizing = impl->finalizing] { *finalizing = false; });
 
     return finished;
 }

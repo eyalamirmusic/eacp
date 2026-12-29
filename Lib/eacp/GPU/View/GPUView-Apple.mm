@@ -10,6 +10,7 @@
 #include "../Device/Device.h"
 #include "../Device/MetalErrors-Apple.h"
 #include "../Frame/Frame.h"
+#include "../Frame/FramesInFlight-Apple.h"
 
 #include <eacp/Core/ObjC/ObjC.h>
 #include <eacp/Graphics/Image/Image.h>
@@ -102,6 +103,8 @@ struct GPUView::Native
         stopObservingWindowVisibility();
         [metalLayer.get() removeFromSuperlayer];
     }
+
+    bool renderInto(CVPixelBufferRef pixelBuffer, OffscreenTarget target);
 
     void updateSize()
     {
@@ -514,7 +517,29 @@ Graphics::Image GPUView::renderNativeContent(float scale)
 
 bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
 {
-    auto pixelBuffer = (CVPixelBufferRef) nativeTarget;
+    return impl->renderInto((CVPixelBufferRef) nativeTarget, {});
+}
+
+Graphics::NativeRenderResult GPUView::renderNativeContentToTargetAsync(
+    void* nativeTarget, float, const std::function<void(bool)>& done)
+{
+    auto& device = Device::shared();
+
+    if (!FramesInFlight::of(device).canBeginWithoutWaiting(device.frameIndex() + 1))
+        return Graphics::NativeRenderResult::Busy;
+
+    auto target = OffscreenTarget {};
+    target.waitsForCompletion = false;
+    target.onCompleted = done;
+
+    if (!impl->renderInto((CVPixelBufferRef) nativeTarget, std::move(target)))
+        return Graphics::NativeRenderResult::Unavailable;
+
+    return Graphics::NativeRenderResult::Submitted;
+}
+
+bool GPUView::Native::renderInto(CVPixelBufferRef pixelBuffer, OffscreenTarget target)
+{
     if (pixelBuffer == nullptr)
         return false;
 
@@ -530,9 +555,12 @@ bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
     auto device = (__bridge id<MTLDevice>) Device::shared().nativeDevice();
     auto samples = (NSUInteger) settings.sampleCount;
 
-    const auto logicalWidth = getLocalBounds().w;
-    const auto targetScale =
-        logicalWidth > 0.f ? (float) pixelWidth / logicalWidth : backingScale();
+    if (device == nil)
+        return false;
+
+    const auto logicalWidth = view.getLocalBounds().w;
+    const auto targetScale = logicalWidth > 0.f ? (float) pixelWidth / logicalWidth
+                                                : view.backingScale();
 
     @autoreleasepool
     {
@@ -562,16 +590,15 @@ bool GPUView::renderNativeContentToTarget(void* nativeTarget, float)
         auto msaaTexture = samples > 1 ? makeTarget(MTLPixelFormatBGRA8Unorm, true)
                                        : OwnedTexture {};
         auto depthTexture = settings.depth
-                              ? makeTarget(impl->depthAttachmentFormat(),
-                                           samples > 1)
+                              ? makeTarget(depthAttachmentFormat(), samples > 1)
                               : OwnedTexture {};
 
-        auto target = OffscreenTarget {(__bridge void*) colorTexture.get(),
-                                       (__bridge void*) msaaTexture.get(),
-                                       (__bridge void*) depthTexture.get()};
+        target.colorTexture = (__bridge void*) colorTexture.get();
+        target.msaaTexture = (__bridge void*) msaaTexture.get();
+        target.depthTexture = (__bridge void*) depthTexture.get();
 
         auto frame = Frame(Device::shared(), target, targetScale);
-        render(frame);
+        view.render(frame);
     }
 
     return true;

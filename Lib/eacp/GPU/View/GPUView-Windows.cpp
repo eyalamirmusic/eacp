@@ -923,4 +923,10 @@ bool GPUView::renderNativeContentToTarget(void*, float)
     // Unsupported on D3D12: callers fall back to renderNativeContent.
     return false;
 }
+
+Graphics::NativeRenderResult GPUView::renderNativeContentToTargetAsync(
+    void*, float, const std::function<void(bool)>&)
+{
+    return Graphics::NativeRenderResult::Unavailable;
+}
 } // namespace eacp::GPU

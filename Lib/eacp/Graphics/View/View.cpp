@@ -38,6 +38,12 @@ bool View::renderNativeContentToTarget(void*, float)
     return false;
 }
 
+NativeRenderResult View::renderNativeContentToTargetAsync(
+    void*, float, const std::function<void(bool)>&)
+{
+    return NativeRenderResult::Unavailable;
+}
+
 void View::captureAsyncContent(float, std::function<void(Image)> done)
 {
     done({});

@@ -2579,6 +2579,10 @@ an earlier one is legal to sample in a later one and neither backend needs a
 fence to say so. That is the whole reason this is a pass rather than a frame:
 `OffscreenTarget` — the snapshot path `View::renderToImage` rides on — blocks
 until the GPU has finished, and a multi-pass effect would stall once per pass.
+On Metal `waitsForCompletion = false` makes it commit and return, with
+`onCompleted` called when the GPU is done. A frame begun while such frames are in
+flight waits for the one `StreamingBuffers::framesInFlight` before it, whose
+arenas it reuses; `View::renderNativeContentToTargetAsync` returns `Busy` instead.
 
 A texture cannot be sampled by the same pass rendering into it. Two of them and
 a swap is the answer to that, which is what a feedback buffer is made of.

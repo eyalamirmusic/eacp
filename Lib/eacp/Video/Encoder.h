@@ -41,6 +41,19 @@ struct EncoderSpec
     std::optional<AudioSpec> audio;
 };
 
+enum class CaptureResult
+{
+    Accepted,
+
+    // Nothing was drawn: earlier frames are still being drawn or written. The same
+    // frame can be captured later, for example after waitUntilReady().
+    Busy,
+
+    // Nothing was drawn, and trying again will not help: no native capture on this
+    // platform or for this view, no movie being written, or a failed writer.
+    Unavailable
+};
+
 // appendImage() and appendAudio() may be called concurrently from different
 // threads.
 struct Encoder
@@ -58,15 +71,31 @@ struct Encoder
 
     virtual bool acceptsAudio() const = 0;
 
+    // Blocks until appendImage() keeps its frame and captureNativeContent() has
+    // room for one, or the timeout passes.
     virtual void waitUntilReady(Time::MS timeout);
 
     virtual bool canCaptureNativeContent(Graphics::View& view,
                                          float scale,
                                          int probeWidth,
                                          int probeHeight);
+
+    // Main thread. Returns before the frame is drawn or written. An Accepted frame
+    // reaches the file, however long the writer takes, or is counted by
+    // lostFrames(). `view` may be destroyed straight after.
+    virtual CaptureResult
+        captureNativeContent(Graphics::View& view, float scale, double pts);
+
+    // captureNativeContent() == Accepted. False is not always a failure: it is
+    // also returned while the encoder is Busy, even for the first frame.
     virtual bool appendNativeContent(Graphics::View& view, float scale, double pts);
 
-    // Resolves on the main thread once the file is written.
+    // Frames accepted by captureNativeContent() since begin() that are missing
+    // from the file after a GPU or writer error; all of them if the file could not
+    // be completed. Any thread; final once finish() resolves.
+    virtual int lostFrames() const;
+
+    // Resolves on the main thread once the file is written, or has failed.
     virtual Threads::Async<void> finish() = 0;
 };
 

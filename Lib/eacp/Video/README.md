@@ -36,7 +36,15 @@ mode to fall back to. On Windows it records at the window's own pixel size and
 ignores `RecordingOptions::scale`.
 
 `GpuDirect` is Apple-only; elsewhere `start()` fails and `Snapshot` is the
-fallback.
+fallback. A capture commits its GPU work and returns without waiting for it; the
+frame is written off the main thread, in capture order and with the time it was
+captured at. Up to three frames may be unwritten at once: while the GPU or the
+encoder is further behind than that, frames are skipped rather than waited for,
+and a frame whose GPU work fails is skipped alone and counted in `lostFrames()`.
+`stop()` resolves once every frame captured before it is in the file.
+
+The view has to outlive the recording, up to `stop()`. It may go before the
+`Async` resolves.
 
 ### Permission
 
@@ -75,6 +83,27 @@ Apple, Media Foundation on Windows). An offline producer that needs every frame
 in the file calls `waitUntilReady()` before each `appendImage()`, since a frame
 offered while the encoder is busy is dropped. `appendAudio()` waits instead of
 dropping.
+
+`captureNativeContent()` captures GPU content without a read-back. `Accepted`
+means the frame will be in the file unless the GPU or the writer fails, and then
+`lostFrames()` counts it. `Busy` means nothing was drawn and the same frame can be
+captured later; `Unavailable` that native capture will not work.
+`appendNativeContent()` returns false for both, so an offline producer uses
+`captureNativeContent()`:
+
+```cpp
+auto result = encoder.captureNativeContent(view, scale, pts);
+
+while (result == Video::CaptureResult::Busy)
+{
+    encoder.waitUntilReady(Time::MS {10});
+    result = encoder.captureNativeContent(view, scale, pts);
+}
+```
+
+`finish()` waits for the accepted frames as long as the writer goes on taking
+them. A writer that takes nothing for ten seconds is given up on, and the frames
+left are counted as lost.
 
 ## Decoding
 
