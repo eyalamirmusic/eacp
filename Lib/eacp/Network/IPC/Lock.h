@@ -2,6 +2,8 @@
 
 #include "../Common.h"
 
+#include <eacp/Core/Utils/FilePath.h>
+
 #include <stdexcept>
 
 namespace eacp::IPC
@@ -12,6 +14,17 @@ struct Error : std::runtime_error
     using std::runtime_error::runtime_error;
 };
 
+struct MissingFileError : Error
+{
+    using Error::Error;
+};
+
+enum class IfMissing
+{
+    Create,
+    Throw
+};
+
 // Any number of Shared holders or one Exclusive. Not fair: overlapping Shared
 // holders can keep an Exclusive one waiting indefinitely.
 enum class LockMode
@@ -20,15 +33,19 @@ enum class LockMode
     Shared
 };
 
-// Spans this user's processes and threads; not recursive, no upgrade between
-// modes. Hold it with ScopedLock. The kernel releases it when the holder exits
-// or crashes.
+// Spans processes and threads; not recursive, no upgrade between modes. Hold it
+// with ScopedLock. The kernel releases it when the holder exits or crashes.
 class Lock
 {
 public:
-    // Throws IPC::Error when name cannot be backed by a file. Names that differ
-    // only in characters a filename cannot carry collide.
+    // Spans this user's processes. Throws IPC::Error when name cannot be backed
+    // by a file. Names that differ only in characters a filename cannot carry
+    // collide.
     explicit Lock(std::string_view name);
+
+    // Spans every process that can read the file. IfMissing::Throw reports an
+    // absent file as MissingFileError; any other failure is an IPC::Error.
+    Lock(const FilePath& path, IfMissing ifMissing);
 
     ~Lock();
 

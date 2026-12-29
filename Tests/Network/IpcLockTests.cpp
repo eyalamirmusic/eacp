@@ -2,6 +2,8 @@
 #include "HarnessOutput.h"
 
 using namespace nano;
+using eacp::TemporaryFile;
+using eacp::IPC::IfMissing;
 using eacp::IPC::Lock;
 using eacp::IPC::LockMode;
 using eacp::IPC::ScopedLock;
@@ -315,4 +317,103 @@ auto tFoldsSeparators = test("Ipc/Lock/foldsPathSeparatorsInNames") = []
 
     auto secondGuard = ScopedLock {folded};
     check(!secondGuard.isLocked());
+};
+
+auto tLocksOnOnePath = test("Ipc/Lock/locksOnOnePathContend") = []
+{
+    auto file = TemporaryFile {".lock"};
+    auto path = file.path();
+    auto first = Lock {path, IfMissing::Create};
+    auto second = Lock {path, IfMissing::Throw};
+
+    {
+        auto firstGuard = ScopedLock {first};
+        check(firstGuard.isLocked());
+
+        auto secondGuard = ScopedLock {second, eacp::Time::MS {50}};
+        check(!secondGuard.isLocked());
+        check(runHarness(path.str(), "try").exitCode == contended);
+        check(trySharedInAnotherProcess(path.str()) == contended);
+    }
+
+    auto secondGuard = ScopedLock {second};
+    check(secondGuard.isLocked());
+};
+
+auto tSharedLocksOnOnePath =
+    test("Ipc/Lock/sharedLocksOnOnePathExcludeExclusive") = []
+{
+    auto file = TemporaryFile {".lock"};
+    auto path = file.path();
+    auto first = Lock {path, IfMissing::Create};
+    auto second = Lock {path, IfMissing::Create};
+    auto third = Lock {path, IfMissing::Create};
+
+    auto firstGuard = ScopedLock {first, LockMode::Shared};
+    auto secondGuard = ScopedLock {second, LockMode::Shared};
+    check(firstGuard.isLocked());
+    check(secondGuard.isLocked());
+    check(trySharedInAnotherProcess(path.str()) == acquired);
+
+    auto exclusive = ScopedLock {third};
+    check(!exclusive.isLocked());
+};
+
+auto tMissingFile = test("Ipc/Lock/missingFileIsReportedAndNotCreated") = []
+{
+    auto file = TemporaryFile {".lock"};
+    auto reportedMissing = false;
+
+    try
+    {
+        auto lock = Lock {file.path(), IfMissing::Throw};
+    }
+    catch (const eacp::IPC::MissingFileError&)
+    {
+        reportedMissing = true;
+    }
+
+    check(reportedMissing);
+    check(!exists(file.path()));
+};
+
+auto tUnopenableFile = test("Ipc/Lock/unopenableFileIsNotReportedMissing") = []
+{
+    auto missingDirectory = TemporaryFile {};
+    auto reportedMissing = false;
+    auto threw = false;
+
+    try
+    {
+        auto lock = Lock {missingDirectory.path() / "a.lock", IfMissing::Create};
+    }
+    catch (const eacp::IPC::MissingFileError&)
+    {
+        reportedMissing = true;
+    }
+    catch (const eacp::IPC::Error&)
+    {
+        threw = true;
+    }
+
+    check(threw);
+    check(!reportedMissing);
+};
+
+auto tReadOnlyFile = test("Ipc/Lock/fileWithoutWritePermissionCanBeLocked") = []
+{
+    auto file = TemporaryFile {".lock"};
+    auto path = file.path();
+    eacp::Files::writeFile(path, "");
+    std::filesystem::permissions(eacp::toStdPath(path),
+                                 std::filesystem::perms::owner_read);
+
+    auto created = Lock {path, IfMissing::Create};
+    auto existing = Lock {path, IfMissing::Throw};
+
+    auto guard = ScopedLock {created};
+    check(guard.isLocked());
+
+    auto refused = ScopedLock {existing};
+    check(!refused.isLocked());
 };

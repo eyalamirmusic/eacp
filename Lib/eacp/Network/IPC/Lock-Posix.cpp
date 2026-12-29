@@ -17,16 +17,30 @@ namespace
 {
     throw Error(context + ": " + std::strerror(errno));
 }
+
+NativeFile openFile(const FilePath& path, int flags, mode_t permissions)
+{
+    auto fd = ::open(path.c_str(), flags | O_CLOEXEC, permissions);
+
+    if (fd >= 0)
+        return fd;
+
+    if (errno == ENOENT && (flags & O_CREAT) == 0)
+        throw MissingFileError("no lock file at '" + path.str() + "'");
+
+    throwErrno("cannot open lock file '" + path.str() + "'");
+}
 } // namespace
 
 NativeFile lockFileOpen(const FilePath& path)
 {
-    auto fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    return openFile(path, O_RDWR | O_CREAT, 0600);
+}
 
-    if (fd < 0)
-        throwErrno("cannot open lock file '" + path.str() + "'");
-
-    return fd;
+NativeFile lockFileOpenShareable(const FilePath& path, IfMissing ifMissing)
+{
+    auto creation = ifMissing == IfMissing::Create ? O_CREAT : 0;
+    return openFile(path, O_RDONLY | creation, 0666);
 }
 
 bool lockFileTryLock(NativeFile file, LockMode mode)
