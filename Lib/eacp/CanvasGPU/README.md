@@ -368,6 +368,11 @@ if (!canvas.drawSampled(photo, image))
   negative source width or height mirrors; a source past the texture repeats its edge.
 - It draws the pixels whose centres the destination holds, whole; clip for soft edges or
   rounded corners.
+- `transform` maps the destination to canvas pixels, y pointing down in both, so
+  `{cos, sin, -sin, cos, x, y}` turns clockwise on the screen. Where the sides stay along
+  the axes, mirrors and quarter turns included and slants under 1/1024 pixel left out,
+  the rule above holds. At any other angle the edges are smooth, with the coverage a
+  `fill` of the outline has.
 - The mip level is `log2` of the texels a pixel steps over along the axis that steps
   farther, from 0 to the last level the texture has, and is mixed between two levels.
 - `tint` multiplies each texel, alpha included, then `mix` pulls its colour towards its
@@ -381,14 +386,23 @@ if (!canvas.drawSampled(photo, image))
 - `tint` and `mix` are straight colours for every kind, so an opacity is a tint of
   `{1, 1, 1, opacity}`. For premultiplied texels a tint alpha above 1 counts as 1.
 - The sampler clamps at the texture's edges, not the source's: at the edge of content
-  that fills only part of a texture it mixes in the texels beside it.
-- A NaN or infinite value, an empty destination or a tint of no alpha draws nothing. What
-  `fillMasks` refuses, and when it reads the texture, holds here.
+  that fills only part of a texture it mixes in the texels beside it. With smooth edges it
+  stays half a texel within the source, of the coarser mip level in use, so only a level
+  whose texels cross the source's edge brings in what lies beside it.
+- A NaN or infinite value, an empty destination, a transform with no inverse or a tint of
+  no alpha draws nothing. What `fillMasks` refuses, and when it reads the texture, holds
+  here.
 
 Whole straight texels on whole pixels, untinted, go through `drawTexels`. For the rest
 `TextureSampleKernel`, or `PremultipliedSampleKernel` for the other kinds of alpha, takes
 the place of `MaskCopyKernel`: only the pixels within the
 canvas and the clip's box are sampled, in the same tiles and at the same cost.
+
+An upright or mirrored result is drawn as its mapped rectangle. Any other takes
+`TransformedTextureSampleKernel` or `TransformedPremultipliedSampleKernel`, which step the
+texture coordinates along both axes. A result with smooth edges is also clipped to its
+outline for the one draw, in a clip slot of its own: one more fill's coverage, over the
+rows shown, and its paint into the slot.
 
 ## Windows and batches
 

@@ -127,11 +127,16 @@ struct MaskCopyKernel final : PieceKernelBase
 };
 
 // How the pixels of an image's box sample its texture: the texture coordinates of the
-// first pixel's centre, the step to the next, and the mip level of them all.
+// first pixel's centre, the step to the next, and the mip level of them all. For the
+// transformed kernels `step` leads to the next pixel across and `downStep` to the next
+// down, the coordinates kept from `leastUV` to `greatestUV`.
 struct PixelSampling
 {
     Array<float, 2> firstUV {};
     Array<float, 2> step {};
+    Array<float, 2> downStep {};
+    Array<float, 2> leastUV {0.f, 0.f};
+    Array<float, 2> greatestUV {1.f, 1.f};
     float level = 0.f;
     Array<float, 4> tint {};
     Array<float, 4> mix {};
@@ -153,7 +158,11 @@ protected:
     SampleKernelBase();
 
     void setPlacementAndColours(const PixelSampling& sampling);
+    void setPremultipliedTint(const Array<float, 4>& straightTint);
     GPU::Float4 sampledTexel(const GPU::UInt& column, const GPU::UInt& row);
+    GPU::UInt straightColour(const GPU::Float4& texel);
+    GPU::UInt premultipliedColour(const GPU::Float4& texel,
+                                  const GPU::Float& leastAlpha);
 };
 
 // From texels of straight alpha to straight alpha.
@@ -197,6 +206,70 @@ struct PremultipliedSampleKernel final : SampleKernelBase
                 recordCount,
                 firstUV,
                 uvStep,
+                level,
+                tint,
+                mixColour,
+                leastAlpha)
+};
+
+struct TransformedSampleKernelBase : SampleKernelBase
+{
+    GPU::Uniform<GPU::Float2> uvDownStep;
+    GPU::Uniform<GPU::Float2> leastUV;
+    GPU::Uniform<GPU::Float2> greatestUV;
+
+protected:
+    void setTransformedPlacement(const PixelSampling& sampling);
+    GPU::Float4 transformedTexel(const GPU::UInt& column, const GPU::UInt& row);
+};
+
+// TextureSampleKernel under any affine map.
+struct TransformedTextureSampleKernel final : TransformedSampleKernelBase
+{
+    TransformedTextureSampleKernel();
+
+    void define() override;
+    void setSampling(const PixelSampling& sampling);
+
+    EACP_SHADER(image,
+                records,
+                coverage,
+                firstTexel,
+                texelCount,
+                recordBase,
+                recordCount,
+                firstUV,
+                uvStep,
+                uvDownStep,
+                leastUV,
+                greatestUV,
+                level,
+                tint,
+                mixColour)
+};
+
+// PremultipliedSampleKernel under any affine map.
+struct TransformedPremultipliedSampleKernel final : TransformedSampleKernelBase
+{
+    TransformedPremultipliedSampleKernel();
+
+    void define() override;
+    void setSampling(const PixelSampling& sampling);
+
+    GPU::Uniform<GPU::Float> leastAlpha;
+
+    EACP_SHADER(image,
+                records,
+                coverage,
+                firstTexel,
+                texelCount,
+                recordBase,
+                recordCount,
+                firstUV,
+                uvStep,
+                uvDownStep,
+                leastUV,
+                greatestUV,
                 level,
                 tint,
                 mixColour,

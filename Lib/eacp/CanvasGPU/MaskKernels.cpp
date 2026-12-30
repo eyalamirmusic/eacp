@@ -235,6 +235,33 @@ void SampleKernelBase::setPlacementAndColours(const PixelSampling& sampling)
     mixColour = sampling.mix;
 }
 
+void SampleKernelBase::setPremultipliedTint(const Array<float, 4>& straightTint)
+{
+    auto fade = std::min(straightTint[3], 1.f);
+    tint = Array {straightTint[0], straightTint[1], straightTint[2], fade};
+}
+
+UInt SampleKernelBase::straightColour(const Float4& texel)
+{
+    auto tinted = var(texel * tint);
+    auto colour = var(mix(tinted.get().xyz(), mixColour.xyz(), mixColour.w()));
+    auto straight = float4(
+        colour.get().x(), colour.get().y(), colour.get().z(), tinted.get().w());
+    return packUnorm8x4(clamp(straight, 0.f, 1.f));
+}
+
+UInt SampleKernelBase::premultipliedColour(const Float4& texelToUse,
+                                           const Float& leastAlpha)
+{
+    auto texel = var(texelToUse);
+    auto alpha = var(max(texel.get().w(), leastAlpha) * tint.w());
+    auto tinted = texel.get().xyz() * tint.xyz() * tint.w();
+    auto mixed = mix(tinted, mixColour.xyz() * alpha.get(), mixColour.w());
+    auto colour = var(clamp(mixed, 0.f, alpha.get()));
+    return packUnorm8x4(
+        float4(colour.get().x(), colour.get().y(), colour.get().z(), alpha.get()));
+}
+
 TextureSampleKernel::TextureSampleKernel()
 {
     compile();
@@ -243,13 +270,7 @@ TextureSampleKernel::TextureSampleKernel()
 void TextureSampleKernel::define()
 {
     auto sampled = [&](const UInt& column, const UInt& row)
-    {
-        auto tinted = var(sampledTexel(column, row) * tint);
-        auto colour = var(mix(tinted.get().xyz(), mixColour.xyz(), mixColour.w()));
-        auto straight = float4(
-            colour.get().x(), colour.get().y(), colour.get().z(), tinted.get().w());
-        return packUnorm8x4(clamp(straight, 0.f, 1.f));
-    };
+    { return straightColour(sampledTexel(column, row)); };
     definePieces(sampled);
 }
 
@@ -266,23 +287,68 @@ PremultipliedSampleKernel::PremultipliedSampleKernel()
 void PremultipliedSampleKernel::define()
 {
     auto sampled = [&](const UInt& column, const UInt& row)
-    {
-        auto texel = var(sampledTexel(column, row));
-        auto alpha = var(max(texel.get().w(), leastAlpha) * tint.w());
-        auto tinted = texel.get().xyz() * tint.xyz() * tint.w();
-        auto mixed = mix(tinted, mixColour.xyz() * alpha.get(), mixColour.w());
-        auto colour = var(clamp(mixed, 0.f, alpha.get()));
-        return packUnorm8x4(float4(
-            colour.get().x(), colour.get().y(), colour.get().z(), alpha.get()));
-    };
+    { return premultipliedColour(sampledTexel(column, row), leastAlpha); };
     definePieces(sampled);
 }
 
 void PremultipliedSampleKernel::setSampling(const PixelSampling& sampling)
 {
     setPlacementAndColours(sampling);
-    auto fade = std::min(sampling.tint[3], 1.f);
-    tint = Array {sampling.tint[0], sampling.tint[1], sampling.tint[2], fade};
+    setPremultipliedTint(sampling.tint);
+    leastAlpha = sampling.isOpaque ? 1.f : 0.f;
+}
+
+Float4 TransformedSampleKernelBase::transformedTexel(const UInt& column,
+                                                     const UInt& row)
+{
+    auto across = toFloat(column) * uvStep;
+    auto down = toFloat(row) * uvDownStep;
+    auto uv = var(clamp(firstUV + across + down, leastUV, greatestUV));
+    return sampleLevel(image, uv.get(), level);
+}
+
+void TransformedSampleKernelBase::setTransformedPlacement(
+    const PixelSampling& sampling)
+{
+    setPlacementAndColours(sampling);
+    uvDownStep = sampling.downStep;
+    leastUV = sampling.leastUV;
+    greatestUV = sampling.greatestUV;
+}
+
+TransformedTextureSampleKernel::TransformedTextureSampleKernel()
+{
+    compile();
+}
+
+void TransformedTextureSampleKernel::define()
+{
+    auto sampled = [&](const UInt& column, const UInt& row)
+    { return straightColour(transformedTexel(column, row)); };
+    definePieces(sampled);
+}
+
+void TransformedTextureSampleKernel::setSampling(const PixelSampling& sampling)
+{
+    setTransformedPlacement(sampling);
+}
+
+TransformedPremultipliedSampleKernel::TransformedPremultipliedSampleKernel()
+{
+    compile();
+}
+
+void TransformedPremultipliedSampleKernel::define()
+{
+    auto sampled = [&](const UInt& column, const UInt& row)
+    { return premultipliedColour(transformedTexel(column, row), leastAlpha); };
+    definePieces(sampled);
+}
+
+void TransformedPremultipliedSampleKernel::setSampling(const PixelSampling& sampling)
+{
+    setTransformedPlacement(sampling);
+    setPremultipliedTint(sampling.tint);
     leastAlpha = sampling.isOpaque ? 1.f : 0.f;
 }
 } // namespace eacp::CanvasGPU

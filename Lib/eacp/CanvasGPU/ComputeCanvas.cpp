@@ -39,7 +39,9 @@ enum class PaintKind
     clearCoverage,
     maskCopy,
     textureSample,
-    premultipliedSample
+    premultipliedSample,
+    transformedTextureSample,
+    transformedPremultipliedSample
 };
 
 enum class BlurSource
@@ -332,6 +334,16 @@ bool isTextureSample(const PaintCall& call)
 bool isPremultipliedSample(const PaintCall& call)
 {
     return call.kind == PaintKind::premultipliedSample;
+}
+
+bool isTransformedTextureSample(const PaintCall& call)
+{
+    return call.kind == PaintKind::transformedTextureSample;
+}
+
+bool isTransformedPremultipliedSample(const PaintCall& call)
+{
+    return call.kind == PaintKind::transformedPremultipliedSample;
 }
 
 bool isRowBlur(const PaintCall& call)
@@ -633,6 +645,8 @@ private:
             case PaintKind::maskCopy:
             case PaintKind::textureSample:
             case PaintKind::premultipliedSample:
+            case PaintKind::transformedTextureSample:
+            case PaintKind::transformedPremultipliedSample:
                 throw std::logic_error(
                     "eacp-canvas-gpu: the executor reads no textures");
             case PaintKind::coverage:
@@ -882,6 +896,8 @@ struct DeviceKernels
         prepareIf(maskCopy, isMaskCopy);
         prepareIf(textureSample, isTextureSample);
         prepareIf(premultipliedSample, isPremultipliedSample);
+        prepareIf(transformedTextureSample, isTransformedTextureSample);
+        prepareIf(transformedPremultipliedSample, isTransformedPremultipliedSample);
     }
 
     GPU::Device& device;
@@ -905,6 +921,9 @@ struct DeviceKernels
     std::optional<MaskCopyKernel> maskCopy;
     std::optional<TextureSampleKernel> textureSample;
     std::optional<PremultipliedSampleKernel> premultipliedSample;
+    std::optional<TransformedTextureSampleKernel> transformedTextureSample;
+    std::optional<TransformedPremultipliedSampleKernel>
+        transformedPremultipliedSample;
     HairlineKernel hairline;
 };
 
@@ -1174,6 +1193,13 @@ private:
                 break;
             case PaintKind::premultipliedSample:
                 dispatchSample(pass, *kernels->premultipliedSample, paint);
+                break;
+            case PaintKind::transformedTextureSample:
+                dispatchSample(pass, *kernels->transformedTextureSample, paint);
+                break;
+            case PaintKind::transformedPremultipliedSample:
+                dispatchSample(
+                    pass, *kernels->transformedPremultipliedSample, paint);
                 break;
             case PaintKind::landing:
                 if (isAdvancedLanding(paint))
@@ -3073,11 +3099,18 @@ float uvWithinReach(double value)
 
 // The mip level is the one a fragment shader's `sample` finds: the log2 of the texels
 // a pixel steps over, along the axis that steps farther.
+float mipLevelOf(double texelsPerPixel, const GPU::Texture& texture)
+{
+    auto lastLevel = std::max(texture.mipLevels() - 1, 0);
+    auto level = std::log2(std::max(texelsPerPixel, 1.0));
+    return (float) std::min(level, (double) lastLevel);
+}
+
 PixelSampling samplingOf(const SampledImage& image,
                          const GPU::Texture& texture,
                          const PixelBox& drawn)
 {
-    const auto& [source, destination, tint, mix, texelAlpha] = image;
+    const auto& [source, destination, tint, mix, texelAlpha, transform] = image;
     auto acrossStep = source.width / destination.width;
     auto downStep = source.height / destination.height;
     auto left = source.x + (drawn.left + 0.5 - destination.x) * acrossStep;
@@ -3085,16 +3118,225 @@ PixelSampling samplingOf(const SampledImage& image,
     auto width = (double) texture.width();
     auto height = (double) texture.height();
     auto texelsPerPixel = std::max(std::abs(acrossStep), std::abs(downStep));
-    auto lastLevel = std::max(texture.mipLevels() - 1, 0);
-    auto level = std::log2(std::max(texelsPerPixel, 1.0));
 
     return {.firstUV = {uvWithinReach(left / width), uvWithinReach(top / height)},
             .step = {uvWithinReach(acrossStep / width),
                      uvWithinReach(downStep / height)},
-            .level = (float) std::min(level, (double) lastLevel),
+            .level = mipLevelOf(texelsPerPixel, texture),
             .tint = tint,
             .mix = {mix[0], mix[1], mix[2], std::clamp(mix[3], 0.f, 1.f)},
             .isOpaque = texelAlpha == TexelAlpha::opaque};
+}
+
+struct UVRange
+{
+    double least = 0.0;
+    double greatest = 1.0;
+};
+
+// Keeps the filter's reach within [start, start + length) texels of `size`, at both mip
+// levels it mixes; the sampler itself clamps at the texture's edges.
+UVRange uvWithinSource(double start, double length, int size, float level)
+{
+    constexpr auto leastMixedLevel = 1.f / 256.f;
+    auto coarserLevel = (int) std::ceil(level - leastMixedLevel);
+    auto halfTexel = 0.5 / std::max(size >> coarserLevel, 1);
+    auto from = std::clamp(std::min(start, start + length) / size, 0.0, 1.0);
+    auto to = std::clamp(std::max(start, start + length) / size, 0.0, 1.0);
+    auto least = from > 0.0 ? from + halfTexel : 0.0;
+    auto greatest = to < 1.0 ? to - halfTexel : 1.0;
+
+    if (least > greatest)
+        least = greatest = (from + to) / 2.0;
+
+    return {least, greatest};
+}
+} // namespace
+
+// A transformed rectangle in canvas pixels from the top left: the image of its first
+// corner and of its sides.
+struct ImageQuad
+{
+    Point corner;
+    Point across;
+    Point down;
+};
+
+namespace
+{
+ImageQuad quadOf(const SampledImage& image)
+{
+    const auto& destination = image.destination;
+    const auto& transform = image.transform;
+
+    return {transform.apply({destination.x, destination.y}),
+            {transform.a * destination.width, transform.b * destination.width},
+            {transform.c * destination.height, transform.d * destination.height}};
+}
+
+// Less than half of what a rasterizer that snaps to 1/256 of a pixel can tell.
+bool isStraightWithin(double slant)
+{
+    constexpr auto leastSlant = 1.0 / 1024.0;
+    return std::abs(slant) < leastSlant;
+}
+
+bool isUpright(const ImageQuad& quad)
+{
+    return isStraightWithin(quad.across.y) && isStraightWithin(quad.down.x);
+}
+
+bool isQuarterTurn(const ImageQuad& quad)
+{
+    return isStraightWithin(quad.across.x) && isStraightWithin(quad.down.y);
+}
+
+// A side that runs backwards mirrors the source.
+SampledImage uprightImage(const SampledImage& image, const ImageQuad& quad)
+{
+    auto upright = image;
+    auto& [source, destination, tint, mix, texelAlpha, transform] = upright;
+    destination = {quad.corner.x, quad.corner.y, quad.across.x, quad.down.y};
+    transform = {};
+
+    if (destination.width < 0.0)
+    {
+        destination.x += destination.width;
+        destination.width = -destination.width;
+        source.x += source.width;
+        source.width = -source.width;
+    }
+
+    if (destination.height < 0.0)
+    {
+        destination.y += destination.height;
+        destination.height = -destination.height;
+        source.y += source.height;
+        source.height = -source.height;
+    }
+
+    return upright;
+}
+
+Array<Point, 4> cornersOf(const ImageQuad& quad)
+{
+    const auto& [corner, across, down] = quad;
+    return {corner,
+            {corner.x + across.x, corner.y + across.y},
+            {corner.x + across.x + down.x, corner.y + across.y + down.y},
+            {corner.x + down.x, corner.y + down.y}};
+}
+
+bool hasFiniteCorners(const ImageQuad& quad)
+{
+    auto corners = cornersOf(quad);
+    auto isFinitePoint = [](const Point& point) { return isFinite(point); };
+    return std::all_of(corners.begin(), corners.end(), isFinitePoint);
+}
+
+Rect boundsOf(const ImageQuad& quad)
+{
+    const auto& [corner, across, down] = quad;
+    auto left = corner.x + std::min(across.x, 0.0) + std::min(down.x, 0.0);
+    auto top = corner.y + std::min(across.y, 0.0) + std::min(down.y, 0.0);
+    return {left,
+            top,
+            std::abs(across.x) + std::abs(down.x),
+            std::abs(across.y) + std::abs(down.y)};
+}
+
+Path outlineOf(const ImageQuad& quad, int canvasHeight)
+{
+    auto fromBottom = [&](const Point& point)
+    { return Point {point.x, canvasHeight - point.y}; };
+    auto corners = cornersOf(quad);
+    auto path = Path {};
+    path.moveTo(fromBottom(corners[0]));
+
+    for (auto i = 1; i < corners.size(); ++i)
+        path.lineTo(fromBottom(corners[i]));
+
+    path.close();
+    return path;
+}
+
+// Pixels to shares of a quad's sides; none for a quad of no area.
+std::optional<Transform> sharesOf(const ImageQuad& quad)
+{
+    const auto& [corner, across, down] = quad;
+    auto acrossSize = std::max(std::abs(across.x), std::abs(across.y));
+    auto downSize = std::max(std::abs(down.x), std::abs(down.y));
+
+    if (acrossSize == 0.0 || downSize == 0.0)
+        return std::nullopt;
+
+    auto u = Point {across.x / acrossSize, across.y / acrossSize};
+    auto v = Point {down.x / downSize, down.y / downSize};
+    auto area = u.x * v.y - u.y * v.x;
+
+    if (area == 0.0)
+        return std::nullopt;
+
+    return Transform {v.y / area / acrossSize,
+                      -u.y / area / downSize,
+                      -v.x / area / acrossSize,
+                      u.x / area / downSize,
+                      0.0,
+                      0.0};
+}
+
+// None where the quad has no area or its sampling no finite numbers.
+std::optional<PixelSampling> samplingOf(const SampledImage& image,
+                                        const ImageQuad& quad,
+                                        const GPU::Texture& texture,
+                                        const PixelBox& drawn,
+                                        bool keepsToSource)
+{
+    auto toShares = sharesOf(quad);
+
+    if (!toShares)
+        return std::nullopt;
+
+    const auto& source = image.source;
+    const auto& mix = image.mix;
+    auto toTexels = Transform {.a = toShares->a * source.width,
+                               .b = toShares->b * source.height,
+                               .c = toShares->c * source.width,
+                               .d = toShares->d * source.height,
+                               .tx = 0.0,
+                               .ty = 0.0};
+    auto first = toTexels.apply(
+        {drawn.left + 0.5 - quad.corner.x, drawn.top + 0.5 - quad.corner.y});
+
+    if (!isFinite(toTexels) || !isFinite(first))
+        return std::nullopt;
+
+    auto width = (double) texture.width();
+    auto height = (double) texture.height();
+    auto toUV = [&](double x, double y)
+    { return Array {uvWithinReach(x / width), uvWithinReach(y / height)}; };
+    auto texelsPerPixel = std::max(std::hypot(toTexels.a, toTexels.b),
+                                   std::hypot(toTexels.c, toTexels.d));
+    auto level = mipLevelOf(texelsPerPixel, texture);
+    auto columns = UVRange {};
+    auto rows = UVRange {};
+
+    if (keepsToSource)
+    {
+        columns = uvWithinSource(source.x, source.width, texture.width(), level);
+        rows = uvWithinSource(source.y, source.height, texture.height(), level);
+    }
+
+    return PixelSampling {
+        .firstUV = toUV(source.x + first.x, source.y + first.y),
+        .step = toUV(toTexels.a, toTexels.b),
+        .downStep = toUV(toTexels.c, toTexels.d),
+        .leastUV = {(float) columns.least, (float) rows.least},
+        .greatestUV = {(float) columns.greatest, (float) rows.greatest},
+        .level = level,
+        .tint = image.tint,
+        .mix = {mix[0], mix[1], mix[2], std::clamp(mix[3], 0.f, 1.f)},
+        .isOpaque = image.texelAlpha == TexelAlpha::opaque};
 }
 } // namespace
 
@@ -3168,8 +3410,63 @@ void ComputeCanvas::drawSampled(const GPU::Texture& texture,
     sample.kind =
         isStraight ? PaintKind::textureSample : PaintKind::premultipliedSample;
     sample.sampling = samplingOf(image, texture, drawn);
+    paintSampled(sample, drawn, how);
+}
+
+// As drawSampled, for a finite quad that is not upright.
+void ComputeCanvas::drawSampledQuad(const GPU::Texture& texture,
+                                    const SampledImage& image,
+                                    const ImageQuad& quad,
+                                    const Paint& how)
+{
+    auto isStraight = image.texelAlpha == TexelAlpha::straight;
+    auto isTurned = isQuarterTurn(quad);
+    auto sample = copyOf(texture);
+    sample.kind = isStraight ? PaintKind::transformedTextureSample
+                             : PaintKind::transformedPremultipliedSample;
+
+    auto paintWithin = [&](const PixelBox& drawn)
+    {
+        if (drawn == PixelBox {})
+            return;
+
+        if (auto sampling = samplingOf(image, quad, texture, drawn, !isTurned))
+        {
+            sample.sampling = *sampling;
+            paintSampled(sample, drawn, how);
+        }
+    };
+
+    auto bounds = boundsOf(quad);
+
+    if (isTurned)
+    {
+        paintWithin(coveredPixels(bounds, drawableBox()));
+        return;
+    }
+
+    auto fromBottom = Rect {
+        bounds.x, height - (bounds.y + bounds.height), bounds.width, bounds.height};
+    auto visible = drawableBox();
+    auto touched =
+        intersectBoxes(wholePixelsOf(fromBottom, visible, height), visible);
+
+    if (touched == PixelBox {} || !sharesOf(quad))
+        return;
+
+    save();
+    clipRows(outlineOf(quad, height), FillRule::nonZero, touched);
+    paintWithin(intersectBoxes(touched, drawableBox()));
+    restore();
+}
+
+void ComputeCanvas::paintSampled(const PaintCall& sample,
+                                 const PixelBox& drawn,
+                                 const Paint& how)
+{
     auto paint = imagePaint(how, drawn);
-    paint.samplesAreStraight = isStraight;
+    paint.samplesAreStraight = sample.kind == PaintKind::textureSample
+                               || sample.kind == PaintKind::transformedTextureSample;
 
     drawPieces(sample,
                {MaskPiece {drawn}},
@@ -3828,6 +4125,11 @@ void ComputeCanvas::fillGlyph(const Path& outline,
 // otherwise the clip is multiplied by the path's coverage to nearest.
 void ComputeCanvas::clip(const Path& path, FillRule rule)
 {
+    clipRows(path, rule, targetBox());
+}
+
+void ComputeCanvas::clipRows(const Path& path, FillRule rule, const PixelBox& area)
+{
     auto started = Time::Instant::now();
     auto polygons = flatten(path);
     auto box = boxRouteOf(path, polygons);
@@ -3891,8 +4193,10 @@ void ComputeCanvas::clip(const Path& path, FillRule rule)
     }
 
     auto edges = edgesInTarget(std::move(polygons));
+    auto bottom = targetBox().bottom;
     stats.edgeSeconds += secondsSince(started);
-    coverEdges(edges, rule, how, targetBox());
+    coverEdges(
+        edges, rule, how, targetBox(), bottom - area.bottom, bottom - area.top);
 }
 
 void ComputeCanvas::save()
@@ -4535,9 +4839,9 @@ namespace
 bool showsAnything(const SampledImage& image)
 {
     auto isFiniteValue = [](float value) { return std::isfinite(value); };
-    const auto& [source, destination, tint, mix, texelAlpha] = image;
+    const auto& [source, destination, tint, mix, texelAlpha, transform] = image;
 
-    return isFinite(source) && isFinite(destination)
+    return isFinite(source) && isFinite(destination) && isFinite(transform)
            && std::all_of(tint.begin(), tint.end(), isFiniteValue)
            && std::all_of(mix.begin(), mix.end(), isFiniteValue)
            && destination.width > 0.0 && destination.height > 0.0 && tint[3] > 0.f;
@@ -4549,7 +4853,7 @@ std::optional<MaskPlacement> wholeTexels(const SampledImage& image,
 {
     constexpr auto farthest = 1e9;
     constexpr auto unchanged = Array<float, 4> {1.f, 1.f, 1.f, 1.f};
-    const auto& [source, destination, tint, mix, texelAlpha] = image;
+    const auto& [source, destination, tint, mix, texelAlpha, transform] = image;
 
     auto isWhole = [](double value)
     { return std::abs(value) <= farthest && value == std::floor(value); };
@@ -4586,14 +4890,35 @@ bool ComputeColorCanvas::drawSampled(const GPU::Texture& texture,
     if (!showsAnything(image))
         return true;
 
-    if (auto texels = wholeTexels(image, texture))
+    constexpr auto white = Ink {.red = 1.0, .green = 1.0, .blue = 1.0, .alpha = 1.0};
+    auto quad = quadOf(image);
+
+    if (!isUpright(quad))
+    {
+        auto shape = [&](const ComputeCanvas::Paint& how,
+                         const std::optional<PixelBox>&,
+                         const ShadowShift&)
+        { canvas.drawSampledQuad(texture, image, quad, how); };
+
+        if (hasFiniteCorners(quad))
+            draw(shape, white, false);
+
+        return true;
+    }
+
+    auto upright = uprightImage(image, quad);
+
+    if (!showsAnything(upright))
+        return true;
+
+    if (auto texels = wholeTexels(upright, texture))
         return drawTexels(texture, {*texels});
 
     auto shape = [&](const ComputeCanvas::Paint& how,
                      const std::optional<PixelBox>&,
                      const ShadowShift&)
-    { canvas.drawSampled(texture, image, how); };
-    draw(shape, {.red = 1.0, .green = 1.0, .blue = 1.0}, false);
+    { canvas.drawSampled(texture, upright, how); };
+    draw(shape, white, false);
     return true;
 }
 

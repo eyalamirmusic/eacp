@@ -23,6 +23,7 @@ struct GradientPaint;
 struct PreparedGradient;
 struct CasterPixels;
 struct ImagePlan;
+struct ImageQuad;
 class MaskPlan;
 struct MaskPiece;
 
@@ -51,6 +52,11 @@ enum class TexelAlpha
 // alpha included; `mix` then pulls its colour towards mix's own by mix's alpha. Both are
 // straight colours whatever `texelAlpha` is. For premultiplied texels a tint alpha above
 // 1 counts as 1.
+// `transform` maps `destination` to canvas pixels, y pointing down in both. While its
+// sides stay along the axes, quarter turns and mirrors included, the image fills whole
+// pixels, those whose centres it holds, and may mix in the texels just outside `source`.
+// At any other angle its edges are smooth, each pixel by the area covered, and sampling
+// stays half a texel within `source`.
 struct SampledImage
 {
     Canvas::Rect source;
@@ -58,6 +64,7 @@ struct SampledImage
     Array<float, 4> tint {1.f, 1.f, 1.f, 1.f};
     Array<float, 4> mix {0.f, 0.f, 0.f, 0.f};
     TexelAlpha texelAlpha = TexelAlpha::straight;
+    Canvas::Transform transform {};
 };
 
 enum class Backend
@@ -415,6 +422,17 @@ private:
     void drawSampled(const GPU::Texture& texture,
                      const SampledImage& image,
                      const Paint& how);
+    void drawSampledQuad(const GPU::Texture& texture,
+                         const SampledImage& image,
+                         const ImageQuad& quad,
+                         const Paint& how);
+    void paintSampled(const PaintCall& sample,
+                      const Canvas::PixelBox& drawn,
+                      const Paint& how);
+    // As `clip`, for what then draws in the rows of `area` alone.
+    void clipRows(const Canvas::Path& path,
+                  Canvas::FillRule rule,
+                  const Canvas::PixelBox& area);
     PaintCall imagePaint(const Paint& how, const Canvas::PixelBox& box);
     // The target's part that the clip's box leaves.
     Canvas::PixelBox drawableBox() const;
@@ -576,9 +594,9 @@ public:
                                   const Vector<MaskPlacement>& texels);
 
     // Draws an image as a textured quad: filtered between texels and mip levels, clamped
-    // at the texture's edges, on each pixel whose centre it covers. A rectangle or
-    // colour that is not finite, or an empty destination, draws nothing. Otherwise as
-    // drawTexels, but for texels of any TexelAlpha.
+    // at the texture's edges, on the pixels SampledImage tells. A rectangle, transform or
+    // colour that is not finite, an empty destination or a transform with no inverse
+    // draws nothing. Otherwise as drawTexels, but for texels of any TexelAlpha.
     [[nodiscard]] bool drawSampled(const GPU::Texture& texture,
                                    const SampledImage& image);
 

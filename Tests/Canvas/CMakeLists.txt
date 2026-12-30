@@ -49,7 +49,7 @@ if (TARGET eacp-canvas-gpu)
                 ComputeBoundTests.cpp ComputeCrossingTests.cpp
                 ComputeGradientTests.cpp ComputeImageTests.cpp
                 ComputeLayerTests.cpp ComputeMaskTests.cpp ComputeSampledTests.cpp
-                ComputeShadowTests.cpp ComputeSharedKernelTests.cpp ComputeTexelTests.cpp
+                ComputeSampledTransformTests.cpp ComputeShadowTests.cpp ComputeSharedKernelTests.cpp ComputeTexelTests.cpp
                 ComputeThinTests.cpp ComputeTieTests.cpp ComputeWaitTests.cpp ComputeTestsMain.cpp
             TARGETS eacp-canvas-gpu eacp-test-support
             GROUP_BY CASE
