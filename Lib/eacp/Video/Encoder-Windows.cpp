@@ -83,8 +83,19 @@ WindowsEncoder::~WindowsEncoder()
         CoUninitialize();
 }
 
+bool canEncode(VideoCodec codec)
+{
+    return codec == VideoCodec::H264;
+}
+
 bool WindowsEncoder::begin(const FilePath& path, const EncoderSpec& spec)
 {
+    if (!canEncode(spec.video.codec))
+    {
+        LOG("Encoder: this system cannot write HEVC with alpha");
+        return false;
+    }
+
     if (spec.audio && !isEncodableAudio(*spec.audio))
         return false;
 

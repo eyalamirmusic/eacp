@@ -1,7 +1,9 @@
 set(video_apple_test_sources)
 
 if (APPLE)
-    list(APPEND video_apple_test_sources AsyncCaptureTests-Apple.mm)
+    list(APPEND video_apple_test_sources
+            AlphaMovieTests-Apple.mm
+            AsyncCaptureTests-Apple.mm)
 endif ()
 
 nano_add_executable(VideoTests
