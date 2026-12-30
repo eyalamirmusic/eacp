@@ -6,6 +6,8 @@
 #include "../Render/PathShape.h"
 #include "BlendMode.h"
 
+#include <eacp/GPUWidgets/Path/AffineTransform.h>
+
 #include <string_view>
 
 namespace eacp::UI
@@ -154,6 +156,16 @@ public:
 
     void translate(float x, float y);
 
+    // Everything after this is drawn through `transform`, in the current space,
+    // until restoreState; one with no inverse or not finite draws nothing. For a
+    // component painted on a canvas; elsewhere only a translation applies, and any
+    // other is logged once and ignored. See the README's "Painting on a canvas".
+    void addTransform(const GPUWidgets::AffineTransform& transform);
+
+    // A positive angle turns x towards y, clockwise on screen.
+    void rotate(float radians, Point centre = {});
+    void scale(float x, float y);
+
     // In the current space. Only ever narrows.
     void reduceClipRegion(const Rect& rect);
 
@@ -171,7 +183,8 @@ public:
 
     bool hasClipShape() const;
 
-    // In the current space.
+    // In the current space: the smallest box around the rectangles clipped to, and
+    // around the bounds of any other shape.
     Rect getClipBounds() const;
 
     // Only this painting's own clip: ancestors' clips apply at replay.
@@ -225,12 +238,17 @@ private:
         Font font;
 
         Point origin;
+
+        // Without the clips made under a transform, which the canvas keeps.
         Rect clip;
         ClipMask clipMask;
     };
 
     Rect toLocal(const Rect& rect) const;
     Point toLocal(Point point) const;
+
+    bool isTransformed() const;
+    bool hasTransformedClip() const;
 
     void recordClip();
 

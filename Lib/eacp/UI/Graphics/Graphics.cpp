@@ -163,7 +163,10 @@ void Graphics::recordClip()
 
 void Graphics::fillAll()
 {
-    fillRect(getClipBounds());
+    if (isTransformed() || hasTransformedClip())
+        canvas->fillClip(state.clip, state.colour);
+    else
+        fillRect(getClipBounds());
 }
 
 void Graphics::fillAll(const Color& colour)
@@ -510,8 +513,61 @@ void Graphics::translate(float x, float y)
     state.origin.y += y;
 }
 
+bool Graphics::isTransformed() const
+{
+    return canvas != nullptr && canvas->isTransformed();
+}
+
+bool Graphics::hasTransformedClip() const
+{
+    return canvas != nullptr && canvas->hasTransformedClip();
+}
+
+void Graphics::addTransform(const GPUWidgets::AffineTransform& transform)
+{
+    const auto& [a, b, c, d, x, y] = transform;
+    auto isTranslation = a == 1.f && b == 0.f && c == 0.f && d == 1.f
+                         && std::isfinite(x) && std::isfinite(y);
+
+    if (isTranslation)
+        translate(x, y);
+    else if (canvas != nullptr)
+        state.origin = canvas->addTransform(transform, state.origin);
+    else
+        LOG_ONCE("eacp: Graphics::addTransform, rotate and scale are only supported "
+                 "in a component painted on a canvas; drawing goes on without the "
+                 "transform");
+}
+
+void Graphics::rotate(float radians, Point centre)
+{
+    auto rotation = GPUWidgets::AffineTransform::rotation(radians);
+
+    if (canvas == nullptr || !std::isfinite(centre.x) || !std::isfinite(centre.y))
+    {
+        addTransform(rotation.about(centre));
+        return;
+    }
+
+    // Not one transform, whose offset in floats would miss whole pixels.
+    translate(centre.x, centre.y);
+    addTransform(rotation);
+    translate(-centre.x, -centre.y);
+}
+
+void Graphics::scale(float x, float y)
+{
+    addTransform(GPUWidgets::AffineTransform::scaling(x, y));
+}
+
 void Graphics::reduceClipRegion(const Rect& rect)
 {
+    if (isTransformed())
+    {
+        canvas->reduceClip(toLocal(rect));
+        return;
+    }
+
     state.clip = state.clip.intersection(toLocal(rect));
 
     if (canvas != nullptr)
@@ -520,11 +576,14 @@ void Graphics::reduceClipRegion(const Rect& rect)
 
 void Graphics::reduceClipRegion(const Rect& rect, const CornerRadii& radii)
 {
-    reduceClipRegion(rect);
-
     auto shape = RoundedRect {rect, radii};
+    auto isPlain = shape.isEmpty() || !shape.isRounded();
 
-    if (shape.isEmpty() || !shape.isRounded())
+    // Under a transform the rect would cut the edges it shares a second time.
+    if (isPlain || !isTransformed())
+        reduceClipRegion(rect);
+
+    if (isPlain)
         return;
 
     if (canvas != nullptr)
@@ -549,12 +608,14 @@ void Graphics::reduceClipToShape(const PathShape& shape)
 {
     if (canvas != nullptr)
     {
-        auto pixels = canvas->getPixelBounds(shape, state.origin);
+        auto box = canvas->getClipBox(shape, state.origin);
 
-        reduceClipRegion(pixels);
+        if (!isTransformed())
+            reduceClipRegion(box);
+
         canvas->reduceClip(shape, state.origin);
         state.clipMask.add(
-            GPUWidgets::ClipMaskRegion {toLocal(pixels), shape.getMaskUV()});
+            GPUWidgets::ClipMaskRegion {toLocal(box), shape.getMaskUV()});
         return;
     }
 
@@ -574,6 +635,9 @@ void Graphics::reduceClipToShape(const PathShape& shape)
 
 Rect Graphics::getClipBounds() const
 {
+    if (isTransformed() || hasTransformedClip())
+        return canvas->getClipBounds(state.clip, state.origin);
+
     return {state.clip.x - state.origin.x,
             state.clip.y - state.origin.y,
             state.clip.w,
@@ -582,7 +646,7 @@ Rect Graphics::getClipBounds() const
 
 bool Graphics::isClipEmpty() const
 {
-    return state.clip.isEmpty();
+    return getClipBounds().isEmpty();
 }
 
 void Graphics::saveState()
@@ -641,7 +705,10 @@ void Graphics::openShadowedTransparencyLayer(const Rect& bounds, float opacity)
     auto placed = toLocal(bounds);
 
     layerStarts.add(stack.size());
-    state.clip = state.clip.intersection(placed);
+
+    if (!isTransformed())
+        state.clip = state.clip.intersection(placed);
+
     canvas->beginTransparencyLayer(placed, std::clamp(opacity, 0.f, 1.f));
 }
 

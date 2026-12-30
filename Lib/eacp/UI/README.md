@@ -251,10 +251,37 @@ every other component stay on the normal renderer, in their usual order.
   `fillRoundedRect`, `drawShadow`, `drawRect`, `drawRoundedRect`, `drawLine`,
   `fillPath`, `drawText`, `drawImage`, `drawLayer`, `reduceClipRegion`,
   `reduceClipToShape`, `setBlendMode`, `setShadow`, `clearShadow`, `translate`,
-  the state stack and transparency layers draw or apply; measuring, fonts and
-  queries answer as usual, and `paintOver` has nothing to do, since the canvas
-  draws in call order. `drawLayer` of a layer whose transform rotates, shears or
-  mirrors it is logged by name, once per component, and draws nothing.
+  `addTransform`, `rotate`, `scale`, the state stack and transparency layers draw or
+  apply; measuring, fonts and queries answer as usual, and `paintOver` has nothing to
+  do, since the canvas draws in call order. `drawLayer` of a layer whose transform
+  rotates, shears or mirrors it is logged by name, once per component, and draws
+  nothing.
+- `addTransform` places everything after it by a `GPUWidgets::AffineTransform`, in
+  the current space, until `restoreState`; `rotate(radians, centre)` turns clockwise
+  on screen, and `scale(x, y)` mirrors by a negative factor. `translate(10, 0);
+  scale(2, 2)` moves by 10 points and then doubles; the other order moves by 20.
+  - Fills, borders and lines, their thickness included, clips and a transparency
+    layer's bounds are transformed whole and cut by exact area, without the snapping
+    to whole pixels an untransformed clip or layer gets. A quarter turn or a mirror
+    keeps whole pixels whole. `fillAll` still fills the whole clip.
+  - A `PathShape` is lines by the time it is drawn, so one enlarged many times shows
+    them; give its path a finer `setFlatness`. Rounded rects and lines stay smooth.
+  - A gradient stays in the space in force at `setGradient`, whatever is added later.
+  - `getClipBounds` is in the current space, around the rectangles clipped to
+    themselves and not the boxes around them: under a rotation, right after
+    `reduceClipRegion(rect)`, it is `rect`.
+  - `setShadow`'s offset and blur stay in the component's points, as CoreGraphics
+    keeps them. `drawShadow`'s box, spread and offset are transformed, and its blur
+    takes the square root of the area scale: a non-uniform scale does not stretch it.
+  - `drawText`, `drawImage` and `drawLayer` draw nothing under more than a
+    translation, logged by name once per component; `drawText` still returns its
+    advance.
+  - A transform with no inverse, with a NaN or infinite part, or that together with
+    those before it scales by over 1e30 either way empties the clip, so nothing is
+    drawn until `restoreState`.
+  - Transforms that cancel out to a translation draw exactly as `translate` does.
+  - A component not painted on a canvas applies a translation, and logs any other once
+    a process and ignores it.
 - Every fill takes the gradient, linear or radial, blend mode included, with the
   normal renderer's rules for stops, placement and degenerate gradients. The
   canvas dithers it, in steps of about a device pixel along its length, and a

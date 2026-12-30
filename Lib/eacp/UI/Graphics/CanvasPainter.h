@@ -21,7 +21,7 @@ struct CanvasGradient;
 struct ShadowShape;
 
 // The GPU canvas behind a component's paint() and the layer that shows it.
-// Shapes are in the component's points.
+// Shapes are in the component's points, or in the space of the transform in force.
 class CanvasPainter
 {
 public:
@@ -96,14 +96,33 @@ public:
     void setGradient(const Gradient& gradient, Point origin);
     void clearGradient();
 
-    // Snapped out to whole pixels.
+    // Everything after this, until restoreState, is placed by `transform`, then
+    // `origin`, then the transforms before it. Returns the origin to add in the new
+    // space. One that has no inverse or is not finite empties the clip.
+    Point addTransform(const GPUWidgets::AffineTransform& transform, Point origin);
+
+    // Whether by more than a translation, which is the caller's origin.
+    bool isTransformed() const { return state.transform.has_value(); }
+
+    // Whether a clip in force was made under a transform.
+    bool hasTransformedClip() const { return state.clipOutline.has_value(); }
+
+    // The smallest box in the current space, less `origin`, around `uprightClip`, in
+    // the component's points, and the clips made under a transform.
+    Rect getClipBounds(const Rect& uprightClip, Point origin) const;
+
+    // `uprightClip` in the component's points, whatever the transform.
+    void fillClip(const Rect& uprightClip, const Color& colour);
+
+    // Snapped out to whole pixels, but under a transform exact, as the others are.
     void reduceClip(const Rect& rect);
     void reduceClip(const RoundedRect& shape);
     void reduceClip(const PathShape& shape, Point origin);
 
-    // In the shape's points, snapped out to whole pixels once at `origin` and cut
-    // to about the canvas; empty for a shape with nothing to draw.
-    Rect getPixelBounds(const PathShape& shape, Point origin) const;
+    // In the shape's points, empty for a shape with nothing to draw: its bounds
+    // under a transform, or else snapped out to whole pixels once at `origin` and
+    // cut to about the canvas.
+    Rect getClipBox(const PathShape& shape, Point origin) const;
 
     void saveState();
     void restoreState();
@@ -140,6 +159,13 @@ private:
         // shadow in force, and by those of the open transparency layers.
         double shadowReach = 0.0;
         double layersReach = 0.0;
+
+        // From the space drawn in to the component's points, y down in both.
+        std::optional<Canvas::Transform> transform;
+
+        // What the clips made under a transform leave, in the component's points;
+        // convex, and empty where they leave nothing.
+        std::optional<Vector<Canvas::Point>> clipOutline;
     };
 
     // Several canvas operations that cast one shadow, all within `area`. With no
@@ -170,8 +196,16 @@ private:
     void setFlatColour(const Color& colour);
 
     Canvas::Path toCanvas(const PathShape& shape, Point origin) const;
+
+    // The box around it under a transform.
     Canvas::Rect toCanvas(const Rect& rect) const;
+    Canvas::Path toCanvasOutline(const Rect& rect) const;
     Canvas::Transform pointsToCanvas() const;
+
+    // Under a transform only.
+    void narrowClipOutline(const Rect& rect);
+
+    bool isRefusedUnderTransform(std::string_view call);
 
     // Drops those off the drawn area, and returns what the rest can cover.
     Canvas::Rect keepDrawableGlyphs();

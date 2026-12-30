@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <limits>
 #include <numbers>
 #include <utility>
 
@@ -92,6 +93,21 @@ Canvas::Rect toCanvasRect(const Rect& rect)
     return {rect.x, rect.y, rect.w, rect.h};
 }
 
+Canvas::Transform translation(Point by)
+{
+    return {1.0, 0.0, 0.0, 1.0, by.x, by.y};
+}
+
+Canvas::Transform toCanvasTransform(const GPUWidgets::AffineTransform& transform)
+{
+    return {transform.a,
+            transform.b,
+            transform.c,
+            transform.d,
+            transform.tx,
+            transform.ty};
+}
+
 void addCorner(Canvas::Path& path,
                Canvas::Point from,
                Canvas::Point corner,
@@ -144,11 +160,12 @@ Canvas::Path pathOf(const RoundedRect& shape)
     return path;
 }
 
-// In pixels, y down.
+// In pixels, y down, once `toPixels` has placed it.
 struct PixelRoundedRect
 {
     Canvas::Rect rect;
     CornerEllipses corners;
+    Canvas::Transform toPixels {};
 };
 
 double rightOf(const Canvas::Rect& rect)
@@ -171,6 +188,11 @@ Canvas::Rect rectBetween(double left, double top, double right, double bottom)
     return {left, top, right - left, bottom - top};
 }
 
+bool meets(const Canvas::Rect& a, const Canvas::Rect& b)
+{
+    return !isEmpty(Canvas::intersectClipRects(a, b));
+}
+
 Canvas::Rect grownBy(const Canvas::Rect& rect, double amount)
 {
     return {rect.x - amount,
@@ -185,6 +207,185 @@ Canvas::Rect rectAround(const Canvas::Rect& a, const Canvas::Rect& b)
                        std::min(a.y, b.y),
                        std::max(rightOf(a), rightOf(b)),
                        std::max(bottomOf(a), bottomOf(b)));
+}
+
+Vector<Canvas::Point> outlineOf(const Canvas::Rect& rect)
+{
+    auto outline = Vector<Canvas::Point> {};
+    outline.add({rect.x, rect.y});
+    outline.add({rightOf(rect), rect.y});
+    outline.add({rightOf(rect), bottomOf(rect)});
+    outline.add({rect.x, bottomOf(rect)});
+
+    return outline;
+}
+
+// The outline must have a point.
+Canvas::Rect boundsOf(const Vector<Canvas::Point>& outline,
+                      const Canvas::Transform& transform)
+{
+    auto first = transform.apply(outline[0]);
+    auto bounds = Canvas::Rect {first.x, first.y, 0.0, 0.0};
+
+    for (const auto& point: outline)
+    {
+        auto [x, y] = transform.apply(point);
+        bounds = rectAround(bounds, {x, y, 0.0, 0.0});
+    }
+
+    return bounds;
+}
+
+Canvas::Rect boundsOf(const Canvas::Rect& rect, const Canvas::Transform& transform)
+{
+    return transform.isIdentity() ? rect : boundsOf(outlineOf(rect), transform);
+}
+
+double determinantOf(const Canvas::Transform& transform)
+{
+    return transform.a * transform.d - transform.b * transform.c;
+}
+
+// The determinant must not be 0.
+Canvas::Transform inverseOf(const Canvas::Transform& transform)
+{
+    const auto& [a, b, c, d, tx, ty] = transform;
+    auto determinant = determinantOf(transform);
+
+    return {d / determinant,
+            -b / determinant,
+            -c / determinant,
+            a / determinant,
+            (c * ty - d * tx) / determinant,
+            (b * tx - a * ty) / determinant};
+}
+
+// The length a unit one shrinks to at most.
+double narrowestScaleOf(const Canvas::Transform& transform)
+{
+    const auto& [a, b, c, d, tx, ty] = transform;
+    auto widest = (std::hypot(a + d, b - c) + std::hypot(a - d, b + c)) * 0.5;
+
+    return std::abs(determinantOf(transform)) / widest;
+}
+
+// Whether it is one in floats, its determinant more than their rounding.
+bool isInvertible(const GPUWidgets::AffineTransform& transform)
+{
+    const auto& [a, b, c, d, tx, ty] = toCanvasTransform(transform);
+    auto rounding = (std::abs(a * d) + std::abs(b * c))
+                    * (double) std::numeric_limits<float>::epsilon();
+
+    return std::abs(a * d - b * c) > rounding;
+}
+
+// Whether it takes a component's points into a float's range, and back.
+bool isWithinReach(const Canvas::Transform& transform)
+{
+    constexpr auto farthest = 1e30;
+
+    auto isNear = [](const Canvas::Transform& map)
+    {
+        for (auto value: {map.a, map.b, map.c, map.d, map.tx, map.ty})
+            if (!(std::abs(value) <= farthest))
+                return false;
+
+        return true;
+    };
+
+    return determinantOf(transform) != 0.0 && isNear(transform)
+           && isNear(inverseOf(transform));
+}
+
+// A turn by a multiple of 90 degrees comes with the rounding of pi in a float,
+// which would take whole pixels off the grid.
+Canvas::Transform withExactQuarterTurn(const Canvas::Transform& transform)
+{
+    constexpr auto rounding = 4.0 * (double) std::numeric_limits<float>::epsilon();
+
+    auto isNothingBeside = [](double a, double b, double c, double d)
+    {
+        return std::max(std::abs(a), std::abs(b))
+               <= std::min(std::abs(c), std::abs(d)) * rounding;
+    };
+
+    auto exact = transform;
+
+    if (isNothingBeside(exact.a, exact.d, exact.b, exact.c))
+        exact.a = exact.d = 0.0;
+    else if (isNothingBeside(exact.b, exact.c, exact.a, exact.d))
+        exact.b = exact.c = 0.0;
+
+    return exact;
+}
+
+// The part of a convex outline where `distance`, which is linear, is not negative.
+template <typename Distance>
+Vector<Canvas::Point> cutTo(const Vector<Canvas::Point>& outline,
+                            const Distance& distance)
+{
+    auto result = Vector<Canvas::Point> {};
+
+    for (auto i = 0; i < outline.size(); ++i)
+    {
+        const auto& from = outline[i];
+        const auto& to = outline[i + 1 < outline.size() ? i + 1 : 0];
+        auto before = distance(from);
+        auto after = distance(to);
+
+        if (before >= 0.0)
+            result.add(from);
+
+        if ((before > 0.0 && after < 0.0) || (before < 0.0 && after > 0.0))
+        {
+            auto along = before / (before - after);
+            result.add({from.x + (to.x - from.x) * along,
+                        from.y + (to.y - from.y) * along});
+        }
+    }
+
+    return result;
+}
+
+double areaOf(const Vector<Canvas::Point>& outline)
+{
+    auto twice = 0.0;
+
+    for (auto i = 2; i < outline.size(); ++i)
+    {
+        const auto& start = outline[0];
+        const auto& a = outline[i - 1];
+        const auto& b = outline[i];
+        twice +=
+            (a.x - start.x) * (b.y - start.y) - (a.y - start.y) * (b.x - start.x);
+    }
+
+    return std::abs(twice) * 0.5;
+}
+
+// The part of a convex outline within `rect` as `toOutline` places it; none where
+// only rounding is left.
+Vector<Canvas::Point> cutTo(const Vector<Canvas::Point>& outline,
+                            const Canvas::Rect& rect,
+                            const Canvas::Transform& toOutline)
+{
+    constexpr auto nothing = 1e-9;
+
+    auto toRect = inverseOf(toOutline);
+    auto right = rightOf(rect);
+    auto bottom = bottomOf(rect);
+
+    auto afterLeft = [&](Canvas::Point p) { return toRect.apply(p).x - rect.x; };
+    auto beforeRight = [&](Canvas::Point p) { return right - toRect.apply(p).x; };
+    auto belowTop = [&](Canvas::Point p) { return toRect.apply(p).y - rect.y; };
+    auto aboveBottom = [&](Canvas::Point p) { return bottom - toRect.apply(p).y; };
+
+    auto result = cutTo(outline, afterLeft);
+    result = cutTo(result, beforeRight);
+    result = cutTo(result, belowTop);
+    result = cutTo(result, aboveBottom);
+
+    return areaOf(result) > nothing ? result : Vector<Canvas::Point> {};
 }
 
 Canvas::Rect snappedOut(const Canvas::Rect& rect)
@@ -230,7 +431,31 @@ PixelRoundedRect broughtNear(const PixelRoundedRect& shape, const Canvas::Rect& 
     auto bottom = std::min(bottomOf(rect),
                            bottomOf(area) + std::max(bottomLeft.y, bottomRight.y));
 
-    return {rectBetween(left, top, right, bottom), corners};
+    return {rectBetween(left, top, right, bottom), corners, shape.toPixels};
+}
+
+struct ShapePart
+{
+    Canvas::Path path;
+    Canvas::Rect bounds;
+};
+
+// As much of the shape, in pixels, as shows within `area`, or none.
+std::optional<ShapePart> partWithin(const PixelRoundedRect& shape,
+                                    const Canvas::Rect& area)
+{
+    auto isPlaced = !shape.toPixels.isIdentity();
+    auto within = isPlaced ? boundsOf(area, inverseOf(shape.toPixels)) : area;
+
+    if (!meets(shape.rect, within))
+        return std::nullopt;
+
+    auto part = broughtNear(shape, within);
+    auto path = Canvas::Path {};
+    addRoundedRect(path, part.rect, part.corners);
+
+    return ShapePart {Canvas::transformed(path, shape.toPixels),
+                      boundsOf(part.rect, shape.toPixels)};
 }
 
 bool isFinite(const ShadowShape& shadow)
@@ -274,30 +499,19 @@ RoundedRect spreadBox(const ShadowShape& shadow)
              grown(radii.bottomLeft)}};
 }
 
-bool meets(const Canvas::Rect& a, const Canvas::Rect& b)
-{
-    return !isEmpty(Canvas::intersectClipRects(a, b));
-}
-
-// For the even-odd rule.
-struct ShadowCaster
-{
-    Canvas::Path path;
-    Canvas::Rect bounds;
-};
-
-// `blurred`, or for an inset shadow all but it, as far as `area` can tell.
-ShadowCaster
+// `blurred`, or for an inset shadow all but it, as far as `area` can tell; for the
+// even-odd rule.
+ShapePart
     casterOf(const PixelRoundedRect& blurred, const Canvas::Rect& area, bool isInset)
 {
-    auto caster = ShadowCaster {.path = {}, .bounds = area};
+    auto caster = ShapePart {.path = {}, .bounds = area};
 
-    if (meets(blurred.rect, area))
+    if (auto part = partWithin(blurred, area))
     {
-        auto shape = broughtNear(blurred, area);
-        addRoundedRect(caster.path, shape.rect, shape.corners);
-        caster.bounds =
-            isInset ? grownBy(rectAround(shape.rect, area), 1.0) : shape.rect;
+        caster = *part;
+
+        if (isInset)
+            caster.bounds = grownBy(rectAround(part->bounds, area), 1.0);
     }
 
     if (isInset)
@@ -314,11 +528,10 @@ Canvas::Path
     auto side = Canvas::Path {};
     auto around = area;
 
-    if (meets(box.rect, area))
+    if (auto part = partWithin(box, area))
     {
-        auto shape = broughtNear(box, area);
-        addRoundedRect(side, shape.rect, shape.corners);
-        around = rectAround(shape.rect, area);
+        side = part->path;
+        around = rectAround(part->bounds, area);
     }
 
     if (!isInset)
@@ -377,21 +590,6 @@ BorderHole holeInside(const RoundedRect& shape, const BorderWidths& widths)
         cornerInside(radii.bottomLeft, widths.left, widths.bottom);
 
     return hole;
-}
-
-Canvas::Transform translation(Point by)
-{
-    return {1.0, 0.0, 0.0, 1.0, by.x, by.y};
-}
-
-Canvas::Transform toCanvasTransform(const GPUWidgets::AffineTransform& transform)
-{
-    return {transform.a,
-            transform.b,
-            transform.c,
-            transform.d,
-            transform.tx,
-            transform.ty};
 }
 
 double locationOf(const GradientStop& stop)
@@ -645,8 +843,109 @@ void CanvasPainter::showIn(GPU::Frame& frame)
     layer.markRendered();
 }
 
+Point CanvasPainter::addTransform(const GPUWidgets::AffineTransform& transform,
+                                  Point origin)
+{
+    auto added = withExactQuarterTurn(toCanvasTransform(transform));
+    auto placed = state.transform.value_or(Canvas::Transform {})
+                      .after(translation(origin))
+                      .after(added);
+
+    if (!isInvertible(transform) || !isWithinReach(placed))
+    {
+        state.clipOutline.emplace();
+
+        if (canvas.has_value())
+            canvas->clip({});
+
+        return {};
+    }
+
+    auto isTranslation =
+        placed.a == 1.0 && placed.b == 0.0 && placed.c == 0.0 && placed.d == 1.0;
+
+    if (isTranslation)
+    {
+        state.transform.reset();
+        return {(float) placed.tx, (float) placed.ty};
+    }
+
+    state.transform = placed;
+    return {};
+}
+
+bool CanvasPainter::isRefusedUnderTransform(std::string_view call)
+{
+    if (!isTransformed())
+        return false;
+
+    reportUnsupported(Strings::concat(call, " under a rotation, scale or shear"));
+    return true;
+}
+
+void CanvasPainter::narrowClipOutline(const Rect& rect)
+{
+    if (!isTransformed())
+        return;
+
+    auto area = toCanvasRect(rect);
+
+    if (!state.clipOutline.has_value())
+        state.clipOutline = outlineOf(toCanvasRect(layer.bounds));
+
+    state.clipOutline = Canvas::isFinite(area) && !isEmpty(area)
+                            ? cutTo(*state.clipOutline, area, *state.transform)
+                            : Vector<Canvas::Point> {};
+}
+
+Rect CanvasPainter::getClipBounds(const Rect& uprightClip, Point origin) const
+{
+    if (uprightClip.isEmpty())
+        return {};
+
+    auto upright = toCanvasRect(uprightClip);
+    auto outline = state.clipOutline.has_value()
+                       ? cutTo(*state.clipOutline, upright, {})
+                       : outlineOf(upright);
+
+    if (outline.empty())
+        return {};
+
+    auto toCurrent = inverseOf(state.transform.value_or(Canvas::Transform {}));
+    auto bounds = boundsOf(outline, toCurrent);
+
+    return {(float) (bounds.x - origin.x),
+            (float) (bounds.y - origin.y),
+            (float) bounds.width,
+            (float) bounds.height};
+}
+
+void CanvasPainter::fillClip(const Rect& uprightClip, const Color& colour)
+{
+    auto transform = std::exchange(state.transform, std::nullopt);
+    fillRect(uprightClip, colour);
+    state.transform = transform;
+}
+
+Canvas::Path CanvasPainter::toCanvasOutline(const Rect& rect) const
+{
+    auto path = Canvas::Path {};
+
+    if (!isTransformed())
+    {
+        path.addRect(toCanvas(rect));
+        return path;
+    }
+
+    path.addRect(toCanvasRect(rect));
+    return Canvas::transformed(path, pointsToCanvas());
+}
+
 Canvas::Rect CanvasPainter::toCanvas(const Rect& rect) const
 {
+    if (isTransformed())
+        return boundsOf(toCanvasRect(rect), pointsToCanvas());
+
     auto width = (double) rect.w * scale;
     auto height = (double) rect.h * scale;
     auto left = (double) rect.x * scale + phase.x;
@@ -657,7 +956,10 @@ Canvas::Rect CanvasPainter::toCanvas(const Rect& rect) const
 
 Canvas::Transform CanvasPainter::pointsToCanvas() const
 {
-    return {scale, 0.0, 0.0, -scale, phase.x, (double) canvasHeight - phase.y};
+    auto untransformed = Canvas::Transform {
+        scale, 0.0, 0.0, -scale, phase.x, (double) canvasHeight - phase.y};
+
+    return isTransformed() ? untransformed.after(*state.transform) : untransformed;
 }
 
 Canvas::Path CanvasPainter::toCanvas(const PathShape& shape, Point origin) const
@@ -881,7 +1183,7 @@ float CanvasPainter::drawText(Text::TextRenderer& text,
                               const Font& font,
                               const Color& colour)
 {
-    if (!canvas.has_value())
+    if (!canvas.has_value() || isRefusedUnderTransform("drawText"))
         return text.measure(textToDraw, font);
 
     glyphs.clear();
@@ -985,7 +1287,7 @@ void CanvasPainter::drawImage(const ImageRef& image,
                               const RoundedRect& corners,
                               const ImageStyle& style)
 {
-    if (!canvas.has_value())
+    if (!canvas.has_value() || isRefusedUnderTransform("drawImage"))
         return;
 
     const auto& [tint, mix, opacity] = style;
@@ -1021,6 +1323,9 @@ void CanvasPainter::drawImage(const ImageRef& image,
 
 void CanvasPainter::drawLayer(const Layer& drawn, const Rect& destination)
 {
+    if (isRefusedUnderTransform("drawLayer"))
+        return;
+
     if (drawnLayers.addIfNotThere(&drawn))
         drawn.drawnBy.add(this);
 
@@ -1158,7 +1463,9 @@ void CanvasPainter::drawBorder(const RoundedRect& shape,
         return;
     }
 
-    auto pixel = 1.0 / scale;
+    auto narrowest =
+        isTransformed() ? narrowestScaleOf(*state.transform) * scale : scale;
+    auto pixel = 1.0 / narrowest;
     path.addRect({shape.rect.x - pixel,
                   shape.rect.y - pixel,
                   shape.rect.w + pixel * 2.0,
@@ -1204,11 +1511,24 @@ void CanvasPainter::drawShadow(const ShadowShape& shadow, const Color& colour)
         || !(shadow.box.h > 0.f))
         return;
 
+    auto toPixels = Canvas::Transform {scale, 0.0, 0.0, scale, phase.x, phase.y};
+    auto blurScale = (double) scale;
+
+    if (isTransformed())
+    {
+        toPixels = toPixels.after(*state.transform);
+        blurScale *= std::sqrt(std::abs(determinantOf(*state.transform)));
+    }
+
     auto inPixels = [&](const RoundedRect& shape)
     {
         auto scaled = [&](float radius) { return radius * scale; };
         auto radii = fittedRadii(shape);
         const auto& rect = shape.rect;
+
+        if (isTransformed())
+            return PixelRoundedRect {
+                toCanvasRect(rect), CornerEllipses::circular(radii), toPixels};
 
         return PixelRoundedRect {
             {(double) rect.x * scale + phase.x,
@@ -1223,8 +1543,10 @@ void CanvasPainter::drawShadow(const ShadowShape& shadow, const Color& colour)
 
     auto box = inPixels({shadow.box, shadow.radii});
     auto blurred = inPixels(spread);
-    auto blur = std::round(std::max(0.0, (double) shadow.blurRadius * scale));
-    auto shown = shadow.inset ? box.rect : grownBy(blurred.rect, blur + 1.0);
+    auto blur = std::round(std::max(0.0, shadow.blurRadius * blurScale));
+    auto shown = shadow.inset
+                     ? boundsOf(box.rect, box.toPixels)
+                     : grownBy(boundsOf(blurred.rect, blurred.toPixels), blur + 1.0);
     auto reachable = grownBy({0.0, 0.0, (double) canvasWidth, (double) canvasHeight},
                              state.layersReach);
     auto area = snappedOut(Canvas::intersectClipRects(shown, reachable));
@@ -1290,8 +1612,16 @@ void CanvasPainter::drawShadow(const ShadowShape& shadow, const Color& colour)
 
 void CanvasPainter::reduceClip(const Rect& rect)
 {
+    narrowClipOutline(rect);
+
     if (!canvas.has_value())
         return;
+
+    if (isTransformed())
+    {
+        canvas->clip(rect.isEmpty() ? Canvas::Path {} : toCanvasOutline(rect));
+        return;
+    }
 
     auto left = std::floor(rect.x * scale + phase.x);
     auto top = std::floor(rect.y * scale + phase.y);
@@ -1308,21 +1638,36 @@ void CanvasPainter::reduceClip(const Rect& rect)
 void CanvasPainter::reduceClip(const RoundedRect& shape)
 {
     if (!shape.isRounded())
+    {
         reduceClip(shape.rect);
-    else if (canvas.has_value())
+        return;
+    }
+
+    narrowClipOutline(shape.rect);
+
+    if (canvas.has_value())
         canvas->clip(Canvas::transformed(pathOf(shape), pointsToCanvas()));
 }
 
 void CanvasPainter::reduceClip(const PathShape& shape, Point origin)
 {
+    if (isTransformed())
+    {
+        auto box = getClipBox(shape, origin);
+        narrowClipOutline({box.x + origin.x, box.y + origin.y, box.w, box.h});
+    }
+
     if (canvas.has_value())
         canvas->clip(toCanvas(shape, origin), toCanvasFillRule(shape.fillRule));
 }
 
-Rect CanvasPainter::getPixelBounds(const PathShape& shape, Point origin) const
+Rect CanvasPainter::getClipBox(const PathShape& shape, Point origin) const
 {
     if (shape.path.isEmpty() || !shape.path.isFinite() || !(scale > 0.f))
         return {};
+
+    if (isTransformed())
+        return shape.path.getBounds();
 
     struct Range
     {
@@ -1361,11 +1706,9 @@ void CanvasPainter::fillRect(const Rect& rect, const Color& colour)
     if (!canvas.has_value() || !hasArea)
         return;
 
-    if (state.gradient != nullptr)
+    if (state.gradient != nullptr || isTransformed())
     {
-        auto path = Canvas::Path {};
-        path.addRect(toCanvas(rect));
-        fill(path, colour);
+        fill(toCanvasOutline(rect), colour);
         return;
     }
 
@@ -1402,10 +1745,9 @@ void CanvasPainter::beginTransparencyLayer(const Rect& bounds, float opacity)
 {
     openTransparencyLayer(opacity);
 
-    if (!canvas.has_value())
-        return;
+    if (canvas.has_value())
+        canvas->beginLayer(toCanvas(bounds));
 
-    canvas->beginLayer(toCanvas(bounds));
     reduceClip(bounds);
 }
 

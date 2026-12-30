@@ -7,6 +7,7 @@ nano_add_executable(UITests
             CanvasPaintTests.cpp
             CanvasShadowStateTests.cpp
             CanvasTextTests.cpp
+            CanvasTransformTests.cpp
             CanvasTransparencyLayerTests.cpp
             ClipMaskTests.cpp
             ClippedFillTests.cpp
