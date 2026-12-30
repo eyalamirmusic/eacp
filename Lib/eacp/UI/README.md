@@ -250,9 +250,9 @@ every other component stay on the normal renderer, in their usual order.
 - `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
   `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
   `drawText`, `drawImage`, `drawLayer`, `reduceClipRegion`, `reduceClipToShape`,
-  `setBlendMode`, `translate` and the state stack draw or apply; measuring, fonts
-  and queries answer as usual, and `paintOver` has nothing to do, since the canvas
-  draws in call order. `drawShadow`, and `drawLayer` of a layer whose transform
+  `setBlendMode`, `translate`, the state stack and transparency layers draw or
+  apply; measuring, fonts and queries answer as usual, and `paintOver` has nothing
+  to do, since the canvas draws in call order. `drawShadow`, and `drawLayer` of a layer whose transform
   rotates, shears or mirrors it, are logged by name, once per component, and draw
   nothing.
 - Every fill takes the gradient, linear or radial, blend mode included, with the
@@ -278,6 +278,22 @@ every other component stay on the normal renderer, in their usual order.
   or `destinationOut` makes the component see-through there. Only the pixels a
   shape covers change. A component not painted on a canvas logs any mode but
   `normal` once a process and draws normally.
+- `beginTransparencyLayer(opacity)` draws everything until `endTransparencyLayer` as
+  one image, then lands it with that opacity, in the blend mode and through the clip
+  in force when it began, so overlaps inside do not show. `ScopedTransparencyLayer`
+  pairs the two. Inside, the blend mode starts as `normal` and blends with the layer
+  alone; the colour, font, gradient, origin and clip carry in, and `end` restores
+  them all. Layers nest.
+  - Bounds, in the current space, cut the layer at whole pixels; without them it
+    takes the clip's. It costs a buffer of that size while open, so give bounds.
+  - Modes that clear outside their source (`copy`, `clear`, `sourceIn`, `sourceOut`,
+    `destinationIn`, `destinationAtop`) do so over the whole of the layer's area,
+    even at an opacity of 0.
+  - Empty bounds, or a bound or opacity that is NaN or infinite, draw nothing.
+  - `restoreState` inside stops at the layer's start, `end` drops what was saved
+    since and does nothing without a layer, and one left open ends with the paint.
+  - A component not painted on a canvas logs it once a process and draws the
+    contents directly: the state and the bounds' clip apply, the opacity does not.
 - Edges take the exact area a shape covers of each pixel, so curves, slants and
   anything thinner than a pixel differ slightly from the normal renderer. A
   simple path matches it, but where edges of one path overlap within a pixel

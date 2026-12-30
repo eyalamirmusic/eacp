@@ -584,14 +584,69 @@ void Graphics::saveState()
 
 void Graphics::restoreState()
 {
-    if (stack.empty())
-        return;
+    auto canRestore =
+        layerStarts.empty() ? !stack.empty() : stack.size() > layerStarts.back();
 
+    if (canRestore)
+        popState();
+}
+
+void Graphics::popState()
+{
     state = stack.back();
     stack.erase(stack.end() - 1);
 
     if (canvas != nullptr)
         canvas->restoreState();
+}
+
+void Graphics::beginTransparencyLayer(float opacity)
+{
+    saveState();
+    openTransparencyLayer(opacity);
+}
+
+void Graphics::beginTransparencyLayer(const Rect& bounds, float opacity)
+{
+    auto isFinite = std::isfinite(bounds.x) && std::isfinite(bounds.y)
+                    && std::isfinite(bounds.w) && std::isfinite(bounds.h);
+
+    saveState();
+    reduceClipRegion(isFinite ? bounds : Rect {});
+    openTransparencyLayer(opacity);
+}
+
+void Graphics::openTransparencyLayer(float opacity)
+{
+    layerStarts.add(stack.size());
+
+    if (canvas == nullptr)
+    {
+        LOG_ONCE("eacp: Graphics::beginTransparencyLayer is only supported in a "
+                 "component painted on a canvas; its contents are drawn directly");
+        return;
+    }
+
+    if (!std::isfinite(opacity))
+        reduceClipRegion(Rect {});
+
+    canvas->beginTransparencyLayer(std::clamp(opacity, 0.f, 1.f));
+}
+
+void Graphics::endTransparencyLayer()
+{
+    if (layerStarts.empty())
+        return;
+
+    while (stack.size() > layerStarts.back())
+        popState();
+
+    layerStarts.erase(layerStarts.end() - 1);
+
+    if (canvas != nullptr)
+        canvas->endTransparencyLayer();
+
+    popState();
 }
 
 Color Graphics::getColour() const
@@ -623,5 +678,25 @@ Graphics::ScopedState::ScopedState(Graphics& graphicsToUse)
 Graphics::ScopedState::~ScopedState()
 {
     graphics.restoreState();
+}
+
+Graphics::ScopedTransparencyLayer::ScopedTransparencyLayer(Graphics& graphicsToUse,
+                                                           float opacity)
+    : graphics(graphicsToUse)
+{
+    graphics.beginTransparencyLayer(opacity);
+}
+
+Graphics::ScopedTransparencyLayer::ScopedTransparencyLayer(Graphics& graphicsToUse,
+                                                           const Rect& bounds,
+                                                           float opacity)
+    : graphics(graphicsToUse)
+{
+    graphics.beginTransparencyLayer(bounds, opacity);
+}
+
+Graphics::ScopedTransparencyLayer::~ScopedTransparencyLayer()
+{
+    graphics.endTransparencyLayer();
 }
 } // namespace eacp::UI

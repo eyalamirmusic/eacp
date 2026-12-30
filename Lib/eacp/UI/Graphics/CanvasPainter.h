@@ -98,6 +98,11 @@ public:
     void saveState();
     void restoreState();
 
+    // Between a saveState and its restoreState, which end() adds to a layer left
+    // open. `opacity` is from 0 to 1.
+    void beginTransparencyLayer(float opacity);
+    void endTransparencyLayer();
+
     // Logs each call once per component.
     void reportUnsupported(std::string_view call);
 
@@ -159,6 +164,9 @@ private:
 
     std::shared_ptr<const PlacedGradient> gradientInForce;
     Vector<std::shared_ptr<const PlacedGradient>> savedGradients;
+
+    // The size of savedGradients as each open transparency layer began.
+    Vector<int> layerStarts;
 
     Logging::OnceSet reportedCalls;
 };

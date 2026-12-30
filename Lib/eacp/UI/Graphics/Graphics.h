@@ -184,6 +184,32 @@ public:
         Graphics& graphics;
     };
 
+    // Draws what follows, until endTransparencyLayer, as one image in the blend
+    // mode in force; see the README's "Painting on a canvas". Elsewhere logged once,
+    // and only the state and `bounds`' clip apply.
+    void beginTransparencyLayer(float opacity = 1.f);
+
+    // Cut to `bounds`, in the current space, grown to whole pixels.
+    void beginTransparencyLayer(const Rect& bounds, float opacity = 1.f);
+
+    // Restores the state, dropping any saved since the layer began.
+    void endTransparencyLayer();
+
+    struct ScopedTransparencyLayer
+    {
+        explicit ScopedTransparencyLayer(Graphics& graphicsToUse,
+                                         float opacity = 1.f);
+        ScopedTransparencyLayer(Graphics& graphicsToUse,
+                                const Rect& bounds,
+                                float opacity = 1.f);
+        ~ScopedTransparencyLayer();
+
+        ScopedTransparencyLayer(const ScopedTransparencyLayer&) = delete;
+        ScopedTransparencyLayer& operator=(const ScopedTransparencyLayer&) = delete;
+
+        Graphics& graphics;
+    };
+
 private:
     struct State
     {
@@ -203,6 +229,10 @@ private:
 
     void setCanvasGradient(const Gradient& gradient);
 
+    // In a state saved for the layer.
+    void openTransparencyLayer(float opacity);
+    void popState();
+
     // True on a canvas, after reporting the call by name.
     bool isRefusedByCanvas(std::string_view call) const;
 
@@ -213,6 +243,9 @@ private:
 
     State state;
     Vector<State> stack;
+
+    // The size of `stack` as each open transparency layer began.
+    Vector<int> layerStarts;
 
     Rect recordedClip;
     ClipMask recordedClipMask;

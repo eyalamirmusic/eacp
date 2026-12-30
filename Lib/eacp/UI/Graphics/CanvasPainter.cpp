@@ -376,7 +376,12 @@ void CanvasPainter::begin(const Rect& bounds,
 void CanvasPainter::end()
 {
     while (!savedGradients.empty())
+    {
+        if (!layerStarts.empty() && layerStarts.back() == savedGradients.size())
+            endTransparencyLayer();
+
         restoreState();
+    }
 }
 
 void CanvasPainter::clear()
@@ -960,6 +965,25 @@ void CanvasPainter::restoreState()
 
     if (canvas.has_value())
         canvas->restore();
+}
+
+void CanvasPainter::beginTransparencyLayer(float opacity)
+{
+    layerStarts.add(savedGradients.size());
+
+    if (!canvas.has_value())
+        return;
+
+    canvas->setAlpha(opacity);
+    canvas->beginLayer();
+}
+
+void CanvasPainter::endTransparencyLayer()
+{
+    layerStarts.erase(layerStarts.end() - 1);
+
+    if (canvas.has_value())
+        canvas->endLayer();
 }
 
 void CanvasPainter::reportUnsupported(std::string_view call)
