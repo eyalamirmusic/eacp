@@ -119,6 +119,7 @@ private:
     CFRef<CVPixelBufferPoolRef> pool;
     int width = 0;
     int height = 0;
+    bool keepsAlpha = false;
 
     WriterPatience patience;
 
