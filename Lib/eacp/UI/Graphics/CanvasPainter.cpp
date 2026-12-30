@@ -65,6 +65,9 @@ static_assert(areAllBlendModesInOrder(
      {BlendMode::plusDarker, Canvas::BlendMode::plusDarker},
      {BlendMode::plusLighter, Canvas::BlendMode::plusLighter}}));
 
+// In pixels, what the canvas rounds away of a shadow's offset and blur.
+constexpr auto shadowRounding = 2.0;
+
 constexpr auto cornerControl = 4.0 / 3.0 * (std::numbers::sqrt2 - 1.0);
 
 // Each corner's horizontal and vertical radius.
@@ -139,6 +142,189 @@ Canvas::Path pathOf(const RoundedRect& shape)
                    toCanvasRect(shape.rect),
                    CornerEllipses::circular(fittedRadii(shape)));
     return path;
+}
+
+// In pixels, y down.
+struct PixelRoundedRect
+{
+    Canvas::Rect rect;
+    CornerEllipses corners;
+};
+
+double rightOf(const Canvas::Rect& rect)
+{
+    return rect.x + rect.width;
+}
+
+double bottomOf(const Canvas::Rect& rect)
+{
+    return rect.y + rect.height;
+}
+
+bool isEmpty(const Canvas::Rect& rect)
+{
+    return !(rect.width > 0.0) || !(rect.height > 0.0);
+}
+
+Canvas::Rect rectBetween(double left, double top, double right, double bottom)
+{
+    return {left, top, right - left, bottom - top};
+}
+
+Canvas::Rect grownBy(const Canvas::Rect& rect, double amount)
+{
+    return {rect.x - amount,
+            rect.y - amount,
+            rect.width + amount * 2.0,
+            rect.height + amount * 2.0};
+}
+
+Canvas::Rect rectAround(const Canvas::Rect& a, const Canvas::Rect& b)
+{
+    return rectBetween(std::min(a.x, b.x),
+                       std::min(a.y, b.y),
+                       std::max(rightOf(a), rightOf(b)),
+                       std::max(bottomOf(a), bottomOf(b)));
+}
+
+Canvas::Rect snappedOut(const Canvas::Rect& rect)
+{
+    return rectBetween(std::floor(rect.x),
+                       std::floor(rect.y),
+                       std::ceil(rightOf(rect)),
+                       std::ceil(bottomOf(rect)));
+}
+
+// The corner, or a square one where it leaves alone all that is `across` and `down`
+// or more from it.
+Canvas::Point cornerWithin(Canvas::Point radii, double across, double down)
+{
+    auto x = radii.x - across;
+    auto y = radii.y - down;
+    auto cuts = x > 0.0 && y > 0.0 && std::hypot(x / radii.x, y / radii.y) > 1.0;
+
+    return cuts ? radii : Canvas::Point {};
+}
+
+// The same shape within `area`, which it must meet, with its sides brought in
+// until they and their corners lie just outside.
+PixelRoundedRect broughtNear(const PixelRoundedRect& shape, const Canvas::Rect& area)
+{
+    const auto& rect = shape.rect;
+    auto fromLeft = area.x - rect.x;
+    auto fromTop = area.y - rect.y;
+    auto fromRight = rightOf(rect) - rightOf(area);
+    auto fromBottom = bottomOf(rect) - bottomOf(area);
+
+    auto corners = CornerEllipses {
+        cornerWithin(shape.corners.topLeft, fromLeft, fromTop),
+        cornerWithin(shape.corners.topRight, fromRight, fromTop),
+        cornerWithin(shape.corners.bottomRight, fromRight, fromBottom),
+        cornerWithin(shape.corners.bottomLeft, fromLeft, fromBottom)};
+    const auto& [topLeft, topRight, bottomRight, bottomLeft] = corners;
+
+    auto left = std::max(rect.x, area.x - std::max(topLeft.x, bottomLeft.x));
+    auto top = std::max(rect.y, area.y - std::max(topLeft.y, topRight.y));
+    auto right =
+        std::min(rightOf(rect), rightOf(area) + std::max(topRight.x, bottomRight.x));
+    auto bottom = std::min(bottomOf(rect),
+                           bottomOf(area) + std::max(bottomLeft.y, bottomRight.y));
+
+    return {rectBetween(left, top, right, bottom), corners};
+}
+
+bool isFinite(const ShadowShape& shadow)
+{
+    const auto& [box, radii, offset, blurRadius, spread, inset] = shadow;
+
+    for (auto value: {box.x,
+                      box.y,
+                      box.w,
+                      box.h,
+                      radii.topLeft,
+                      radii.topRight,
+                      radii.bottomRight,
+                      radii.bottomLeft,
+                      offset.x,
+                      offset.y,
+                      blurRadius,
+                      spread})
+        if (!std::isfinite(value))
+            return false;
+
+    return true;
+}
+
+// What is blurred: the box spread and offset. For an inset shadow it is the part
+// left light.
+RoundedRect spreadBox(const ShadowShape& shadow)
+{
+    const auto& [box, radii, offset, blurRadius, spread, inset] = shadow;
+    auto grow = inset ? -spread : spread;
+    auto grown = [grow](float radius)
+    { return radius > 0.f ? std::max(0.f, radius + grow) : 0.f; };
+
+    return {{box.x + offset.x - grow,
+             box.y + offset.y - grow,
+             box.w + grow * 2.f,
+             box.h + grow * 2.f},
+            {grown(radii.topLeft),
+             grown(radii.topRight),
+             grown(radii.bottomRight),
+             grown(radii.bottomLeft)}};
+}
+
+bool meets(const Canvas::Rect& a, const Canvas::Rect& b)
+{
+    return !isEmpty(Canvas::intersectClipRects(a, b));
+}
+
+// For the even-odd rule.
+struct ShadowCaster
+{
+    Canvas::Path path;
+    Canvas::Rect bounds;
+};
+
+// `blurred`, or for an inset shadow all but it, as far as `area` can tell.
+ShadowCaster
+    casterOf(const PixelRoundedRect& blurred, const Canvas::Rect& area, bool isInset)
+{
+    auto caster = ShadowCaster {.path = {}, .bounds = area};
+
+    if (meets(blurred.rect, area))
+    {
+        auto shape = broughtNear(blurred, area);
+        addRoundedRect(caster.path, shape.rect, shape.corners);
+        caster.bounds =
+            isInset ? grownBy(rectAround(shape.rect, area), 1.0) : shape.rect;
+    }
+
+    if (isInset)
+        caster.path.addRect(caster.bounds);
+
+    return caster;
+}
+
+// The side of the box's edge its shadow shows on, within `area`, for the even-odd
+// rule.
+Canvas::Path
+    sideShadowed(const PixelRoundedRect& box, const Canvas::Rect& area, bool isInset)
+{
+    auto side = Canvas::Path {};
+    auto around = area;
+
+    if (meets(box.rect, area))
+    {
+        auto shape = broughtNear(box, area);
+        addRoundedRect(side, shape.rect, shape.corners);
+        around = rectAround(shape.rect, area);
+    }
+
+    if (!isInset)
+        side.addRect(grownBy(around, 1.0));
+
+    return side;
 }
 
 struct BorderHole
@@ -890,29 +1076,35 @@ void CanvasPainter::setShadow(const Color& colour, Point offset, float blur)
     if (!canvas.has_value() || !isFinite || !(colour.a > 0.f))
         return;
 
-    // What the canvas rounds away, each for the offset and the blur.
-    constexpr auto rounding = 2.0;
-
     auto right = (double) offset.x * scale;
     auto down = (double) offset.y * scale;
     auto blurInPixels = std::max(0.0, (double) blur * scale);
     auto reach = std::ceil(std::max(std::abs(right), std::abs(down)))
-                 + std::ceil(blurInPixels) + rounding;
-    auto widest =
-        std::max(canvasWidth, canvasHeight) + (state.layersReach + reach) * 2.0;
+                 + std::ceil(blurInPixels) + shadowRounding;
 
-    if (widest > CanvasGPU::ComputeCanvas::largestWidth)
-    {
-        if (reportedCalls.claim("a far shadow"))
-            LOG("eacp: Graphics::setShadow with an offset and blur too large to "
-                "cast sets no shadow in a component painted on a canvas");
-
+    if (!canCastOver(reach, "setShadow"))
         return;
-    }
 
     state.shadowReach = reach;
     canvas->setShadow(
         {right, -down}, blurInPixels, colour.r, colour.g, colour.b, colour.a);
+}
+
+bool CanvasPainter::canCastOver(double reach, std::string_view call)
+{
+    auto widest =
+        std::max(canvasWidth, canvasHeight) + (state.layersReach + reach) * 2.0;
+
+    if (widest <= CanvasGPU::ComputeCanvas::largestWidth)
+        return true;
+
+    if (reportedCalls.claim(Strings::concat("a far ", call)))
+        LOG("eacp: Graphics::",
+            call,
+            " with an offset, blur or size too large to cast gives no shadow in a "
+            "component painted on a canvas");
+
+    return false;
 }
 
 void CanvasPainter::clearShadow()
@@ -1000,6 +1192,100 @@ void CanvasPainter::drawLine(Point a, Point b, float thickness, const Color& col
                              CornerRadii::all(thickness * 0.5f)};
 
     fill(Canvas::transformed(pathOf(line), pointsToCanvas().after(turn)), colour);
+}
+
+void CanvasPainter::drawShadow(const ShadowShape& shadow, const Color& colour)
+{
+    auto spread = spreadBox(shadow);
+    auto isPlaced = isFinite(shadow) && Canvas::isFinite(toCanvasRect(spread.rect));
+    auto castsAny = shadow.inset || !spread.isEmpty();
+
+    if (!canvas.has_value() || !isPlaced || !castsAny || !(shadow.box.w > 0.f)
+        || !(shadow.box.h > 0.f))
+        return;
+
+    auto inPixels = [&](const RoundedRect& shape)
+    {
+        auto scaled = [&](float radius) { return radius * scale; };
+        auto radii = fittedRadii(shape);
+        const auto& rect = shape.rect;
+
+        return PixelRoundedRect {
+            {(double) rect.x * scale + phase.x,
+             (double) rect.y * scale + phase.y,
+             (double) rect.w * scale,
+             (double) rect.h * scale},
+            CornerEllipses::circular({scaled(radii.topLeft),
+                                      scaled(radii.topRight),
+                                      scaled(radii.bottomRight),
+                                      scaled(radii.bottomLeft)})};
+    };
+
+    auto box = inPixels({shadow.box, shadow.radii});
+    auto blurred = inPixels(spread);
+    auto blur = std::round(std::max(0.0, (double) shadow.blurRadius * scale));
+    auto shown = shadow.inset ? box.rect : grownBy(blurred.rect, blur + 1.0);
+    auto reachable = grownBy({0.0, 0.0, (double) canvasWidth, (double) canvasHeight},
+                             state.layersReach);
+    auto area = snappedOut(Canvas::intersectClipRects(shown, reachable));
+
+    if (isEmpty(area))
+        return;
+
+    auto caster = casterOf(blurred, grownBy(area, blur + 1.0), shadow.inset);
+
+    // Out of the area, so that only its shadow shows.
+    auto aside = std::ceil(rightOf(area) - caster.bounds.x) + 1.0;
+    auto isStorable = caster.bounds.width * caster.bounds.height
+                      <= (double) CanvasGPU::ComputeCanvas::largestPixels;
+    auto reach = isStorable ? aside + blur + shadowRounding
+                            : (double) CanvasGPU::ComputeCanvas::largestWidth;
+
+    if (!canCastOver(reach, "drawShadow"))
+        return;
+
+    auto upright =
+        Canvas::Transform {1.0, 0.0, 0.0, -1.0, 0.0, (double) canvasHeight};
+    auto moved = upright;
+    moved.tx = aside;
+
+    auto areaOnCanvas = Canvas::Rect {
+        area.x, canvasHeight - bottomOf(area), area.width, area.height};
+    auto areaPath = Canvas::Path {};
+    areaPath.addRect(areaOnCanvas);
+
+    saveState();
+    clearShadow();
+    canvas->clip(areaPath);
+
+    // A layer clears its whole area in such a mode, not only under the shadow.
+    auto takesGradient = state.gradient != nullptr && !state.gradient->isFlat
+                         && !clearsOutsideItsSource(state.blendMode);
+
+    if (takesGradient)
+        canvas->beginLayer(areaOnCanvas);
+
+    canvas->save();
+    canvas->clip(Canvas::transformed(sideShadowed(box, area, shadow.inset), upright),
+                 Canvas::FillRule::evenOdd);
+
+    const auto& ink =
+        state.gradient == nullptr ? colour : state.gradient->flatColour;
+    auto shade = takesGradient ? Color::black() : ink;
+
+    canvas->setFillColor(0.0, 0.0, 0.0, 1.0);
+    canvas->setShadow({-aside, 0.0}, blur, shade.r, shade.g, shade.b, shade.a);
+    canvas->fill(Canvas::transformed(caster.path, moved), Canvas::FillRule::evenOdd);
+    canvas->restore();
+
+    if (takesGradient)
+    {
+        canvas->setBlendMode(Canvas::BlendMode::sourceIn);
+        drawGradient(areaOnCanvas);
+        canvas->endLayer();
+    }
+
+    restoreState();
 }
 
 void CanvasPainter::reduceClip(const Rect& rect)

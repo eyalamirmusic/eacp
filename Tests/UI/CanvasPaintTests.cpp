@@ -372,32 +372,6 @@ auto tDevice = test("CanvasPaint/aRestoredDeviceDrawsTheCanvasAgain") = []
     check(fixture.content.paints == 2);
 };
 
-auto tUnsupported = test("CanvasPaint/unsupportedCallsAreNamedAndDrawNothing") = []
-{
-    if (!hasDevice())
-        return;
-
-    auto log = Testing::LogCapture {};
-    auto fixture = Fixture {[](UI::Graphics&) {}};
-    auto everywhere = Rect {0.f, 0.f, 40.f, 30.f};
-
-    fixture.content.draw = [&](UI::Graphics& g)
-    {
-        g.setColour(red);
-        g.drawShadow({everywhere, 4.f});
-    };
-
-    auto image = fixture.render();
-    fixture.content.repaint();
-    fixture.render();
-
-    auto isInked = [](const Color& c)
-    { return !Testing::isNearColor(c, Color::white()); };
-    check(Testing::countPixels(image, isInked) == 0);
-
-    check(log.count("Graphics::drawShadow is not supported") == 1);
-};
-
 namespace
 {
 // In 8-bit steps. An edge pixel is one the normal renderer shows unlike a

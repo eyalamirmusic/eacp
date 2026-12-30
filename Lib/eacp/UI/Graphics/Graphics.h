@@ -244,9 +244,6 @@ private:
     void openShadowedTransparencyLayer(const Rect& bounds, float opacity);
     void popState();
 
-    // True on a canvas, after reporting the call by name.
-    bool isRefusedByCanvas(std::string_view call) const;
-
     DrawList& list;
     GradientRamps& ramps;
     Text::TextRenderer& text;

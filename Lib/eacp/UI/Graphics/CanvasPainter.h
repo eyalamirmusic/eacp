@@ -18,6 +18,7 @@
 namespace eacp::UI
 {
 struct CanvasGradient;
+struct ShadowShape;
 
 // The GPU canvas behind a component's paint() and the layer that shows it.
 // Shapes are in the component's points.
@@ -57,6 +58,9 @@ public:
                     const BorderWidths& widths,
                     const Color& colour);
     void drawLine(Point a, Point b, float thickness, const Color& colour);
+
+    // Casts nothing itself, whatever the shadow in force.
+    void drawShadow(const ShadowShape& shadow, const Color& colour);
 
     // The shape's path, or its stroke's outline, whether or not it has a mask.
     void fillPath(const PathShape& shape, Point origin, const Color& colour);
@@ -146,6 +150,9 @@ private:
 
     // The canvas and what can cast a shadow on it.
     Canvas::Rect getDrawnArea() const;
+
+    // In pixels. Logs `call` once per component where it cannot.
+    bool canCastOver(double reach, std::string_view call);
 
     bool isDrawable(const CanvasGradient& gradient) const;
 

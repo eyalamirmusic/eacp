@@ -23,15 +23,6 @@ Graphics::Graphics(DrawList& listToUse,
     state.font = text.getFont();
 }
 
-bool Graphics::isRefusedByCanvas(std::string_view call) const
-{
-    if (canvas == nullptr)
-        return false;
-
-    canvas->reportUnsupported(call);
-    return true;
-}
-
 void Graphics::setBlendMode(BlendMode mode)
 {
     if (canvas != nullptr)
@@ -216,8 +207,13 @@ void Graphics::fillRoundedRect(const Rect& rect, const CornerRadii& radii)
 
 void Graphics::drawShadow(const ShadowShape& shadow)
 {
-    if (isRefusedByCanvas("drawShadow"))
+    if (canvas != nullptr)
+    {
+        auto placed = shadow;
+        placed.box = toLocal(shadow.box);
+        canvas->drawShadow(placed, state.colour);
         return;
+    }
 
     recordClip();
 

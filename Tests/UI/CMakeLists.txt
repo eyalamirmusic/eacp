@@ -1,5 +1,6 @@
 nano_add_executable(UITests
         SOURCES
+            CanvasBoxShadowTests.cpp
             CanvasImageTests.cpp
             CanvasLayerTests.cpp
             CanvasMaskTests.cpp

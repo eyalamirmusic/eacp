@@ -248,13 +248,13 @@ as one layer in place of its draw list. `paintOverChildren`, the children and
 every other component stay on the normal renderer, in their usual order.
 
 - `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
-  `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
-  `drawText`, `drawImage`, `drawLayer`, `reduceClipRegion`, `reduceClipToShape`,
-  `setBlendMode`, `setShadow`, `clearShadow`, `translate`, the state stack and
-  transparency layers draw or apply; measuring, fonts and queries answer as usual, and `paintOver` has nothing
-  to do, since the canvas draws in call order. `drawShadow`, and `drawLayer` of a layer whose transform
-  rotates, shears or mirrors it, are logged by name, once per component, and draw
-  nothing.
+  `fillRoundedRect`, `drawShadow`, `drawRect`, `drawRoundedRect`, `drawLine`,
+  `fillPath`, `drawText`, `drawImage`, `drawLayer`, `reduceClipRegion`,
+  `reduceClipToShape`, `setBlendMode`, `setShadow`, `clearShadow`, `translate`,
+  the state stack and transparency layers draw or apply; measuring, fonts and
+  queries answer as usual, and `paintOver` has nothing to do, since the canvas
+  draws in call order. `drawLayer` of a layer whose transform rotates, shears or
+  mirrors it is logged by name, once per component, and draws nothing.
 - Every fill takes the gradient, linear or radial, blend mode included, with the
   normal renderer's rules for stops, placement and degenerate gradients. The
   canvas dithers it, in steps of about a device pixel along its length, and a
@@ -297,7 +297,7 @@ every other component stay on the normal renderer, in their usual order.
 - `setShadow(colour, offset, blur)` makes every call after it cast a shadow, text,
   images and `drawLayer` included, until `clearShadow`, `restoreState` or the end of
   the paint. The offset and blur are in points, y down, and the offset lands on whole
-  device pixels. `drawShadow` is another thing, one box's shadow and nothing else.
+  device pixels. `drawShadow`, below, draws one box's shadow and nothing else.
   - One call casts one shadow, which never falls on another part of the same call. A
     transparency layer casts one as a whole, past its bounds too, and starts with none
     inside.
@@ -312,6 +312,30 @@ every other component stay on the normal renderer, in their usual order.
     clears outside its source (listed above) those cast none, since the layer would
     clear what is around them.
   - A component not painted on a canvas logs it once a process and casts none.
+- `drawShadow` takes the colour or gradient, blend mode and clip in force, and casts
+  no shadow of its own whatever `setShadow` set. It really blurs the box, by a
+  Gaussian cut off at `blurRadius` rounded to a whole device pixel, where the normal
+  renderer shades by the distance from the box's outline. The largest differences,
+  in 8-bit steps of a black shadow on white, away from the pixels the outlines
+  cross:
+
+  | Shadow | Difference |
+  |---|---|
+  | No blur | 0 |
+  | Square corners, blur up to half the box | 9, or 12 inset |
+  | Square corners, a blur of 1 or 2.5 device pixels | 22 |
+  | Rounded corners, blur up to half the box | 26 |
+  | Blur wider than half the box | 23, or 51 inset |
+
+  - Pixels an outline crosses differ by up to 27, or 51 where a sharp square corner
+    falls between pixels, as the canvas takes the exact area.
+  - The box keeps its rounded corners when a spread shrinks the shadow's to square
+    ones, where the normal renderer cuts the shadow to a square box.
+  - In a blend mode that clears outside its source (listed above) a gradient gives
+    the shadow its last colour, or its average where it repeats.
+  - A NaN or infinite part, or an empty box, draws nothing. So does a shadow that
+    needs a blur of some 4,000 device pixels or more over a large area, or reaches
+    too far to cast, which is logged once per component.
 - Edges take the exact area a shape covers of each pixel, so curves, slants and
   anything thinner than a pixel differ slightly from the normal renderer. A
   simple path matches it, but where edges of one path overlap within a pixel
