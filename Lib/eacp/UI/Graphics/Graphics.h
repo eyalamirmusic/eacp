@@ -40,6 +40,12 @@ public:
     // once and drawing stays normal.
     void setBlendMode(BlendMode mode);
 
+    // Every call after this, text and images included, casts a shadow in `colour`
+    // until clearShadow or restoreState. `drawShadow` draws one box's alone. For a
+    // component painted on a canvas; elsewhere logged once, and nothing casts one.
+    void setShadow(const Color& colour, Point offset, float blur = 0.f);
+    void clearShadow();
+
     // Every fill after this takes the gradient until clearGradient or
     // restoreState. Its geometry is read in the space in force at this call.
     void setGradient(const Gradient& gradient);
@@ -77,7 +83,8 @@ public:
 
     void drawLine(Point a, Point b, float thickness = 1.f);
 
-    // In the current colour, never over the box itself.
+    // One box's shadow, in the current colour, never over the box itself. For
+    // whatever is drawn to cast one, see setShadow.
     void drawShadow(const ShadowShape& shadow);
 
     // In the current colour.
@@ -231,6 +238,10 @@ private:
 
     // In a state saved for the layer.
     void openTransparencyLayer(float opacity);
+
+    // As the other, but cut to `bounds` inside the layer, whose shadow lands
+    // outside them.
+    void openShadowedTransparencyLayer(const Rect& bounds, float opacity);
     void popState();
 
     // True on a canvas, after reporting the call by name.

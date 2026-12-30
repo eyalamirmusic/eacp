@@ -41,6 +41,21 @@ void Graphics::setBlendMode(BlendMode mode)
                  "painted on a canvas; drawing goes on in the normal mode");
 }
 
+void Graphics::setShadow(const Color& colour, Point offset, float blur)
+{
+    if (canvas != nullptr)
+        canvas->setShadow(colour, offset, blur);
+    else if (colour.a > 0.f)
+        LOG_ONCE("eacp: Graphics::setShadow is only supported in a component "
+                 "painted on a canvas; drawing goes on without a shadow");
+}
+
+void Graphics::clearShadow()
+{
+    if (canvas != nullptr)
+        canvas->clearShadow();
+}
+
 void Graphics::setColour(const Color& colour)
 {
     state.colour = colour;
@@ -611,9 +626,27 @@ void Graphics::beginTransparencyLayer(const Rect& bounds, float opacity)
     auto isFinite = std::isfinite(bounds.x) && std::isfinite(bounds.y)
                     && std::isfinite(bounds.w) && std::isfinite(bounds.h);
 
+    auto drawsSomething = isFinite && !bounds.isEmpty() && std::isfinite(opacity);
+
     saveState();
+
+    if (drawsSomething && canvas != nullptr && canvas->hasShadow())
+    {
+        openShadowedTransparencyLayer(bounds, opacity);
+        return;
+    }
+
     reduceClipRegion(isFinite ? bounds : Rect {});
     openTransparencyLayer(opacity);
+}
+
+void Graphics::openShadowedTransparencyLayer(const Rect& bounds, float opacity)
+{
+    auto placed = toLocal(bounds);
+
+    layerStarts.add(stack.size());
+    state.clip = state.clip.intersection(placed);
+    canvas->beginTransparencyLayer(placed, std::clamp(opacity, 0.f, 1.f));
 }
 
 void Graphics::openTransparencyLayer(float opacity)

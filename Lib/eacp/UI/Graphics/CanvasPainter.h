@@ -81,6 +81,12 @@ public:
 
     void setBlendMode(BlendMode mode);
 
+    // Every call after this casts one, until clearShadow or restoreState. Not
+    // finite, transparent or too far to cast, it is none.
+    void setShadow(const Color& colour, Point offset, float blur);
+    void clearShadow();
+    bool hasShadow() const;
+
     // Every fill after this takes the gradient in place of its colour, until
     // clearGradient or restoreState. `origin` places it.
     void setGradient(const Gradient& gradient, Point origin);
@@ -101,6 +107,9 @@ public:
     // Between a saveState and its restoreState, which end() adds to a layer left
     // open. `opacity` is from 0 to 1.
     void beginTransparencyLayer(float opacity);
+
+    // Cut to `bounds`, and its shadow only to the clip in force.
+    void beginTransparencyLayer(const Rect& bounds, float opacity);
     void endTransparencyLayer();
 
     // Logs each call once per component.
@@ -118,9 +127,29 @@ private:
 
     struct PlacedGradient;
 
+    struct State
+    {
+        std::shared_ptr<const PlacedGradient> gradient;
+        BlendMode blendMode = BlendMode::normal;
+
+        // In pixels, how far off the canvas a shape can cast onto it: by the
+        // shadow in force, and by those of the open transparency layers.
+        double shadowReach = 0.0;
+        double layersReach = 0.0;
+    };
+
+    // Several canvas operations that cast one shadow, all within `area`. With no
+    // shadow in force it does nothing.
+    struct ShadowGroup;
+
+    void openTransparencyLayer(float opacity);
+
+    // The canvas and what can cast a shadow on it.
+    Canvas::Rect getDrawnArea() const;
+
     bool isDrawable(const CanvasGradient& gradient) const;
 
-    // The part of the canvas a path can cover.
+    // The part of the drawn area a path can cover.
     Canvas::Rect getReach(const Canvas::Path& canvasPath) const;
 
     // Over `area`, which holds everything the clip lets through.
@@ -137,8 +166,8 @@ private:
     Canvas::Rect toCanvas(const Rect& rect) const;
     Canvas::Transform pointsToCanvas() const;
 
-    // Drops those off the canvas.
-    void keepDrawableGlyphs();
+    // Drops those off the drawn area, and returns what the rest can cover.
+    Canvas::Rect keepDrawableGlyphs();
     void drawGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
                     Text::GlyphFormat format,
                     Span<const Text::GlyphMask> masks,
@@ -162,10 +191,10 @@ private:
     Vector<const Layer*> drawnLayers;
     bool outdated = false;
 
-    std::shared_ptr<const PlacedGradient> gradientInForce;
-    Vector<std::shared_ptr<const PlacedGradient>> savedGradients;
+    State state;
+    Vector<State> savedStates;
 
-    // The size of savedGradients as each open transparency layer began.
+    // The size of savedStates as each open transparency layer began.
     Vector<int> layerStarts;
 
     Logging::OnceSet reportedCalls;

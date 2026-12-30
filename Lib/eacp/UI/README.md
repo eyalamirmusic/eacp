@@ -250,8 +250,8 @@ every other component stay on the normal renderer, in their usual order.
 - `setColour`, `setGradient`, `clearGradient`, `fillAll`, `fillRect`,
   `fillRoundedRect`, `drawRect`, `drawRoundedRect`, `drawLine`, `fillPath`,
   `drawText`, `drawImage`, `drawLayer`, `reduceClipRegion`, `reduceClipToShape`,
-  `setBlendMode`, `translate`, the state stack and transparency layers draw or
-  apply; measuring, fonts and queries answer as usual, and `paintOver` has nothing
+  `setBlendMode`, `setShadow`, `clearShadow`, `translate`, the state stack and
+  transparency layers draw or apply; measuring, fonts and queries answer as usual, and `paintOver` has nothing
   to do, since the canvas draws in call order. `drawShadow`, and `drawLayer` of a layer whose transform
   rotates, shears or mirrors it, are logged by name, once per component, and draw
   nothing.
@@ -294,6 +294,24 @@ every other component stay on the normal renderer, in their usual order.
     since and does nothing without a layer, and one left open ends with the paint.
   - A component not painted on a canvas logs it once a process and draws the
     contents directly: the state and the bounds' clip apply, the opacity does not.
+- `setShadow(colour, offset, blur)` makes every call after it cast a shadow, text,
+  images and `drawLayer` included, until `clearShadow`, `restoreState` or the end of
+  the paint. The offset and blur are in points, y down, and the offset lands on whole
+  device pixels. `drawShadow` is another thing, one box's shadow and nothing else.
+  - One call casts one shadow, which never falls on another part of the same call. A
+    transparency layer casts one as a whole, past its bounds too, and starts with none
+    inside.
+  - The shadow lands in the blend mode, and the clip in force cuts it. What is outside
+    the clip or the component still casts into it, except that inside a transparency
+    layer a further clip also applies the ones outside the layer to what casts.
+  - A transparent colour, or an offset or blur that is NaN or infinite, sets none, as
+    does one that reaches over some 260,000 device pixels, those of the open layers
+    added, which is logged once per component. A negative blur is 0.
+  - A gradient, text, a rounded image and a border too thick for its rounded corners
+    are drawn through a layer of their size while a shadow is in force. In a mode that
+    clears outside its source (listed above) those cast none, since the layer would
+    clear what is around them.
+  - A component not painted on a canvas logs it once a process and casts none.
 - Edges take the exact area a shape covers of each pixel, so curves, slants and
   anything thinner than a pixel differ slightly from the normal renderer. A
   simple path matches it, but where edges of one path overlap within a pixel

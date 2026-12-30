@@ -276,6 +276,24 @@ int pointCountOf(Canvas::Verb verb)
 
     return 0;
 }
+
+// Such a mode clears a landing layer's whole area, where a shape in it changes
+// only the pixels it covers.
+bool clearsOutsideItsSource(BlendMode mode)
+{
+    switch (mode)
+    {
+        case BlendMode::copy:
+        case BlendMode::clear:
+        case BlendMode::sourceIn:
+        case BlendMode::sourceOut:
+        case BlendMode::destinationIn:
+        case BlendMode::destinationAtop:
+            return true;
+        default:
+            return false;
+    }
+}
 } // namespace
 
 struct CanvasPainter::PlacedGradient
@@ -286,6 +304,40 @@ struct CanvasPainter::PlacedGradient
     // What fills take instead where the canvas cannot draw the gradient.
     Color flatColour;
     bool isFlat = false;
+};
+
+struct CanvasPainter::ShadowGroup
+{
+    ShadowGroup(CanvasPainter& painter, const Canvas::Rect& area)
+        : canvas(*painter.canvas)
+        , hasShadow(canvas.hasShadow())
+        , isLayer(hasShadow && !clearsOutsideItsSource(painter.state.blendMode))
+    {
+        if (isLayer)
+        {
+            canvas.beginLayer(area);
+        }
+        else if (hasShadow)
+        {
+            canvas.save();
+            canvas.clearShadow();
+        }
+    }
+
+    ~ShadowGroup()
+    {
+        if (isLayer)
+            canvas.endLayer();
+        else if (hasShadow)
+            canvas.restore();
+    }
+
+    ShadowGroup(const ShadowGroup&) = delete;
+    ShadowGroup& operator=(const ShadowGroup&) = delete;
+
+    CanvasGPU::ComputeColorCanvas& canvas;
+    bool hasShadow;
+    bool isLayer;
 };
 
 CanvasPainter::CanvasPainter(Component& owner)
@@ -375,9 +427,9 @@ void CanvasPainter::begin(const Rect& bounds,
 
 void CanvasPainter::end()
 {
-    while (!savedGradients.empty())
+    while (!savedStates.empty())
     {
-        if (!layerStarts.empty() && layerStarts.back() == savedGradients.size())
+        if (!layerStarts.empty() && layerStarts.back() == savedStates.size())
             endTransparencyLayer();
 
         restoreState();
@@ -433,31 +485,41 @@ void CanvasPainter::fill(const Canvas::Path& canvasPath,
                          const Color& colour,
                          Canvas::FillRule rule)
 {
-    if (gradientInForce == nullptr || gradientInForce->isFlat)
+    if (state.gradient == nullptr || state.gradient->isFlat)
     {
         setFlatColour(colour);
         canvas->fill(canvasPath, rule);
         return;
     }
 
+    auto reach = getReach(canvasPath);
+    auto group = ShadowGroup {*this, reach};
     canvas->save();
     canvas->clip(canvasPath, rule);
-    drawGradient(getReach(canvasPath));
+    drawGradient(reach);
     canvas->restore();
+}
+
+Canvas::Rect CanvasPainter::getDrawnArea() const
+{
+    auto reach = state.shadowReach + state.layersReach;
+
+    return {-reach, -reach, canvasWidth + reach * 2.0, canvasHeight + reach * 2.0};
 }
 
 Canvas::Rect CanvasPainter::getReach(const Canvas::Path& canvasPath) const
 {
-    auto whole =
-        Canvas::Rect {0.0, 0.0, (double) canvasWidth, (double) canvasHeight};
+    auto whole = getDrawnArea();
 
     if (!Canvas::isFinite(canvasPath))
         return whole;
 
-    auto left = whole.width;
-    auto bottom = whole.height;
-    auto right = 0.0;
-    auto top = 0.0;
+    auto wholeRight = whole.x + whole.width;
+    auto wholeTop = whole.y + whole.height;
+    auto left = wholeRight;
+    auto bottom = wholeTop;
+    auto right = whole.x;
+    auto top = whole.y;
 
     for (const auto& element: canvasPath.getElements())
     {
@@ -471,19 +533,19 @@ Canvas::Rect CanvasPainter::getReach(const Canvas::Path& canvasPath) const
         }
     }
 
-    left = std::max(left, 0.0);
-    bottom = std::max(bottom, 0.0);
+    left = std::max(left, whole.x);
+    bottom = std::max(bottom, whole.y);
 
     return {left,
             bottom,
-            std::max(0.0, std::min(right, whole.width) - left),
-            std::max(0.0, std::min(top, whole.height) - bottom)};
+            std::max(0.0, std::min(right, wholeRight) - left),
+            std::max(0.0, std::min(top, wholeTop) - bottom)};
 }
 
 void CanvasPainter::setFlatColour(const Color& colour)
 {
     const auto& ink =
-        gradientInForce == nullptr ? colour : gradientInForce->flatColour;
+        state.gradient == nullptr ? colour : state.gradient->flatColour;
     canvas->setFillColor(ink.r, ink.g, ink.b, ink.a);
 }
 
@@ -519,12 +581,12 @@ void CanvasPainter::setGradient(const Gradient& gradient, Point origin)
     if (!canDraw)
         reportFlatGradient();
 
-    gradientInForce = std::make_shared<const PlacedGradient>(placed);
+    state.gradient = std::make_shared<const PlacedGradient>(placed);
 }
 
 void CanvasPainter::clearGradient()
 {
-    gradientInForce.reset();
+    state.gradient.reset();
 }
 
 // Whether the canvas takes its length and position: it draws nothing for one too
@@ -588,7 +650,7 @@ void CanvasPainter::drawGradient(const Canvas::Rect& area)
     if (!(area.width > 0.0) || !(area.height > 0.0))
         return;
 
-    const auto& [gradient, repeated, flatColour, isFlat] = *gradientInForce;
+    const auto& [gradient, repeated, flatColour, isFlat] = *state.gradient;
     auto isDrawn = false;
 
     if (!repeated.has_value())
@@ -600,7 +662,7 @@ void CanvasPainter::drawGradient(const Canvas::Rect& area)
         return;
 
     setFlatColour(flatColour);
-    canvas->fillRect({0.0, 0.0, (double) canvasWidth, (double) canvasHeight});
+    canvas->fillRect(getDrawnArea());
 
     const auto& map = gradient.toCanvas;
     auto reach = gradient.radius
@@ -638,7 +700,7 @@ float CanvasPainter::drawText(Text::TextRenderer& text,
 
     glyphs.clear();
     auto advance = text.layoutInto(glyphs, textToDraw, baselineLeft, font);
-    keepDrawableGlyphs();
+    auto group = ShadowGroup {*this, keepDrawableGlyphs()};
 
     auto drawRun = [&](const std::shared_ptr<const GPU::Texture>& atlas,
                        Text::GlyphFormat format,
@@ -650,29 +712,49 @@ float CanvasPainter::drawText(Text::TextRenderer& text,
     return advance;
 }
 
-void CanvasPainter::keepDrawableGlyphs()
+Canvas::Rect CanvasPainter::keepDrawableGlyphs()
 {
     // A snapped glyph's distance from its layout, and more.
-    constexpr auto reach = 2.f;
+    constexpr auto snap = 2.f;
 
     auto kept = 0;
+    auto reach = snap + (float) (state.shadowReach + state.layersReach);
     auto width = (float) canvasWidth;
     auto height = (float) canvasHeight;
+    auto leftmost = width + reach;
+    auto topmost = height + reach;
+    auto rightmost = -reach;
+    auto lowest = -reach;
 
     for (const auto& glyph: glyphs)
     {
         const auto& area = glyph.destination;
         auto left = area.x * scale + phase.x;
         auto top = area.y * scale + phase.y;
-        auto isOnCanvas = left < width + reach && top < height + reach
-                          && left + area.w * scale > -reach
-                          && top + area.h * scale > -reach;
+        auto right = left + area.w * scale;
+        auto bottom = top + area.h * scale;
+        auto isInReach = left < width + reach && top < height + reach
+                         && right > -reach && bottom > -reach;
 
-        if (isOnCanvas)
-            glyphs[kept++] = glyph;
+        if (!isInReach)
+            continue;
+
+        leftmost = std::min(leftmost, left);
+        topmost = std::min(topmost, top);
+        rightmost = std::max(rightmost, right);
+        lowest = std::max(lowest, bottom);
+        glyphs[kept++] = glyph;
     }
 
     glyphs.resize(kept);
+
+    if (kept == 0)
+        return {};
+
+    return {leftmost - snap,
+            canvasHeight - lowest - snap,
+            rightmost - leftmost + snap * 2.f,
+            lowest - topmost + snap * 2.f};
 }
 
 void CanvasPainter::drawGlyphs(const std::shared_ptr<const GPU::Texture>& atlas,
@@ -730,16 +812,20 @@ void CanvasPainter::drawImage(const ImageRef& image,
         .tint = {tint.r, tint.g, tint.b, tint.a * opacity},
         .mix = {mix.r, mix.g, mix.b, mix.a}};
 
+    auto isDrawn = false;
+
     if (corners.isRounded())
     {
+        auto group = ShadowGroup {*this, toCanvas(destination)};
         canvas->save();
         reduceClip(corners);
-    }
-
-    auto isDrawn = canvas->drawSampled(image->texture, sampled);
-
-    if (corners.isRounded())
+        isDrawn = canvas->drawSampled(image->texture, sampled);
         canvas->restore();
+    }
+    else
+    {
+        isDrawn = canvas->drawSampled(image->texture, sampled);
+    }
 
     if (isDrawn)
         texturesInUse.addIfNotThere({image, &image->texture});
@@ -788,8 +874,58 @@ void CanvasPainter::drawLayer(const Layer& drawn, const Rect& destination)
 
 void CanvasPainter::setBlendMode(BlendMode mode)
 {
+    state.blendMode = mode;
+
     if (canvas.has_value())
         canvas->setBlendMode((Canvas::BlendMode) mode);
+}
+
+void CanvasPainter::setShadow(const Color& colour, Point offset, float blur)
+{
+    clearShadow();
+
+    auto isFinite =
+        std::isfinite(offset.x) && std::isfinite(offset.y) && std::isfinite(blur);
+
+    if (!canvas.has_value() || !isFinite || !(colour.a > 0.f))
+        return;
+
+    // What the canvas rounds away, each for the offset and the blur.
+    constexpr auto rounding = 2.0;
+
+    auto right = (double) offset.x * scale;
+    auto down = (double) offset.y * scale;
+    auto blurInPixels = std::max(0.0, (double) blur * scale);
+    auto reach = std::ceil(std::max(std::abs(right), std::abs(down)))
+                 + std::ceil(blurInPixels) + rounding;
+    auto widest =
+        std::max(canvasWidth, canvasHeight) + (state.layersReach + reach) * 2.0;
+
+    if (widest > CanvasGPU::ComputeCanvas::largestWidth)
+    {
+        if (reportedCalls.claim("a far shadow"))
+            LOG("eacp: Graphics::setShadow with an offset and blur too large to "
+                "cast sets no shadow in a component painted on a canvas");
+
+        return;
+    }
+
+    state.shadowReach = reach;
+    canvas->setShadow(
+        {right, -down}, blurInPixels, colour.r, colour.g, colour.b, colour.a);
+}
+
+void CanvasPainter::clearShadow()
+{
+    state.shadowReach = 0.0;
+
+    if (canvas.has_value())
+        canvas->clearShadow();
+}
+
+bool CanvasPainter::hasShadow() const
+{
+    return canvas.has_value() && canvas->hasShadow();
 }
 
 void CanvasPainter::fillRoundedRect(const RoundedRect& shape, const Color& colour)
@@ -837,6 +973,7 @@ void CanvasPainter::drawBorder(const RoundedRect& shape,
                   shape.rect.h + pixel * 2.0});
     addRoundedRect(path, hole.rect, hole.corners);
 
+    auto group = ShadowGroup {*this, toCanvas(shape.rect)};
     saveState();
     reduceClip(shape);
     fill(Canvas::transformed(path, pointsToCanvas()), colour);
@@ -938,7 +1075,7 @@ void CanvasPainter::fillRect(const Rect& rect, const Color& colour)
     if (!canvas.has_value() || !hasArea)
         return;
 
-    if (gradientInForce != nullptr)
+    if (state.gradient != nullptr)
     {
         auto path = Canvas::Path {};
         path.addRect(toCanvas(rect));
@@ -952,7 +1089,7 @@ void CanvasPainter::fillRect(const Rect& rect, const Color& colour)
 
 void CanvasPainter::saveState()
 {
-    savedGradients.add(gradientInForce);
+    savedStates.add(state);
 
     if (canvas.has_value())
         canvas->save();
@@ -960,8 +1097,8 @@ void CanvasPainter::saveState()
 
 void CanvasPainter::restoreState()
 {
-    gradientInForce = savedGradients.back();
-    savedGradients.erase(savedGradients.end() - 1);
+    state = savedStates.back();
+    savedStates.erase(savedStates.end() - 1);
 
     if (canvas.has_value())
         canvas->restore();
@@ -969,13 +1106,32 @@ void CanvasPainter::restoreState()
 
 void CanvasPainter::beginTransparencyLayer(float opacity)
 {
-    layerStarts.add(savedGradients.size());
+    openTransparencyLayer(opacity);
+
+    if (canvas.has_value())
+        canvas->beginLayer();
+}
+
+void CanvasPainter::beginTransparencyLayer(const Rect& bounds, float opacity)
+{
+    openTransparencyLayer(opacity);
 
     if (!canvas.has_value())
         return;
 
-    canvas->setAlpha(opacity);
-    canvas->beginLayer();
+    canvas->beginLayer(toCanvas(bounds));
+    reduceClip(bounds);
+}
+
+void CanvasPainter::openTransparencyLayer(float opacity)
+{
+    layerStarts.add(savedStates.size());
+    state.layersReach += state.shadowReach;
+    state.shadowReach = 0.0;
+    state.blendMode = BlendMode::normal;
+
+    if (canvas.has_value())
+        canvas->setAlpha(opacity);
 }
 
 void CanvasPainter::endTransparencyLayer()
