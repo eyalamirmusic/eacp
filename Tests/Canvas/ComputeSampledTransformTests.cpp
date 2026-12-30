@@ -256,8 +256,9 @@ auto tQuarterTurns =
     if (!canDraw("Canvas/Compute/quick/deviceSampledQuarterTurns"))
         return;
 
-    // It rounds a filtered texel to 8 bits after each axis, so their order shows.
-    auto limit = Testing::isOnLlvmpipe() ? 2.0 : 0.0;
+    // The order of the axes shows: llvmpipe rounds a filtered texel to 8 bits after
+    // each, and WARP's sample moves by a hair, which can tip its rounding to a byte.
+    auto limit = Testing::isOnLlvmpipe() ? 2.0 : Testing::isOnWarp() ? 1.0 : 0.0;
     auto picture = makePicture(48, 36, true);
     auto page = textureOf(picture);
 
@@ -837,6 +838,26 @@ auto tClipKept = nano::test("Canvas/Compute/quick/deviceSampledKeepsClip") = []
     auto before = bytesOf(canvas.getBitmap());
     nano::check(canvas.drawSampled(page, placed({0, 0, 48, 36}, {0, 0, 0, 0}, {})));
     nano::check(before == bytesOf(canvas.getBitmap()));
+};
+
+auto tCutByClip = nano::test("Canvas/Compute/quick/deviceSampledCutByClip") = []
+{
+    if (!canDraw("Canvas/Compute/quick/deviceSampledCutByClip"))
+        return;
+
+    auto page = textureOf(makePicture(48, 36, true));
+
+    for (const auto& [name, transform]: makeMaps())
+    {
+        auto image = placed({6, 5, 30, 24}, mappedRect, transform);
+        auto expected = drawOn(page, image);
+
+        auto canvas = ComputeColorCanvas {width, height, Backend::device};
+        canvas.clip(outlineOf(cornersOf(mappedRect, transform)));
+        image.hasSmoothEdges = false;
+        nano::check(canvas.drawSampled(page, image));
+        nano::check(bytesOf(canvas.getBitmap()) == expected, name);
+    }
 };
 
 auto tBatches = nano::test("Canvas/Compute/quick/deviceSampledTransformBatch") = []

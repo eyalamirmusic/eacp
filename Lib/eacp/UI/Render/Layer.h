@@ -114,6 +114,9 @@ private:
     // In texels.
     Rect getContentArea() const;
 
+    // In points from the layer's top left, once rendered.
+    Rect getContentBounds() const;
+
     bool ensureTexture(float scale, Point phase = {});
 
     // `transform` is about the top left of `content`.

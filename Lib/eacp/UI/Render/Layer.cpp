@@ -365,19 +365,26 @@ Rect Layer::placeOnPixels(const Rect& destination, float pixelScale) const
     if (renderedScale <= 0.f || pixelScale <= 0.f)
         return destination;
 
-    auto width = (float) contentWidth / renderedScale;
-    auto height = (float) contentHeight / renderedScale;
+    auto contentBounds = getContentBounds();
 
     if (isResampled())
-        return {destination.x - renderedPhase.x / renderedScale,
-                destination.y - renderedPhase.y / renderedScale,
-                width,
-                height};
+        return {destination.x + contentBounds.x,
+                destination.y + contentBounds.y,
+                contentBounds.w,
+                contentBounds.h};
 
     auto left = std::round(destination.x * pixelScale - renderedPhase.x);
     auto top = std::round(destination.y * pixelScale - renderedPhase.y);
 
-    return {left / pixelScale, top / pixelScale, width, height};
+    return {left / pixelScale, top / pixelScale, contentBounds.w, contentBounds.h};
+}
+
+Rect Layer::getContentBounds() const
+{
+    return {-renderedPhase.x / renderedScale,
+            -renderedPhase.y / renderedScale,
+            (float) contentWidth / renderedScale,
+            (float) contentHeight / renderedScale};
 }
 
 Layer::Placement Layer::getPlacement(const Rect& destination, float pixelScale) const

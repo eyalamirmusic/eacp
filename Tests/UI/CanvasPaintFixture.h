@@ -17,6 +17,7 @@ using namespace eacp;
 using namespace eacp::UI;
 using Testing::isOnLlvmpipe;
 using Testing::isOnSwiftShader;
+using Testing::isOnWarp;
 
 using Draw = std::function<void(UI::Graphics&)>;
 

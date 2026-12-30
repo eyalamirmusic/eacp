@@ -253,9 +253,7 @@ every other component stay on the normal renderer, in their usual order.
   `reduceClipToShape`, `setBlendMode`, `setShadow`, `clearShadow`, `translate`,
   `addTransform`, `rotate`, `scale`, the state stack and transparency layers draw or
   apply; measuring, fonts and queries answer as usual, and `paintOver` has nothing to
-  do, since the canvas draws in call order. `drawLayer` of a layer whose transform
-  rotates, shears or mirrors it is logged by name, once per component, and draws
-  nothing.
+  do, since the canvas draws in call order.
 - `addTransform` places everything after it by a `GPUWidgets::AffineTransform`, in
   the current space, until `restoreState`; `rotate(radians, centre)` turns clockwise
   on screen, and `scale(x, y)` mirrors by a negative factor. `translate(10, 0);
@@ -273,9 +271,15 @@ every other component stay on the normal renderer, in their usual order.
   - `setShadow`'s offset and blur stay in the component's points, as CoreGraphics
     keeps them. `drawShadow`'s box, spread and offset are transformed, and its blur
     takes the square root of the area scale: a non-uniform scale does not stretch it.
-  - `drawText`, `drawImage` and `drawLayer` draw nothing under more than a
-    translation, logged by name once per component; `drawText` still returns its
-    advance.
+  - Images and layers are transformed whole, source rectangle, rounded corners and a
+    layer's own transform included. While their sides stay along the axes (scales,
+    mirrors and quarter turns) they cover whole pixels, those whose centres they hold,
+    as untransformed. At any other angle their edges are smooth, by exact area as a
+    `fillRect`'s, and an image's rounded corners give it one edge, a
+    `fillRoundedRect`'s. A layer is not moved onto whole pixels first, so one that
+    lands on a fraction of a pixel is filtered.
+  - `drawText` draws nothing under more than a translation, logged by name once per
+    component, and still returns its advance.
   - A transform with no inverse, with a NaN or infinite part, or that together with
     those before it scales by over 1e30 either way empties the clip, so nothing is
     drawn until `restoreState`.
@@ -388,8 +392,9 @@ every other component stay on the normal renderer, in their usual order.
   multisampling. Its rounded corners cut as a rounded clip does, by exact area. A
   rectangle or colour with a NaN or infinite part draws nothing.
 - A layer is drawn as its texture, opacity and transform are when `paint` runs,
-  in the blend mode in force, on the pixels the normal renderer gives it. When the
-  layer renders again, changes its opacity, transform or opaqueness, or is
+  in the blend mode in force, on the pixels the normal renderer gives it; one whose
+  own transform turns or shears it has smooth edges instead (above). When the layer
+  renders again, changes its opacity, transform or opaqueness, or is
   deleted, every component whose last `paint` drew it is painted again in the
   frame that shows the change, a `GPUComponent`'s new frame included. A change made
   from inside a `paint` in step 3 shows on the next frame. A paint ahead of the

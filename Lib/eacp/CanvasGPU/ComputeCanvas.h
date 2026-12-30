@@ -56,7 +56,8 @@ enum class TexelAlpha
 // sides stay along the axes, quarter turns and mirrors included, the image fills whole
 // pixels, those whose centres it holds, and may mix in the texels just outside `source`.
 // At any other angle its edges are smooth, each pixel by the area covered, and sampling
-// stays half a texel within `source`.
+// stays half a texel within `source`. Without `hasSmoothEdges` it then fills the box
+// around it, its outermost texels carried on, for a clip to cut.
 struct SampledImage
 {
     Canvas::Rect source;
@@ -65,6 +66,7 @@ struct SampledImage
     Array<float, 4> mix {0.f, 0.f, 0.f, 0.f};
     TexelAlpha texelAlpha = TexelAlpha::straight;
     Canvas::Transform transform {};
+    bool hasSmoothEdges = true;
 };
 
 enum class Backend

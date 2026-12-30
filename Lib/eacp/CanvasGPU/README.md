@@ -373,6 +373,9 @@ if (!canvas.drawSampled(photo, image))
   the axes, mirrors and quarter turns included and slants under 1/1024 pixel left out,
   the rule above holds. At any other angle the edges are smooth, with the coverage a
   `fill` of the outline has.
+- With `hasSmoothEdges` off, an image at such an angle has no edges of its own: it fills
+  the box around it, carrying on its outermost texels. Clip to a shape within the image,
+  which then has the one edge, where a clip along a smooth edge would fade it twice.
 - The mip level is `log2` of the texels a pixel steps over along the axis that steps
   farther, from 0 to the last level the texture has, and is mixed between two levels.
 - `tint` multiplies each texel, alpha included, then `mix` pulls its colour towards its

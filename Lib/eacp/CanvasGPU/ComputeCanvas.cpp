@@ -3110,7 +3110,8 @@ PixelSampling samplingOf(const SampledImage& image,
                          const GPU::Texture& texture,
                          const PixelBox& drawn)
 {
-    const auto& [source, destination, tint, mix, texelAlpha, transform] = image;
+    const auto& [source, destination, tint, mix, texelAlpha, transform, isSmooth] =
+        image;
     auto acrossStep = source.width / destination.width;
     auto downStep = source.height / destination.height;
     auto left = source.x + (drawn.left + 0.5 - destination.x) * acrossStep;
@@ -3195,7 +3196,8 @@ bool isQuarterTurn(const ImageQuad& quad)
 SampledImage uprightImage(const SampledImage& image, const ImageQuad& quad)
 {
     auto upright = image;
-    auto& [source, destination, tint, mix, texelAlpha, transform] = upright;
+    auto& [source, destination, tint, mix, texelAlpha, transform, isSmooth] =
+        upright;
     destination = {quad.corner.x, quad.corner.y, quad.across.x, quad.down.y};
     transform = {};
 
@@ -3453,6 +3455,12 @@ void ComputeCanvas::drawSampledQuad(const GPU::Texture& texture,
 
     if (touched == PixelBox {} || !sharesOf(quad))
         return;
+
+    if (!image.hasSmoothEdges)
+    {
+        paintWithin(touched);
+        return;
+    }
 
     save();
     clipRows(outlineOf(quad, height), FillRule::nonZero, touched);
@@ -4839,7 +4847,8 @@ namespace
 bool showsAnything(const SampledImage& image)
 {
     auto isFiniteValue = [](float value) { return std::isfinite(value); };
-    const auto& [source, destination, tint, mix, texelAlpha, transform] = image;
+    const auto& [source, destination, tint, mix, texelAlpha, transform, isSmooth] =
+        image;
 
     return isFinite(source) && isFinite(destination) && isFinite(transform)
            && std::all_of(tint.begin(), tint.end(), isFiniteValue)
@@ -4853,7 +4862,8 @@ std::optional<MaskPlacement> wholeTexels(const SampledImage& image,
 {
     constexpr auto farthest = 1e9;
     constexpr auto unchanged = Array<float, 4> {1.f, 1.f, 1.f, 1.f};
-    const auto& [source, destination, tint, mix, texelAlpha, transform] = image;
+    const auto& [source, destination, tint, mix, texelAlpha, transform, isSmooth] =
+        image;
 
     auto isWhole = [](double value)
     { return std::abs(value) <= farthest && value == std::floor(value); };

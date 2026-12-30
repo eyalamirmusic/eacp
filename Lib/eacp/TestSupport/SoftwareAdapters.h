@@ -27,4 +27,13 @@ inline bool isOnLlvmpipe()
 {
     return isOnAdapter("llvmpipe");
 }
+
+// Direct3D's software renderer. It filters with weights in steps of 1/256, cut down
+// along u where the width is a power of two and along v where both sides are, and
+// rounded to the nearest elsewhere: a texture and its transpose can differ by a step.
+// Even where they agree, the order of the axes moves a sample by up to 1/128 of a level.
+inline bool isOnWarp()
+{
+    return isOnAdapter("basic render driver");
+}
 } // namespace eacp::Testing

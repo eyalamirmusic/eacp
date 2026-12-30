@@ -4,6 +4,8 @@
 #include "../Render/CanvasMask.h"
 #include "RepeatedGradient.h"
 
+#include <eacp/Canvas/Flatten.h>
+
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
@@ -317,6 +319,19 @@ Canvas::Transform withExactQuarterTurn(const Canvas::Transform& transform)
         exact.b = exact.c = 0.0;
 
     return exact;
+}
+
+bool keepsSidesAlongAxes(const Canvas::Transform& transform)
+{
+    return (transform.b == 0.0 && transform.c == 0.0)
+           || (transform.a == 0.0 && transform.d == 0.0);
+}
+
+// Neither rotated, sheared nor mirrored.
+bool isUpright(const GPUWidgets::AffineTransform& transform)
+{
+    return transform.b == 0.f && transform.c == 0.f && transform.a >= 0.f
+           && transform.d >= 0.f;
 }
 
 // The part of a convex outline where `distance`, which is linear, is not negative.
@@ -962,6 +977,39 @@ Canvas::Transform CanvasPainter::pointsToCanvas() const
     return isTransformed() ? untransformed.after(*state.transform) : untransformed;
 }
 
+Canvas::Transform CanvasPainter::pointsToPixels() const
+{
+    auto untransformed =
+        Canvas::Transform {scale, 0.0, 0.0, scale, phase.x, phase.y};
+
+    return isTransformed() ? untransformed.after(*state.transform) : untransformed;
+}
+
+Canvas::Path CanvasPainter::toCanvasWithin(const RoundedRect& shape,
+                                           const Rect& area) const
+{
+    auto toCanvas = pointsToCanvas();
+    auto path = Canvas::Path {};
+
+    for (const auto& outline:
+         Canvas::flatten(Canvas::transformed(pathOf(shape), toCanvas)))
+    {
+        auto part = cutTo(outline, toCanvasRect(area), toCanvas);
+
+        for (auto i = 0; i < part.size(); ++i)
+        {
+            if (i == 0)
+                path.moveTo(part[i]);
+            else
+                path.lineTo(part[i]);
+        }
+
+        path.close();
+    }
+
+    return path;
+}
+
 Canvas::Path CanvasPainter::toCanvas(const PathShape& shape, Point origin) const
 {
     auto placed = pointsToCanvas().after(translation(origin));
@@ -1287,7 +1335,7 @@ void CanvasPainter::drawImage(const ImageRef& image,
                               const RoundedRect& corners,
                               const ImageStyle& style)
 {
-    if (!canvas.has_value() || isRefusedUnderTransform("drawImage"))
+    if (!canvas.has_value())
         return;
 
     const auto& [tint, mix, opacity] = style;
@@ -1298,15 +1346,30 @@ void CanvasPainter::drawImage(const ImageRef& image,
                         (double) destination.w * scale,
                         (double) destination.h * scale},
         .tint = {tint.r, tint.g, tint.b, tint.a * opacity},
-        .mix = {mix.r, mix.g, mix.b, mix.a}};
+        .mix = {mix.r, mix.g, mix.b, mix.a},
+        .texelAlpha = CanvasGPU::TexelAlpha::straight,
+        .transform = {},
+        .hasSmoothEdges = true};
+
+    if (isTransformed())
+    {
+        sampled.destination = toCanvasRect(destination);
+        sampled.transform = pointsToPixels();
+    }
 
     auto isDrawn = false;
 
     if (corners.isRounded())
     {
+        auto isAlongAxes = !isTransformed() || keepsSidesAlongAxes(*state.transform);
+        auto cut = isAlongAxes
+                       ? Canvas::transformed(pathOf(corners), pointsToCanvas())
+                       : toCanvasWithin(corners, destination);
+        sampled.hasSmoothEdges = isAlongAxes;
+
         auto group = ShadowGroup {*this, toCanvas(destination)};
         canvas->save();
-        reduceClip(corners);
+        canvas->clip(cut);
         isDrawn = canvas->drawSampled(image->texture, sampled);
         canvas->restore();
     }
@@ -1323,9 +1386,6 @@ void CanvasPainter::drawImage(const ImageRef& image,
 
 void CanvasPainter::drawLayer(const Layer& drawn, const Rect& destination)
 {
-    if (isRefusedUnderTransform("drawLayer"))
-        return;
-
     if (drawnLayers.addIfNotThere(&drawn))
         drawn.drawnBy.add(this);
 
@@ -1333,29 +1393,35 @@ void CanvasPainter::drawLayer(const Layer& drawn, const Rect& destination)
         || destination.h <= 0.f || drawn.getOpacity() <= 0.f)
         return;
 
-    auto onCanvas = Rect {destination.x + phase.x / scale,
-                          destination.y + phase.y / scale,
-                          destination.w,
-                          destination.h};
-    auto [content, transform] = drawn.getPlacement(onCanvas, scale);
-    auto isUpright = transform.b == 0.f && transform.c == 0.f && transform.a >= 0.f
-                     && transform.d >= 0.f;
-
-    if (!isUpright)
-    {
-        reportUnsupported("drawLayer of a rotated, sheared or mirrored layer");
-        return;
-    }
-
     auto sampled = CanvasGPU::SampledImage {
         .source = toCanvasRect(drawn.getContentArea()),
-        .destination = {((double) content.x + transform.tx) * scale,
-                        ((double) content.y + transform.ty) * scale,
-                        (double) content.w * transform.a * scale,
-                        (double) content.h * transform.d * scale},
+        .destination = {},
         .tint = {1.f, 1.f, 1.f, drawn.getOpacity()},
+        .mix = {0.f, 0.f, 0.f, 0.f},
         .texelAlpha = drawn.opaque ? CanvasGPU::TexelAlpha::opaque
-                                   : CanvasGPU::TexelAlpha::premultiplied};
+                                   : CanvasGPU::TexelAlpha::premultiplied,
+        .transform = {},
+        .hasSmoothEdges = true};
+
+    if (!isTransformed() && isUpright(drawn.getTransform()))
+    {
+        auto onCanvas = Rect {destination.x + phase.x / scale,
+                              destination.y + phase.y / scale,
+                              destination.w,
+                              destination.h};
+        auto [content, transform] = drawn.getPlacement(onCanvas, scale);
+        sampled.destination = {((double) content.x + transform.tx) * scale,
+                               ((double) content.y + transform.ty) * scale,
+                               (double) content.w * transform.a * scale,
+                               (double) content.h * transform.d * scale};
+    }
+    else
+    {
+        sampled.destination = toCanvasRect(drawn.getContentBounds());
+        sampled.transform = pointsToPixels()
+                                .after(translation({destination.x, destination.y}))
+                                .after(toCanvasTransform(drawn.getTransform()));
+    }
 
     if (canvas->drawSampled(*drawn.texture, sampled))
         texturesInUse.addIfNotThere(drawn.texture);
@@ -1511,14 +1577,11 @@ void CanvasPainter::drawShadow(const ShadowShape& shadow, const Color& colour)
         || !(shadow.box.h > 0.f))
         return;
 
-    auto toPixels = Canvas::Transform {scale, 0.0, 0.0, scale, phase.x, phase.y};
+    auto toPixels = pointsToPixels();
     auto blurScale = (double) scale;
 
     if (isTransformed())
-    {
-        toPixels = toPixels.after(*state.transform);
         blurScale *= std::sqrt(std::abs(determinantOf(*state.transform)));
-    }
 
     auto inPixels = [&](const RoundedRect& shape)
     {

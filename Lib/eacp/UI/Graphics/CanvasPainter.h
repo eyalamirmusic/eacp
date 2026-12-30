@@ -79,8 +79,7 @@ public:
                    const RoundedRect& corners,
                    const ImageStyle& style);
 
-    // As the texture holds it now. One that is rotated, sheared or mirrored is
-    // refused.
+    // As the texture holds it now.
     void drawLayer(const Layer& drawn, const Rect& destination);
 
     void setBlendMode(BlendMode mode);
@@ -201,6 +200,12 @@ private:
     Canvas::Rect toCanvas(const Rect& rect) const;
     Canvas::Path toCanvasOutline(const Rect& rect) const;
     Canvas::Transform pointsToCanvas() const;
+
+    // The same with y down, as sampled images take it.
+    Canvas::Transform pointsToPixels() const;
+
+    // The part of a rounded shape within `area`.
+    Canvas::Path toCanvasWithin(const RoundedRect& shape, const Rect& area) const;
 
     // Under a transform only.
     void narrowClipOutline(const Rect& rect);

@@ -1,10 +1,9 @@
 #include "CanvasPaintFixture.h"
 
-#include <eacp/TestSupport/LogCapture.h>
-
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 
@@ -64,6 +63,16 @@ void paintOpaque(UI::Graphics& g)
     paintPatches(g);
 }
 
+// From the top left of `area`.
+Draw paintFrom(const Rect& area, const Draw& paint)
+{
+    return [=](UI::Graphics& g)
+    {
+        g.translate(area.x, area.y);
+        paint(g);
+    };
+}
+
 // A component of a host with layers of its own, the later one free to draw the
 // earlier.
 struct Scene
@@ -115,6 +124,105 @@ void checkScene(std::string_view name,
             renderScene(setUp, scale, true),
             Strings::concat(name, " at scale ", std::to_string((int) scale)),
             allowed);
+}
+
+// A layer with a transform of its own, drawn under the painter's.
+struct Slanted
+{
+    Rect bounds;
+    AffineTransform own;
+    AffineTransform painters;
+    float opacity = 1.f;
+    bool isCovered = false;
+};
+
+// The normal renderer has no transform of the painter's, so there the layer takes both.
+eacp::Graphics::Image renderSlanted(const Slanted& slanted,
+                                    const Draw& paint,
+                                    float opacity,
+                                    float scale,
+                                    bool onCanvas)
+{
+    const auto& [bounds, own, painters, fade, isCovered] = slanted;
+    auto both = own.then(AffineTransform::translation(bounds.x, bounds.y))
+                    .then(painters)
+                    .then(AffineTransform::translation(-bounds.x, -bounds.y));
+
+    auto setUp = [&](Scene& s)
+    {
+        s.layer.setBounds(bounds);
+        s.layer.onPaint = paint;
+        s.layer.setOpacity(opacity);
+        s.layer.setTransform(onCanvas ? own : both);
+
+        if (onCanvas)
+            s.content().draw = [&](UI::Graphics& g)
+            {
+                g.addTransform(painters);
+                g.drawLayer(s.layer);
+            };
+    };
+
+    return renderScene(setUp, scale, onCanvas);
+}
+
+// Leaves out the pixels an edge of the layer crosses and those beside them: only the
+// canvas smooths them, and it keeps to the texels of the layer there.
+void checkInside(std::string_view name, const Slanted& slanted)
+{
+    auto fillBlack = [](UI::Graphics& g) { g.fillAll(Color::black()); };
+    auto paint =
+        paintFrom(slanted.bounds, slanted.isCovered ? paintOpaque : paintPatches);
+
+    for (auto scale: {1.f, 2.f})
+    {
+        auto render = [&](const Draw& content, float opacity, bool onCanvas)
+        { return renderSlanted(slanted, content, opacity, scale, onCanvas); };
+
+        auto expected = render(paint, slanted.opacity, false);
+        auto actual = render(paint, slanted.opacity, true);
+        auto expectedShape = render(fillBlack, 1.f, false);
+        auto actualShape = render(fillBlack, 1.f, true);
+
+        auto isInside = [&](int x, int y)
+        {
+            for (auto down: {-1, 0, 1})
+                for (auto across: {-1, 0, 1})
+                    if (expectedShape.at(x + across, y + down).r > 0.f
+                        || actualShape.at(x + across, y + down).r > 0.f)
+                        return false;
+
+            return true;
+        };
+
+        auto inside = 0;
+        auto largest = 0;
+
+        for (auto y = 1; y < expected.height() - 1; ++y)
+        {
+            for (auto x = 1; x < expected.width() - 1; ++x)
+            {
+                if (!isInside(x, y))
+                    continue;
+
+                auto p = expected.at(x, y);
+                auto q = actual.at(x, y);
+                ++inside;
+
+                for (auto difference: {p.r - q.r, p.g - q.g, p.b - q.b})
+                    largest = std::max(
+                        largest, (int) std::lround(std::abs(difference) * 255.f));
+            }
+        }
+
+        auto allowed =
+            isOnSwiftShader() ? swiftShaderTransformTolerance : layerTolerance;
+        auto where =
+            Strings::concat(name, " at scale ", std::to_string((int) scale));
+        check(inside > 300, Strings::concat(where, " shows"));
+        check(largest <= allowed,
+              Strings::concat(where, " differs by ", std::to_string(largest)));
+    }
 }
 
 struct Wash final : GPU::ShaderProgram
@@ -346,32 +454,56 @@ auto tTransforms = test("CanvasLayer/movedAndScaledLayersLookTheSame") = []
     }
 };
 
-auto tRefused = test("CanvasLayer/turnedLayersAreRefusedByName") = []
+auto tTurns = test("CanvasLayer/quarterTurnedAndMirroredLayersLookTheSame") = []
 {
     if (!hasDevice())
         return;
 
-    auto turns = Vector<AffineTransform> {};
-    turns.add(AffineTransform::rotation(0.3f));
-    turns.add(AffineTransform::skew(0.2f, 0.f));
-    turns.add(AffineTransform::scaling(-1.f, 1.f));
+    constexpr auto quarterTurn = std::numbers::pi_v<float> * 0.5f;
 
-    for (const auto& turn: turns)
+    const auto area = Rect {25.f, 22.f, 25.f, 20.f};
+
+    auto checkTurned = [=](std::string_view name, const AffineTransform& turn)
     {
-        auto log = Testing::LogCapture {};
-        auto scene = Scene {true};
-        scene.layer.setBounds({20.f, 15.f, 20.f, 15.f});
-        scene.layer.onPaint = paintOpaque;
-        scene.layer.setTransform(turn);
+        checkScene(name,
+                   [=](Scene& s)
+                   {
+                       s.layer.setBounds(area);
+                       s.layer.onPaint = paintFrom(area, paintPatches);
+                       s.layer.setTransform(turn);
+                   });
+    };
 
-        check(inkedPixels(scene.fixture.render()) == 0);
-        scene.content().repaint();
-        scene.fixture.render();
+    checkTurned("a quarter turn", AffineTransform::rotation(quarterTurn));
+    checkTurned("a turn back", AffineTransform::rotation(-quarterTurn));
+    checkTurned("half a turn", AffineTransform::rotation(quarterTurn * 2.f));
+    checkTurned("a mirror", AffineTransform::scaling(-1.f, 1.f));
+};
 
-        check(log.count("drawLayer of a rotated, sheared or mirrored layer is not "
-                        "supported")
-              == 1);
-    }
+auto tSlants = test("CanvasLayer/slantedLayersLookTheSameInside") = []
+{
+    if (!hasDevice())
+        return;
+
+    const auto area = Rect {20.f, 12.f, 32.f, 26.f};
+    const auto none = AffineTransform {};
+    const auto shear = AffineTransform::skew(0.3f, 0.1f);
+    const auto turn = AffineTransform::rotation(0.4f);
+    const auto enlarged = AffineTransform::scaling(1.3f, 1.2f).then(turn);
+    const auto mirror = AffineTransform::scaling(-1.f, 1.f)
+                            .then(AffineTransform::rotation(0.2f))
+                            .then(AffineTransform::translation(28.f, 0.f));
+    const auto painters = AffineTransform::rotationAbout(0.35f, {30.f, 25.f});
+
+    checkInside("a turn", {area, turn, none});
+    checkInside("a shear", {area, shear, none});
+    checkInside("an enlarged turn", {area, enlarged, none});
+    checkInside("a turned mirror", {area, mirror, none});
+    checkInside("the painter's turn", {area, none, painters});
+    checkInside("both turns", {area, turn, painters});
+    checkInside("a shear, then a turn", {area, shear, painters});
+    checkInside("a faded turn", {area, turn, painters, 0.4f});
+    checkInside("a covered turn", {area, turn, painters, 0.7f, true});
 };
 
 auto tClips = test("CanvasLayer/clipsCutAsOnTheNormalRenderer") = []

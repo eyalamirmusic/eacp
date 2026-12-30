@@ -8,6 +8,7 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <string_view>
@@ -44,15 +45,21 @@ constexpr auto ditherTolerance = 1;
 // The canvas's bytes against what the host shows of them over white.
 constexpr auto compositeTolerance = 1;
 
-void checkSame(std::string_view name,
-               const Draw& expected,
-               const Draw& actual,
-               int allowed = 0)
+// For edges over something: an image is blended and then cut to its outline, each
+// rounded to a byte; a fill's coverage scales its colour before the blend.
+constexpr auto edgeOverTolerance = 1;
+
+using Render = std::function<Picture(float scale)>;
+
+void checkSameRender(std::string_view name,
+                     const Render& expected,
+                     const Render& actual,
+                     int allowed)
 {
     for (auto scale: {1.f, 2.f})
     {
-        auto wanted = Fixture {expected}.render(scale);
-        auto drawn = Fixture {actual}.render(scale);
+        auto wanted = expected(scale);
+        auto drawn = actual(scale);
         auto where =
             Strings::concat(name, " at a scale of ", std::to_string((int) scale));
 
@@ -62,6 +69,42 @@ void checkSame(std::string_view name,
         check(difference <= allowed,
               Strings::concat(where, " differs by ", std::to_string(difference)));
     }
+}
+
+Render rendered(const Draw& draw)
+{
+    return [=](float scale) { return Fixture {draw}.render(scale); };
+}
+
+void checkSame(std::string_view name,
+               const Draw& expected,
+               const Draw& actual,
+               int allowed = 0)
+{
+    checkSameRender(name, rendered(expected), rendered(actual), allowed);
+}
+
+struct LayerScene
+{
+    Rect bounds;
+    Draw content;
+    std::function<void(UI::Graphics&, const Layer&)> draw;
+    AffineTransform ownTransform {};
+};
+
+Render rendered(const LayerScene& scene)
+{
+    return [=](float scale)
+    {
+        auto fixture = Fixture {[](UI::Graphics&) {}};
+        auto drawn = Layer {fixture.content};
+        drawn.setBounds(scene.bounds);
+        drawn.setTransform(scene.ownTransform);
+        drawn.onPaint = scene.content;
+        fixture.content.draw = [&](UI::Graphics& g) { scene.draw(g, drawn); };
+
+        return fixture.render(scale);
+    };
 }
 
 void checkDrawsNothing(std::string_view name, const Draw& draw)
@@ -154,6 +197,63 @@ Rect turned(const Rect& box)
 CornerRadii turnedRadii(const CornerRadii& radii)
 {
     return {radii.bottomLeft, radii.topLeft, radii.topRight, radii.bottomRight};
+}
+
+constexpr auto thirtyDegrees = std::numbers::pi_v<float> / 6.f;
+
+void turnBy30Degrees(UI::Graphics& g)
+{
+    g.rotate(thirtyDegrees, {20.f, 15.f});
+}
+
+// Of many colours and alphas.
+Picture makePattern(int width, int height)
+{
+    auto picture = Picture {width, height};
+
+    for (auto y = 0; y < height; ++y)
+        for (auto x = 0; x < width; ++x)
+            picture.set(x,
+                        y,
+                        {(float) ((x * 7 + y * 3) % 11) / 10.f,
+                         (x / 2 + y / 3) % 2 == 0 ? 0.9f : 0.1f,
+                         (float) y / (float) height,
+                         (float) (1 + (x + y * 5) % 8) / 8.f});
+
+    return picture;
+}
+
+Picture makePlain(const Color& colour)
+{
+    auto picture = Picture {8, 8};
+
+    for (auto y = 0; y < 8; ++y)
+        for (auto x = 0; x < 8; ++x)
+            picture.set(x, y, colour);
+
+    return picture;
+}
+
+// As turnComponent turns what is drawn.
+Picture turnedPicture(const Picture& picture)
+{
+    auto result = Picture {picture.height(), picture.width()};
+
+    for (auto y = 0; y < picture.height(); ++y)
+        for (auto x = 0; x < picture.width(); ++x)
+            result.set(picture.height() - 1 - y, x, picture.at(x, y));
+
+    return result;
+}
+
+void drawPictures(UI::Graphics& g, const ImageRef& image, const Layer& drawn)
+{
+    const auto area = Rect {-6.f, -4.f, 17.f, 13.f};
+    const auto source = Rect {2.f, 1.f, 8.f, 7.f};
+
+    g.drawImage(image, area, 0.5f);
+    g.drawImage(image, source, area, {area, CornerRadii::all(3.f)});
+    g.drawLayer(drawn);
 }
 
 Rect doubled(const Rect& box)
@@ -1041,6 +1141,9 @@ auto tHuge = test("CanvasTransform/anExtremeScaleNeverThrows") = []
     if (!hasDevice())
         return;
 
+    auto cache = ImageCache {};
+    auto image = cache.get(makePattern(12, 9));
+
     for (auto scale: {1.0e3f, 1.0e9f, 1.0e29f})
     {
         const auto transforms = {
@@ -1057,7 +1160,12 @@ auto tHuge = test("CanvasTransform/anExtremeScaleNeverThrows") = []
         {
             for (auto isShadowed: {false, true})
             {
-                auto draw = [=](UI::Graphics& g)
+                auto fixture = Fixture {[](UI::Graphics&) {}};
+                auto drawn = Layer {fixture.content};
+                drawn.setBounds({-4.f, -3.f, 12.f, 9.f});
+                drawn.onPaint = [](UI::Graphics& g) { g.fillAll(red); };
+
+                fixture.content.draw = [&](UI::Graphics& g)
                 {
                     auto owner = Painted {};
                     auto path = GPUWidgets::Path {};
@@ -1070,6 +1178,7 @@ auto tHuge = test("CanvasTransform/anExtremeScaleNeverThrows") = []
 
                     g.addTransform(transform);
                     paintShapes(g, 2.f);
+                    drawPictures(g, image, drawn);
                     g.fillPath(disc);
                     g.drawShadow({{-4.f, 4.f, 9.f, 9.f}, 2.f, {1.f, 1.f}, 3.f});
                     g.drawShadow(
@@ -1082,9 +1191,13 @@ auto tHuge = test("CanvasTransform/anExtremeScaleNeverThrows") = []
                     g.fillAll(blue);
                 };
 
-                auto fixture = Fixture {draw};
                 fixture.render(2.f);
                 check(fixture.content.paints > 0);
+
+                drawn.setTransform(transform);
+                fixture.content.draw = [&](UI::Graphics& g) { g.drawLayer(drawn); };
+                fixture.content.repaint();
+                fixture.render(2.f);
             }
         }
     }
@@ -1099,32 +1212,466 @@ auto tHuge = test("CanvasTransform/anExtremeScaleNeverThrows") = []
             g.scale(1.0e9f, 1.0e9f);
             fillBox(g, {-1.f, -1.f, 2.f, 2.f}, blue);
         });
+
+    auto plain = cache.get(makePlain(blue));
+    checkSame(
+        "an image far larger than the component",
+        [](UI::Graphics& g) { g.fillAll(blue); },
+        [=](UI::Graphics& g)
+        {
+            g.translate(20.f, 15.f);
+            g.rotate(0.3f);
+            g.scale(1.0e6f, 1.0e6f);
+            g.drawImage(plain, {-1.f, -1.f, 2.f, 2.f});
+        });
 };
 
-auto tRefused = test("CanvasTransform/imagesLayersAndTextAreRefusedForNow") = []
+auto tImageTurns = test("CanvasTransform/imagesTurnAndMirrorOnWholePixels") = []
+{
+    if (!hasDevice())
+        return;
+
+    // llvmpipe rounds a filtered texel to 8 bits after each axis, so their order shows.
+    // WARP cuts the weights of 16 texels across and rounds those of the same 16 down;
+    // the whole image's, at either scale, need neither.
+    auto isOnLlvmpipe = CanvasPaintTests::isOnLlvmpipe();
+    auto wholeAllowed = isOnLlvmpipe ? 2 : 0;
+    auto allowed = isOnLlvmpipe || CanvasPaintTests::isOnWarp() ? 2 : 0;
+    auto cache = ImageCache {};
+    auto pattern = makePattern(16, 9);
+    auto image = cache.get(pattern);
+    auto turnedImage = cache.get(turnedPicture(pattern));
+
+    const auto area = Rect {7.f, 6.f, 16.f, 9.f};
+    const auto larger = Rect {6.f, 5.f, 21.f, 13.f};
+    const auto source = Rect {3.f, 1.f, 10.f, 6.f};
+    const auto turnedSource = Rect {2.f, 3.f, 6.f, 10.f};
+    const auto radii = CornerRadii {2.f, 5.f, 0.f, 3.f};
+    const auto style = ImageStyle {.tint = {0.9f, 0.6f, 1.f, 0.8f},
+                                   .mix = {0.f, 1.f, 0.f, 0.3f},
+                                   .opacity = 0.7f};
+
+    checkSame(
+        "a turned image",
+        [=](UI::Graphics& g) { g.drawImage(turnedImage, turned(area)); },
+        [=](UI::Graphics& g)
+        {
+            turnComponent(g);
+            g.drawImage(image, area);
+        },
+        wholeAllowed);
+    checkSame(
+        "a styled part of a turned image",
+        [=](UI::Graphics& g)
+        { g.drawImage(turnedImage, turnedSource, turned(larger), style); },
+        [=](UI::Graphics& g)
+        {
+            turnComponent(g);
+            g.drawImage(image, source, larger, style);
+        },
+        allowed);
+    checkSame(
+        "a rounded turned image",
+        [=](UI::Graphics& g)
+        {
+            g.setShadow(Color::black(), {3.f, 2.f}, 2.f);
+            g.drawImage(turnedImage,
+                        turnedSource,
+                        turned(larger),
+                        {turned(larger), turnedRadii(radii)});
+        },
+        [=](UI::Graphics& g)
+        {
+            g.setShadow(Color::black(), {3.f, 2.f}, 2.f);
+            turnComponent(g);
+            g.drawImage(image, source, larger, {larger, radii});
+        },
+        allowed);
+    checkSame(
+        "a mirrored image",
+        [=](UI::Graphics& g)
+        {
+            g.drawImage(image,
+                        {source.right(), source.y, -source.w, source.h},
+                        {40.f - larger.right(), larger.y, larger.w, larger.h});
+        },
+        [=](UI::Graphics& g)
+        {
+            g.translate(40.f, 0.f);
+            g.scale(-1.f, 1.f);
+            g.drawImage(image, source, larger);
+        });
+};
+
+auto tImageEdges = test("CanvasTransform/anImagesEdgesAreThoseOfAFill") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto cache = ImageCache {};
+    auto plain = cache.get(makePlain(blue));
+    const auto whole = Rect {0.f, 0.f, 8.f, 8.f};
+    const auto box = Rect {8.f, 5.f, 21.f, 14.f};
+    const auto wider = Rect {8.f, 5.f, 34.f, 14.f};
+    const auto around = Rect {2.f, 2.f, 40.f, 30.f};
+    const auto radii = CornerRadii {2.f, 6.f, 0.f, 4.f};
+    const auto leftRadii = CornerRadii {2.f, 0.f, 0.f, 4.f};
+
+    auto isShadowed = false;
+    auto within = [&](const Draw& draw)
+    {
+        return [=](UI::Graphics& g)
+        {
+            if (isShadowed)
+                g.setShadow(Color::black(), {4.f, 3.f}, 3.f);
+
+            turnBy30Degrees(g);
+            g.setColour(blue);
+            draw(g);
+        };
+    };
+    auto rounded = [=](const Rect& destination, const RoundedRect& corners)
+    {
+        return [=](UI::Graphics& g)
+        { g.drawImage(plain, whole, destination, corners); };
+    };
+    auto filled = [=](const Rect& area, const CornerRadii& corners)
+    { return [=](UI::Graphics& g) { g.fillRoundedRect(area, corners); }; };
+
+    for (auto shadowed: {false, true})
+    {
+        isShadowed = shadowed;
+        auto name = std::string {shadowed ? "shadowed " : ""};
+
+        auto allowed = shadowed ? edgeOverTolerance : 0;
+
+        checkSame(name + "image",
+                  within([=](UI::Graphics& g) { g.fillRect(box); }),
+                  within([=](UI::Graphics& g) { g.drawImage(plain, box); }),
+                  allowed);
+        checkSame(name + "rounded image",
+                  within(filled(box, radii)),
+                  within(rounded(box, {box, radii})),
+                  allowed);
+        checkSame(name + "image rounded further in",
+                  within(filled(box, radii)),
+                  within(rounded(around, {box, radii})),
+                  allowed);
+        checkSame(name + "image shorter than its rounded shape",
+                  within(filled(box, leftRadii)),
+                  within(rounded(box, {wider, radii})),
+                  allowed);
+    }
+};
+
+auto tImagePattern = test("CanvasTransform/anImageMatchesTheCanvasItself") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto cache = ImageCache {};
+    auto image = cache.get(makePattern(24, 18));
+    const auto source = Rect {2.f, 3.f, 19.f, 13.f};
+    const auto area = Rect {4.f, 5.f, 27.f, 17.f};
+
+    for (const auto& map: {AffineTransform::rotationAbout(0.5f, {18.f, 14.f}),
+                           AffineTransform::skew(0.4f, 0.1f),
+                           slant(),
+                           AffineTransform::scaling(0.3f, 0.4f).then(slant())})
+    {
+        auto drawDirectly = [&](CanvasGPU::ComputeColorCanvas& canvas,
+                                const Canvas::Transform& toCanvas)
+        {
+            auto toPixels = Canvas::Transform {toCanvas.a, 0.0, 0.0, toCanvas.a};
+            auto sampled = CanvasGPU::SampledImage {};
+            sampled.source = {source.x, source.y, source.w, source.h};
+            sampled.destination = {area.x, area.y, area.w, area.h};
+            sampled.tint = Array {0.8f, 1.f, 0.7f, 0.5f};
+            sampled.mix = Array {1.f, 0.f, 0.f, 0.25f};
+            sampled.transform = toPixels.after(inDoubles(map));
+            check(canvas.drawSampled(image->texture, sampled));
+        };
+
+        checkAgainstCanvas("a patterned image",
+                           drawDirectly,
+                           [&](UI::Graphics& g)
+                           {
+                               g.addTransform(map);
+                               g.drawImage(image,
+                                           source,
+                                           area,
+                                           ImageStyle {.tint = {0.8f, 1.f, 0.7f},
+                                                       .mix = {1.f, 0.f, 0.f, 0.25f},
+                                                       .opacity = 0.5f});
+                           });
+    }
+};
+
+auto tLayerTurns = test("CanvasTransform/layersTurnAndMirrorOnWholePixels") = []
+{
+    if (!hasDevice())
+        return;
+
+    const auto bounds = Rect {7.f, 6.f, 16.f, 9.f};
+    const auto corner = Rect {7.f, 6.f, 5.f, 3.f};
+    const auto other = Rect {16.f, 8.f, 7.f, 4.f};
+
+    auto content = [=](UI::Graphics& g)
+    {
+        fillBox(g, corner, red);
+        fillBox(g, other, blue);
+    };
+    auto drawIt = [](UI::Graphics& g, const Layer& drawn)
+    {
+        turnComponent(g);
+        g.drawLayer(drawn);
+    };
+    auto mirrored = [](const Rect& box)
+    { return Rect {40.f - box.right(), box.y, box.w, box.h}; };
+    auto fillPlaced = [=](auto place)
+    {
+        return [=](UI::Graphics& g)
+        {
+            fillBox(g, place(corner), red);
+            fillBox(g, place(other), blue);
+        };
+    };
+
+    checkSameRender("a turned layer",
+                    rendered(fillPlaced(turned)),
+                    rendered(LayerScene {bounds, content, drawIt}),
+                    0);
+    checkSameRender("a mirrored layer",
+                    rendered(fillPlaced(mirrored)),
+                    rendered(LayerScene {bounds,
+                                         content,
+                                         [](UI::Graphics& g, const Layer& drawn)
+                                         {
+                                             g.translate(40.f, 0.f);
+                                             g.scale(-1.f, 1.f);
+                                             g.drawLayer(drawn);
+                                         }}),
+                    0);
+
+    // The layer's own turn undoes the painter's.
+    auto back = AffineTransform::rotation(-quarterTurn)
+                    .then(AffineTransform::translation(0.f, bounds.w));
+    checkSameRender("a layer turned both ways",
+                    rendered(
+                        [=](UI::Graphics& g)
+                        {
+                            g.translate(35.f - bounds.y - bounds.right(),
+                                        bounds.x - bounds.y - 5.f);
+                            content(g);
+                        }),
+                    rendered(LayerScene {bounds, content, drawIt, back}),
+                    0);
+};
+
+auto tLayerEdges = test("CanvasTransform/aLayersEdgesAreThoseOfAFill") = []
+{
+    if (!hasDevice())
+        return;
+
+    const auto bounds = Rect {8.f, 5.f, 21.f, 14.f};
+    auto fillBlue = [](UI::Graphics& g) { g.fillAll(blue); };
+
+    for (auto isShadowed: {false, true})
+    {
+        auto allowed = isShadowed ? edgeOverTolerance : 0;
+        auto prepare = [=](UI::Graphics& g)
+        {
+            if (isShadowed)
+                g.setShadow(Color::black(), {4.f, 3.f}, 3.f);
+        };
+        auto filled = [=](UI::Graphics& g)
+        {
+            prepare(g);
+            turnBy30Degrees(g);
+            fillBox(g, bounds, blue);
+        };
+        auto drawTurned = [=](UI::Graphics& g, const Layer& drawn)
+        {
+            prepare(g);
+            turnBy30Degrees(g);
+            g.drawLayer(drawn);
+        };
+        auto drawAsIs = [=](UI::Graphics& g, const Layer& drawn)
+        {
+            prepare(g);
+            g.drawLayer(drawn);
+        };
+        auto own = AffineTransform::rotationAbout(
+            thirtyDegrees, {20.f - bounds.x, 15.f - bounds.y});
+
+        checkSameRender("a layer",
+                        rendered(filled),
+                        rendered(LayerScene {bounds, fillBlue, drawTurned}),
+                        allowed);
+        checkSameRender("a layer that turns itself",
+                        rendered(filled),
+                        rendered(LayerScene {bounds, fillBlue, drawAsIs, own}),
+                        allowed);
+    }
+};
+
+auto tPicturesInside = test("CanvasTransform/clipsAndLayersHoldTurnedImages") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto cache = ImageCache {};
+    auto plain = cache.get(makePlain(blue));
+    const auto whole = Rect {0.f, 0.f, 8.f, 8.f};
+    const auto box = Rect {8.f, 5.f, 21.f, 14.f};
+    const auto cut = Rect {11.f, 2.f, 9.f, 30.f};
+    const auto radii = CornerRadii::all(4.f);
+
+    checkSame(
+        "a clip",
+        [=](UI::Graphics& g)
+        {
+            turnBy30Degrees(g);
+            g.reduceClipRegion(cut);
+            g.setColour(blue);
+            g.fillRoundedRect(box, radii);
+            fillBox(g, box, blue);
+        },
+        [=](UI::Graphics& g)
+        {
+            turnBy30Degrees(g);
+            g.reduceClipRegion(cut);
+            auto before = g.getClipBounds();
+            g.drawImage(plain, whole, box, {box, radii});
+            checkBounds("the clip after a rounded image", g.getClipBounds(), before);
+            g.drawImage(plain, box);
+        },
+        edgeOverTolerance);
+    checkSame(
+        "a transparency layer",
+        [=](UI::Graphics& g)
+        {
+            turnBy30Degrees(g);
+            auto layer = TransparencyLayer {g, cut, 0.5f};
+            fillBox(g, box, blue);
+        },
+        [=](UI::Graphics& g)
+        {
+            turnBy30Degrees(g);
+            auto layer = TransparencyLayer {g, cut, 0.5f};
+            g.drawImage(plain, box);
+        });
+};
+
+auto tBadPictures = test("CanvasTransform/badImagesAndLayersDrawNothing") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto cache = ImageCache {};
+    auto image = cache.get(makePattern(12, 9));
+    const auto good = Rect {2.f, 2.f, 20.f, 20.f};
+    const auto corners = CornerRadii::all(3.f);
+
+    checkDrawsNothing("a bad rectangle",
+                      [=](UI::Graphics& g)
+                      {
+                          turnBy30Degrees(g);
+
+                          for (const auto& bad: {Rect {notANumber, 2.f, 20.f, 20.f},
+                                                 Rect {2.f, 2.f, infinity, 20.f},
+                                                 Rect {-infinity, 2.f, 20.f, 20.f}})
+                          {
+                              g.drawImage(image, bad);
+                              g.drawImage(image, bad, good);
+                              g.drawImage(image, bad, good, {good, corners});
+                              g.drawImage(image, good, good, {bad, corners});
+                              g.drawImage(image, good, bad, {good, corners});
+                          }
+
+                          g.drawImage(image, {1.0e30f, 2.f, 1.0e30f, 20.f});
+                      });
+
+    for (const auto& bad: {AffineTransform {0.f, 0.f, 0.f, 0.f, 0.f, 0.f},
+                           AffineTransform {0.1f, 0.2f, 0.3f, 0.6f, 0.f, 0.f},
+                           AffineTransform {notANumber, 0.f, 0.f, 1.f, 0.f, 0.f},
+                           AffineTransform::rotation(infinity),
+                           AffineTransform::translation(infinity, 0.f)})
+    {
+        for (auto isTurned: {false, true})
+        {
+            auto scene = LayerScene {good,
+                                     [](UI::Graphics& g) { g.fillAll(red); },
+                                     [=](UI::Graphics& g, const Layer& drawn)
+                                     {
+                                         if (isTurned)
+                                             turnBy30Degrees(g);
+
+                                         g.drawLayer(drawn);
+                                     },
+                                     bad};
+            check(inkedPixels(rendered(scene)(1.f)) == 0, "a bad layer");
+        }
+    }
+};
+
+auto tPicturesKept = test("CanvasTransform/turnedImagesAndLayersStayInUse") = []
+{
+    if (!hasDevice())
+        return;
+
+    auto cache = ImageCache {};
+    auto brief = cache.get(makePlain(blue));
+    auto fixture = Fixture {[](UI::Graphics&) {}};
+    auto drawn = std::make_unique<Layer>(fixture.content);
+    drawn->setBounds({20.f, 5.f, 8.f, 8.f});
+    drawn->onPaint = [](UI::Graphics& g) { g.fillAll(red); };
+
+    fixture.content.draw = [&](UI::Graphics& g)
+    {
+        turnBy30Degrees(g);
+
+        if (brief != nullptr)
+            g.drawImage(brief, {8.f, 8.f, 10.f, 10.f});
+
+        if (drawn != nullptr)
+            g.drawLayer(*drawn);
+
+        brief.reset();
+    };
+
+    auto countOf = [](const Picture& image, const Color& colour)
+    {
+        return Testing::countPixels(
+            image, [&](const Color& c) { return Testing::isNearColor(c, colour); });
+    };
+
+    auto image = fixture.render();
+    check(countOf(image, blue) > 50, "the image let go");
+    check(countOf(image, red) > 30, "the layer");
+
+    fixture.render();
+    check(fixture.content.paints == 1);
+
+    drawn->setTransform(AffineTransform::translation(-10.f, 4.f));
+    fixture.render();
+    check(fixture.content.paints == 2, "a layer that moved paints it again");
+
+    drawn.reset();
+    check(countOf(fixture.render(), red) == 0, "a layer that is gone");
+};
+
+auto tRefused = test("CanvasTransform/textIsRefusedForNow") = []
 {
     if (!hasDevice())
         return;
 
     auto log = Testing::LogCapture {};
-    auto cache = ImageCache {};
-    auto picture = Picture {4, 4};
-
-    for (auto y = 0; y < 4; ++y)
-        for (auto x = 0; x < 4; ++x)
-            picture.set(x, y, red);
-
-    auto image = cache.get(picture);
     auto fixture = Fixture {[](UI::Graphics&) {}};
-    auto drawn = Layer {fixture.content};
-    drawn.setBounds({0.f, 0.f, 10.f, 10.f});
-    drawn.onPaint = [](UI::Graphics& g) { g.fillAll(red); };
 
     auto drawAll = [&](UI::Graphics& g)
     {
         g.setColour(Color::black());
-        g.drawImage(image, {2.f, 2.f, 10.f, 10.f});
-        g.drawLayer(drawn);
 
         auto advance = g.drawText("text", {4.f, 12.f});
         check(advance > 0.f && advance == g.measureText("text"));
@@ -1142,11 +1689,8 @@ auto tRefused = test("CanvasTransform/imagesLayersAndTextAreRefusedForNow") = []
     fixture.content.repaint();
     fixture.render();
 
-    for (auto call: {"drawImage", "drawLayer", "drawText"})
-        check(log.count(Strings::concat(
-                  "Graphics::", call, " under a rotation, scale or shear"))
-                  == 1,
-              Strings::concat(call, " is logged once"));
+    check(log.count("Graphics::drawText under a rotation, scale or shear") == 1,
+          "logged once");
 
     fixture.content.draw = [&](UI::Graphics& g)
     {
