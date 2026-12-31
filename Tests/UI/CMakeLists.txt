@@ -58,6 +58,21 @@ if (NOT EMSCRIPTEN)
     add_dependencies(UITests ExitHarness)
 endif ()
 
+# Starts RemoteViewHarness, the process whose component tree a RemoteView shows.
+if (EACP_HAS_THREADS AND EACP_HAS_SOCKETS AND NOT IOS AND NOT ANDROID)
+    target_sources(UITests PRIVATE
+            RemoteViewInputTests.cpp
+            RemoteViewTests.cpp)
+
+    add_executable(RemoteViewHarness RemoteViewHarness.cpp)
+    target_link_libraries(RemoteViewHarness PRIVATE eacp-ui-network)
+    set_default_target_setting(RemoteViewHarness)
+
+    target_compile_definitions(UITests PRIVATE
+            EACP_REMOTE_VIEW_HARNESS="$<TARGET_FILE:RemoteViewHarness>")
+    add_dependencies(UITests RemoteViewHarness)
+endif ()
+
 # ModuleShaderTests emits every shader this tier builds as GLSL and compiles it
 # with glslang wherever eacp-spirv is built. The helper comes from Tests/GPU.
 eacp_enable_glsl_compile_checks(UITests)

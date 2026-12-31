@@ -27,6 +27,8 @@ void GPUComponent::render(GPU::Frame&) {}
 
 void GPUComponent::update(Threads::FrameTime) {}
 
+void GPUComponent::visibilityChanged() {}
+
 int GPUComponent::sampleCount() const
 {
     return layer.getSampleCount();
@@ -248,7 +250,7 @@ void GPUComponent::renderNow()
 
     auto draw = [owner](GPU::Frame& frame) { owner->render(frame); };
 
-    if (!owner->renderFrame(draw))
+    if (owner->hasFrameDriver() || !owner->renderFrame(draw))
         invalidateHost();
 }
 
@@ -318,13 +320,22 @@ void GPUComponent::setVisibility(const Rect& visibleLocalBounds)
 {
     auto culled = visibleLocalBounds.isEmpty();
 
-    visibility = culled ? Visibility::Culled : Visibility::OnScreen;
     visibleBounds = culled ? Rect {} : visibleLocalBounds;
+    setVisibility(culled ? Visibility::Culled : Visibility::OnScreen);
+}
+
+void GPUComponent::setVisibility(Visibility newVisibility)
+{
+    if (visibility == newVisibility)
+        return;
+
+    visibility = newVisibility;
+    visibilityChanged();
 }
 
 void GPUComponent::markHidden()
 {
-    visibility = Visibility::Hidden;
     visibleBounds = {};
+    setVisibility(Visibility::Hidden);
 }
 } // namespace eacp::UI

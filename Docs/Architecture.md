@@ -255,6 +255,8 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   parents while each passes them on: AppKit's first responder on Apple, and on
   Windows, Linux, Android and the web one record on the root view that the window's
   `dispatchKeyEvent` reads, dropped when the focused view leaves the tree.
+  A view that learns only later that a key it kept was not its own hands it to
+  its parents with `passKeyToParents`.
   Files dragged in from the OS reach a view that called `setAcceptsFileDrops()`
   through `fileDragEnter`/`fileDragMove` (whose answer picks the copy or the
   refusal cursor), then `filesDropped` or `fileDragExit`, on macOS, Windows, iOS

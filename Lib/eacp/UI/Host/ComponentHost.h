@@ -128,6 +128,13 @@ public:
     void render(GPU::Frame& frame) override;
     void safeAreaInsetsChanged() override;
 
+    void repaint();
+
+    // For a host in no window: every repaint() calls it instead, also from inside
+    // render(). Answer later, with one renderOffscreen() for any number of calls.
+    void setFrameDriver(Callback onFrameNeeded);
+    bool hasFrameDriver() const;
+
     // The host's own display link calls this while anything animates.
     void advanceAnimations(double seconds);
     bool isAnimating() const;
@@ -149,6 +156,23 @@ public:
 
     // On by default.
     void setTabMovesFocus(bool shouldMoveFocus);
+
+    // On by default. Off, Tab past the last or first component is passed on.
+    void setTabWraps(bool shouldWrap);
+
+    // Focuses the first component Tab stops at, or the last when backwards.
+    void focusByTab(bool forwards);
+
+    // For a key `keptBy` consumed and later found not to be its own: offers it to
+    // everything that would have had it next, Tab and parent views included.
+    void passKeyOnFrom(Component& keptBy, const eacp::Graphics::KeyEvent& event);
+
+    // The pointer is gone and a held button will never come up: the pressed
+    // component gets mouseCancel, and nothing stays hovered.
+    void cancelMouse();
+
+    // The view's mouse cursor changed.
+    Callback onMouseCursorChanged = [] {};
 
     void keyDown(const eacp::Graphics::KeyEvent& event) override;
     void keyUp(const eacp::Graphics::KeyEvent& event) override;
@@ -318,6 +342,10 @@ private:
                              const eacp::Graphics::MouseEvent& event);
 
     bool dispatchKey(const eacp::Graphics::KeyEvent& event, bool isDown);
+    static bool offerKeyUpwards(Component* first,
+                                const eacp::Graphics::KeyEvent& event,
+                                bool isDown);
+    void moveFocusByTabTo(Component& component, bool forwards);
 
     // Returns the component that took focus, or null.
     Component* moveFocusToPressed(Component* pressed);
@@ -326,6 +354,8 @@ private:
     bool moveFocusByTab(const eacp::Graphics::KeyEvent& event);
 
     Component* root = nullptr;
+
+    std::optional<Callback> frameDriver;
 
     Color background = defaultTheme().get(ThemeKeys::background);
 
@@ -371,6 +401,7 @@ private:
     Vector<std::string> fileDragFiles;
 
     bool tabMovesFocus = true;
+    bool tabWraps = true;
     bool respectsSafeArea = true;
 
     struct TouchGesture

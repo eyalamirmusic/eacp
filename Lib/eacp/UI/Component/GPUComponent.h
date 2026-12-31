@@ -96,6 +96,10 @@ protected:
     // samples, depth or stencil change, and after a device restore.
     virtual void targetChanged(GPU::Frame& frame);
 
+    // isOnScreen() or wasHiddenLastFrame() changed. Called while a frame is drawn,
+    // and when this leaves its host.
+    virtual void visibilityChanged();
+
 private:
     friend class ComponentHost;
 
@@ -122,6 +126,7 @@ private:
     void renderFrame(GPU::Frame& frame, const GPU::Texture& target);
     void resumeIfContinuous();
     void setVisibility(const Rect& visibleLocalBounds);
+    void setVisibility(Visibility newVisibility);
     void markHidden();
     std::string_view timingLabel() const;
     void collectGpuTime() const;

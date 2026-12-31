@@ -422,7 +422,17 @@ bool View::dispatchKeyEvent(const KeyEvent& event)
     if (auto* window = getWindow())
         window->events.input.keyEvent(event);
 
-    auto* view = keyFocus != nullptr ? keyFocus : this;
+    return offerKeyUpwards(keyFocus != nullptr ? keyFocus : this, event);
+}
+
+bool View::passKeyToParents(const KeyEvent& event)
+{
+    return offerKeyUpwards(parent, event);
+}
+
+bool View::offerKeyUpwards(View* first, const KeyEvent& event)
+{
+    auto* view = first;
 
     while (view != nullptr)
     {

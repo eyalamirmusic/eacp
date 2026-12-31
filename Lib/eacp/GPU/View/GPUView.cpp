@@ -1,5 +1,8 @@
 #include "GPUView.h"
 
+#include "../Device/Device.h"
+#include "../Frame/Frame.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -142,5 +145,14 @@ void GPUView::setRenderScale(float scale)
 float GPUView::renderScale() const
 {
     return settings.renderScale;
+}
+
+void GPUView::renderOffscreen(const OffscreenTarget& target, float scale)
+{
+    auto frame = Frame {Device::shared(), target, scale};
+
+    snapshotScale = scale;
+    render(frame);
+    snapshotScale = 0.f;
 }
 } // namespace eacp::GPU

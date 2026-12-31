@@ -155,6 +155,9 @@ public:
     virtual void focusGained();
     virtual void focusLost();
 
+    // After focusGained, and also when Tab came back round to this component.
+    virtual void focusEnteredByTab(bool forwards);
+
     // True consumes it; otherwise it goes to the parent. Return false for keys
     // you ignore, or Tab and window shortcuts stop here.
     virtual bool keyDown(const KeyEvent&);
@@ -183,8 +186,9 @@ public:
 
     bool isMouseOver() const;
 
-    // Where Tab goes, in the order children were added, wrapping; or null.
-    Component* nextComponentWantingFocus(bool forwards = true);
+    // Where Tab goes, in the order children were added; or null. Past the last or
+    // first it wraps, or is null too.
+    Component* nextComponentWantingFocus(bool forwards = true, bool wraps = true);
 
     // Including this one.
     int countComponentsInTree() const;

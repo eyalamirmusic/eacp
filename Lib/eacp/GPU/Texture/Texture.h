@@ -390,6 +390,16 @@ public:
     void* nativeDepthSliceView(int slice) const;
 
 private:
+    friend class SharedTexture;
+
+    struct SharedMemory
+    {
+        void* handle = nullptr;
+    };
+
+    // Defined only where SharedTexture::isSupported().
+    Texture(Device& device, SharedMemory bgraRenderTarget);
+
     struct Native;
     Pimpl<Native> impl;
 };

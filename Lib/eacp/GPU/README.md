@@ -2555,6 +2555,47 @@ must outlive the work that samples it: keep it until the passes drawing it have
 been flushed or submitted, as `CameraView` and `VideoView` do by flushing their
 renderer before the wrapped texture goes out of scope.
 
+## A texture shared with another process
+
+`SharedTexture` is a BGRA8 render target whose pixels a second process maps
+without a copy (`Sharing/`). The process that renders allocates it and sends it;
+the process that shows it receives a `SharedTexture` over the same memory. macOS
+only: elsewhere `isSupported()` is false and every object is invalid.
+
+The showing process opens a receiver, hands its address to the child, and names
+the child it accepts from:
+
+```cpp
+auto receiver = GPU::SharedTextureReceiver {
+    GPU::Device::shared(),
+    [&](GPU::SharedTexture texture, const GPU::SharedTextureTag& tag)
+    { show(tag, std::move(texture)); }};
+
+auto child = Processes::Process {childPath, {receiver.address()}};
+receiver.acceptFrom(child.id());
+```
+
+The child connects with that address and sends each texture once:
+
+```cpp
+auto sender = GPU::SharedTextureSender {address};
+auto texture = GPU::SharedTexture {GPU::Device::shared(), width, height};
+sender.send(texture, {.generation = 1, .index = 0});
+```
+
+- The receiver delivers only what the accepted process id sent, checked against
+  the kernel's record of the sender, and only an image of the size announced.
+- `texture()` is an ordinary render target: draw into it with `beginPass`,
+  `Frame::Redirect` or as an `OffscreenTarget`, and sample it anywhere.
+- Nothing orders the two processes' GPU work. The child announces a frame, over
+  a channel of its own, once the GPU has finished it — an `OffscreenTarget` with
+  `waitsForCompletion = false` calls `onCompleted` then — and leaves that texture
+  alone until the parent is done with it. Two or more textures and a swap keep
+  both busy.
+- A received texture stays valid after the child exits or is killed.
+- An app in the macOS App Sandbox may not open a receiver: `isValid()` is then
+  false.
+
 ## Rendering into a texture
 
 A texture created with `TextureDescriptor::renderTarget` can be drawn into and

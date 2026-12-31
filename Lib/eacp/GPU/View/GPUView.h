@@ -12,6 +12,7 @@
 namespace eacp::GPU
 {
 class Frame;
+struct OffscreenTarget;
 
 // Renders on demand after repaint(), or every refresh in continuous mode.
 class GPUView : public Graphics::View
@@ -77,6 +78,11 @@ public:
     // Callable from inside another view's render(), with no pass open there.
     // Returns false when there is no drawable to render into.
     bool renderFrame(const std::function<void(Frame&)>& draw);
+
+    // Draws render() into textures of the caller's, window or none, with
+    // backingScale() answering `scale`. They must fit the view's sampleCount,
+    // depth and stencil.
+    void renderOffscreen(const OffscreenTarget& target, float scale);
 
 protected:
     // Renders and presents one frame now, on the main thread.
