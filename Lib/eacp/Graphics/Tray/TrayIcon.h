@@ -7,8 +7,12 @@ namespace eacp::Graphics
 {
 
 // A status item living in the macOS menu bar / Windows notification area
-// ("system tray"). Construct one and keep it alive for as long as the icon
-// should be visible; destroying it removes the icon.
+// ("system tray") / Linux desktop's tray. Construct one and keep it alive for
+// as long as the icon should be visible; destroying it removes the icon.
+//
+// On Linux this is a StatusNotifierItem on the session bus, which KDE Plasma
+// shows and GNOME needs an extension for. With no tray to show it, the icon
+// does nothing until one appears.
 //
 // A TrayIcon needs no Window of its own. Combine it with
 // Apps::setDockIconVisible(false) to build a menu-bar / tray-only app that
@@ -36,13 +40,15 @@ public:
     void setTooltip(const std::string& text);
 
     // The menu shown when the icon is clicked (macOS) or right-clicked
-    // (Windows). Pass an eacp::Graphics::Menu; item actions fire on the
-    // main thread. Replacing the menu replaces it wholesale.
+    // (Windows and Linux). Pass an eacp::Graphics::Menu; item actions fire on
+    // the main thread. Replacing the menu replaces it wholesale. On Linux a
+    // left-click opens it too when setOnClick has not been given a callback.
+    // An item's isEnabled and isChecked must not destroy the TrayIcon.
     void setMenu(const Menu& menu);
 
     // Invoked on a plain left-click. On macOS this only fires when no menu
-    // is set, because a menu takes over the click. On Windows it fires on a
-    // left-click regardless of whether a (right-click) menu is set.
+    // is set, because a menu takes over the click. On Windows and Linux it
+    // fires on a left-click regardless of whether a (right-click) menu is set.
     void setOnClick(Callback callback);
 
     // macOS only: whether the icon is drawn as a template image (system

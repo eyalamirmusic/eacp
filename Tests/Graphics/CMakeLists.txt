@@ -62,13 +62,16 @@ endif ()
 # gamepad mapping (with a uinput pad driven through the whole backend where
 # /dev/uinput is the user's to write). And the window half of the in-window
 # menu bar (MenuBarTests-Linux): layout, size, routing and shortcuts, with a
-# stand-in for the bar eacp-ui draws.
+# stand-in for the bar eacp-ui draws. And the tray icon's D-Bus objects,
+# asked directly with messages of the test's own, which takes libdbus but no
+# bus.
 if (LINUX)
     list(APPEND graphics_test_sources
             GameInputTests-Linux.cpp
             KeyCodeTests-Linux.cpp
             MenuBarTests-Linux.cpp
-            PathTests-Linux.cpp)
+            PathTests-Linux.cpp
+            TrayIconTests-Linux.cpp)
 endif ()
 
 # The pointer state machines the Linux seats and the web's DOM events share,
