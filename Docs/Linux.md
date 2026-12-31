@@ -75,7 +75,7 @@ inside one `GPUView` through the coverage rasterizer and the glyph atlas.
 What Linux still does not have is the platform's own 2D tier. There is no
 `Graphics::Context` and no `Graphics::Font` — `Path` exists, but only as
 recorded geometry — so the retained `ShapeLayer`/`TextLayer` and the views over
-them, `TextInput` and the tray are absent or honest stubs, and the menu bar is
+them and `TextInput` are absent or honest stubs, and the menu bar is
 drawn by the component tier (below). The image
 codecs are there all the same: `Image/Image-Linux.cpp` decodes and encodes PNG
 and JPEG through stb_image and stb_image_write (`CMake/FindStb.cmake`, fetched
@@ -141,6 +141,40 @@ Quit (Ctrl+Q), and `standardEditMenu` is empty, so the bar leaves it out.
 `Tests/Graphics/MenuBarTests-Linux.cpp` covers the window half with a stand-in
 presenter, `Tests/UI/MenuBarComponentTests.cpp` the bar, and
 `Apps/UI/MenuBarDemo` shows one.
+
+## Tray icon
+
+`TrayIcon` is an `org.kde.StatusNotifierItem` on the session bus
+(`Tray/TrayIcon-Linux.cpp`, `Tray/StatusNotifierItem-Linux.{h,cpp}`), registered
+with `org.kde.StatusNotifierWatcher` and again whenever that name gains a new
+owner, as when the panel restarts. Each icon opens a connection of its own,
+since a host tells items apart by bus name; closing it removes the icon.
+
+Its menu is a second object on that connection, `com.canonical.dbusmenu`
+(`Tray/TrayMenu-Linux.{h,cpp}`), which the desktop reads and draws in its own
+style. The item names it in its `Menu` property even while it is empty, because
+GNOME's AppIndicator extension shows no icon without one and Waybar misses one
+named later. Every read and every `AboutToShow` asks the
+items for `isEnabled` and `isChecked` again and signals what changed. Item ids
+are never used twice, so a late click on a replaced menu gets an error. A left
+click runs `setOnClick`'s callback, as on Windows; with a menu and no callback
+`ItemIsMenu` is true and the click opens the menu, as on macOS. Shortcuts are
+not sent, and responder-selector items are left out.
+
+The D-Bus half is `Graphics/DBus/`. `DBusLibrary-Linux` opens `libdbus-1.so.3`
+at run time and declares the functions it calls, so there is no build
+dependency; without the library, a session bus or a tray host the icon does
+nothing and the app runs on. `SessionBus-Linux` drives a connection from the
+event loop: a loop source carries libdbus's watches, and its `prepare`
+dispatches whatever is queued before the loop sleeps. `DBusObject-Linux`
+answers for an object's properties and introspection, and replies with an error
+to whatever it does not know. Handlers run inside libdbus's dispatch, so they
+defer application code through `callAsync`.
+
+`Tests/Graphics/TrayIconTests-Linux.cpp` puts messages to both objects with no
+bus. On a real desktop, `busctl --user introspect <name> /StatusNotifierItem`
+reads a running app's icon back, and `busctl --user call <name> /MenuBar
+com.canonical.dbusmenu GetLayout iias -- 0 -1 0` its menu.
 
 ## Hosting a plugin's editor
 
@@ -532,7 +566,7 @@ into `Core`'s `Clipboard` through the backend hook in
 keyboard focus on one of our windows), a compositor disconnect that fires
 `onLost` on every view surface and leaves the process headless, the PNG/JPEG
 codec (`Image/Image-Linux.cpp` over stb_image and stb_image_write, linked
-PRIVATE and kept out of the unity batches), and stubs for the tray and system
+PRIVATE and kept out of the unity batches), and a stub for the system
 appearance. The menu bar is drawn in the window ("Menu bar" above):
 `Menu/Menu-Linux.cpp` keeps the window half — the bar's view as a second root
 bound beside the content (`LinuxWindowSurface::menuBarView`), the content laid
