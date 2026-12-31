@@ -16,7 +16,7 @@ namespace RemoteViewDemoDemo
 {
 namespace
 {
-constexpr auto padding = 12.f;
+constexpr auto windowPadding = 12.f;
 constexpr auto dividerWidth = 10.f;
 constexpr auto narrowestPane = 200.f;
 constexpr auto cardWidth = 210.f;
@@ -70,13 +70,13 @@ struct FloatingCard final : UI::Component
 
     void mouseDrag(const UI::MouseEvent& event) override
     {
-        const auto& bounds = getBounds();
+        const auto& area = getBounds();
 
         wasMoved = true;
-        setBounds({bounds.x + event.position.x - heldAt.x,
-                   bounds.y + event.position.y - heldAt.y,
-                   bounds.w,
-                   bounds.h});
+        setBounds({area.x + event.position.x - heldAt.x,
+                   area.y + event.position.y - heldAt.y,
+                   area.w,
+                   area.h});
     }
 
     bool wasMoved = false;
@@ -107,7 +107,7 @@ struct DemoRoot final : UI::Component
 
     void resized() override
     {
-        auto area = getLocalBounds().inset(padding);
+        auto area = getLocalBounds().inset(windowPadding);
 
         auto toolbar = area.removeFromTop(28.f);
 
@@ -118,7 +118,7 @@ struct DemoRoot final : UI::Component
         }
 
         status.setBounds(toolbar);
-        area.removeFromTop(padding);
+        area.removeFromTop(windowPadding);
 
         panes = area;
 

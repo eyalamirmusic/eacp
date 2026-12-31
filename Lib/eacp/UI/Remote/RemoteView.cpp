@@ -253,10 +253,10 @@ struct RemoteView::Link
             writer->write(std::move(text));
     }
 
-    void wantSize(const Rect& bounds, float scale)
+    void wantSize(const Rect& area, float scale)
     {
-        wanted.width = bounds.w;
-        wanted.height = bounds.h;
+        wanted.width = area.w;
+        wanted.height = area.h;
         wanted.scale = scale;
 
         sendWantedSize();
@@ -334,13 +334,13 @@ struct RemoteView::Link
             tellVisible(false);
     }
 
-    void tellVisible(bool visible)
+    void tellVisible(bool isVisibleNow)
     {
-        if (toldVisible == visible || !isConnected())
+        if (toldVisible == isVisibleNow || !isConnected())
             return;
 
-        toldVisible = visible;
-        send(Protocol::Visibility {visible});
+        toldVisible = isVisibleNow;
+        send(Protocol::Visibility {isVisibleNow});
     }
 
     void visibilityChanged()
@@ -441,10 +441,10 @@ struct RemoteView::Link
             });
     }
 
-    void cursorChanged(const Protocol::Cursor& cursor)
+    void cursorChanged(const Protocol::Cursor& newCursor)
     {
-        if (Protocol::isPlausible(cursor))
-            view.setMouseCursor(cursor.shape);
+        if (Protocol::isPlausible(newCursor))
+            view.setMouseCursor(newCursor.shape);
     }
 
     void release(const SharedTextureTag& tag)
