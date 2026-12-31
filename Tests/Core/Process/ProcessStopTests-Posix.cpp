@@ -4,6 +4,7 @@
 #include "ProcessStopping.h"
 
 #include <csignal>
+#include <fstream>
 #include <unistd.h>
 
 using namespace nano;
@@ -36,6 +37,24 @@ void checkForwardedSignalEndsChild(int signal)
     check(process.sendSignal(signal));
 
     check(ProcessStopping::exitCodeOnceStopped(process) == 128 + signal);
+}
+
+// /proc/<pid>/stat is "pid (comm) state ...", with comm up to the last ')'.
+bool isZombie(pid_t pid)
+{
+    auto file = std::ifstream {"/proc/" + std::to_string(pid) + "/stat"};
+    auto stat = std::string {};
+    std::getline(file, stat);
+
+    const auto nameEnd = stat.rfind(')');
+    return nameEnd != std::string::npos && stat.substr(nameEnd).starts_with(") Z");
+}
+
+// An orphan is reaped by the init process, and a container's may never do it:
+// kill(pid, 0) goes on succeeding for the zombie.
+bool hasEndedOrIsZombie(pid_t pid)
+{
+    return ::kill(pid, 0) != 0 || isZombie(pid);
 }
 } // namespace
 
@@ -175,7 +194,7 @@ auto tTimeLimitKillsDescendants =
 
     const auto grandchild = (pid_t) std::stol(result.output);
     check(grandchild > 0);
-    check(eacp::Time::waitUntil([&] { return ::kill(grandchild, 0) != 0; },
+    check(eacp::Time::waitUntil([&] { return hasEndedOrIsZombie(grandchild); },
                                 ProcessStopping::exitDeadline));
 };
 
