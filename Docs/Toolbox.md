@@ -319,6 +319,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   `newProcessGroup`, `killDescendants` (terminate/kill end the whole tree)
 - `tokeniseCommandLine(line)` — split a command line JUCE's way
 - `BuildRunner` (`BuildRunner.h`) — one command rerun on demand
+- `WasmJob` / `WasmModule` (`WasmJob.h`) — a WebAssembly program run in a web
+  worker with arguments, stdin and files, `terminate`, results on the main
+  thread; `canRunWasmJobs()` is true only on the web
 
 ## Motion — `Core/Sensors/Motion.h` (`eacp::Motion`)
 

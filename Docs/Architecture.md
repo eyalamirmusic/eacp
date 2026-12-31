@@ -1130,6 +1130,10 @@ directly.
   `CreateProcessW` (`Process-Windows.cpp`); iOS and the web launch nothing
   (`Process-Default.cpp`: `launched()` false). Without threads `runAsync` and
   `BuildRunner` run their job on a later loop turn through `callAsync`
+- `WasmJob` (`Process/WasmJob.h`): on the web, a WebAssembly program run in a
+  web worker with its events on the main thread ([Web.md](Web.md),
+  "WebAssembly jobs"); on every other platform it reports a crash
+  (`WasmJob-Default.cpp`)
 - `BuildRunner` (`Process/BuildRunner.h`): one command rerun on demand on a
   background thread, stderr merged; `onOutput`/`onFinished` on the main thread;
   `run()` mid-run coalesces into exactly one rerun; a cancelled run finishes

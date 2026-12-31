@@ -148,7 +148,7 @@ if (EMSCRIPTEN)
     endforeach ()
 
     # Discovered by their own directories, into headless Chrome rather than node.
-    foreach (suite GPUTests GPUNoPumpTests TextTests SVGImageTests)
+    foreach (suite GPUTests GPUNoPumpTests TextTests SVGImageTests WasmJobTests)
         if (TARGET ${suite})
             list(APPEND web_suites ${suite})
         endif ()
@@ -263,6 +263,10 @@ if (EMSCRIPTEN)
 
     # Files dropped on a window's canvas and picked through <input type=file>.
     eacp_web_add_example_tests(WebFilesHarness)
+
+    # WebAssembly jobs in an app of each thread mode.
+    eacp_web_add_example_tests(WasmJobHarness)
+    eacp_web_add_example_tests(WasmJobThreadsHarness)
 
     # The thread modes from one eacp-core. A THREADS page is served
     # cross-origin isolated (Launch.mjs --isolated), for SharedArrayBuffer.

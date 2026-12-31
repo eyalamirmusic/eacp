@@ -69,7 +69,9 @@ target_sources(eacp-core PRIVATE
         Utils/Zip.cpp)
 
 if (NOT EMSCRIPTEN)
-    target_sources(eacp-core PRIVATE Threads/CallAfter.cpp)
+    target_sources(eacp-core PRIVATE
+            Process/WasmJob-Default.cpp
+            Threads/CallAfter.cpp)
 endif ()
 
 if (APPLE)
@@ -191,6 +193,7 @@ elseif (EMSCRIPTEN)
             Plugins/DynamicLibrary-Web.cpp
             Plugins/ModuleInfo-Web.cpp
             Process/Process-Default.cpp
+            Process/WasmJob-Web.cpp
             Sensors/Motion-Default.cpp
             Threads/EventLoop-Web.cpp
             Threads/ThreadUtils-Web.cpp
@@ -209,6 +212,8 @@ elseif (EMSCRIPTEN)
             "${CMAKE_CURRENT_SOURCE_DIR}/App/Clipboard-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/FilePicker-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/App/ScreenAwake-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Process/WasmJob-Web.js"
+            "${CMAKE_CURRENT_SOURCE_DIR}/Process/WasmJobWorker-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/Threads/EventLoop-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/Threads/Timer-Web.js"
             "${CMAKE_CURRENT_SOURCE_DIR}/Utils/Files-Web.js")
