@@ -157,6 +157,28 @@ auto tSendSignalWhileWaiting =
     check(ProcessStopping::stoppedGracefully(marker));
 };
 
+auto tTimeLimitKillsDescendants =
+    test("Process/timeLimit/killDescendantsEndsWhatTheChildStarted") = []
+{
+    auto options = ProcessChildModes::createChildOptions(
+        ProcessChildModes::sleepWithGrandchild, {"30"});
+    options.killDescendants = true;
+    options.timeLimit = eacp::Time::MS {1500};
+
+    const auto result = Proc::run(std::move(options));
+    check(result.timedOut);
+    check(result.exitCode == 128 + SIGKILL);
+    check(!result.output.empty());
+
+    if (result.output.empty())
+        return;
+
+    const auto grandchild = (pid_t) std::stol(result.output);
+    check(grandchild > 0);
+    check(eacp::Time::waitUntil([&] { return ::kill(grandchild, 0) != 0; },
+                                ProcessStopping::exitDeadline));
+};
+
 auto tSendSignalReachesTheGroup =
     test("Process/sendSignal/reachesTheWholeGroup") = []
 {

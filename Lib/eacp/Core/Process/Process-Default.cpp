@@ -14,6 +14,7 @@ struct Process::Native
     void closeInput() {}
 
     int wait() { return -1; }
+    bool timedOut() const { return false; }
     void terminate() {}
     void kill() {}
     bool requestStop() { return false; }
@@ -58,6 +59,11 @@ void Process::closeInput()
 int Process::wait()
 {
     return impl->wait();
+}
+
+bool Process::timedOut() const
+{
+    return impl->timedOut();
 }
 
 void Process::terminate()

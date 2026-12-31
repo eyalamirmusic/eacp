@@ -5,6 +5,7 @@ set(process_test_sources
         ProcessConcurrentPipesTests.cpp
         ProcessInheritStdioTests.cpp
         ProcessStopTests.cpp
+        ProcessTimeLimitTests.cpp
         ProcessTokeniseTests.cpp
         TestMain.cpp)
 

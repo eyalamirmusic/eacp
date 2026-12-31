@@ -20,6 +20,10 @@ constexpr auto sleepWhenReady = "sleepWhenReady";
 constexpr auto awaitStopRequestWithGrandchild = "awaitStopRequestWithGrandchild";
 constexpr auto runShellGrandchild = "runShellGrandchild";
 
+// Starts a sleepSeconds grandchild that shares its stdout and stderr, prints the
+// grandchild's process id and sleeps as long itself.
+constexpr auto sleepWithGrandchild = "sleepWithGrandchild";
+
 // awaitStopRequest prints this line once its stop handler is installed (with
 // "\r\n" after it on Windows, whose stdout is in text mode), then writes
 // stoppedMarkerText to the file it was given and exits with stoppedExitCode

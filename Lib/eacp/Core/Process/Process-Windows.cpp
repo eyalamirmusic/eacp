@@ -4,8 +4,10 @@
 #include "../Threads/Mutex.h"
 #include "../Threads/Thread.h"
 #include "../Utils/Strings.h"
+#include "../Utils/Time.h"
 #include "../Utils/UniqueHandle-Windows.h"
 
+#include <atomic>
 #include <cwctype>
 #include <vector>
 
@@ -176,6 +178,50 @@ Windows::UniqueHandle startInJobOfItsOwn(const PROCESS_INFORMATION& info)
     return job;
 }
 
+bool createBlockingPipe(Windows::UniqueHandle& readEnd,
+                        Windows::UniqueHandle& writeEnd)
+{
+    return CreatePipe(readEnd.put(), writeEnd.put(), nullptr, 0) != FALSE;
+}
+
+std::wstring uniquePipeName()
+{
+    static auto pipesCreated = std::atomic<std::uint64_t> {0};
+
+    return L"\\\\.\\pipe\\eacp-process-" + std::to_wstring(GetCurrentProcessId())
+           + L"-" + std::to_wstring(++pipesCreated);
+}
+
+// Reads need an OVERLAPPED; the write end is an ordinary blocking handle.
+bool createOverlappedReadPipe(Windows::UniqueHandle& readEnd,
+                              Windows::UniqueHandle& writeEnd)
+{
+    constexpr auto bufferSize = DWORD {64 * 1024};
+    const auto name = uniquePipeName();
+
+    readEnd.reset(CreateNamedPipeW(
+        name.c_str(),
+        PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+        1,
+        bufferSize,
+        bufferSize,
+        0,
+        nullptr));
+
+    if (!readEnd)
+        return false;
+
+    writeEnd.reset(CreateFileW(name.c_str(),
+                               GENERIC_WRITE | FILE_READ_ATTRIBUTES,
+                               0,
+                               nullptr,
+                               OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL,
+                               nullptr));
+    return writeEnd.isValid();
+}
+
 struct ChildStdHandles
 {
     HANDLE input = nullptr;
@@ -261,7 +307,15 @@ struct Process::Native
         , receivesConsoleBreak(canReceiveConsoleBreak(options))
         , onOutput(std::move(options.onOutput))
     {
+        const auto timeLimit = detached ? std::nullopt : options.timeLimit;
+
+        if (timeLimit && options.captureOutput)
+            stopReading.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+
         launch(std::move(options));
+
+        if (timeLimit)
+            deadline.emplace(*timeLimit);
     }
 
     ~Native()
@@ -291,11 +345,16 @@ struct Process::Native
 
     int wait()
     {
+        if (deadline && !finishesInTime())
+            endAtTimeLimit();
+
         joinReaders();
         reap(true);
         waitedFor = true;
         return exitCode();
     }
+
+    bool timedOut() const { return reachedTimeLimit; }
 
     void terminate()
     {
@@ -355,6 +414,39 @@ struct Process::Native
     }
 
 private:
+    bool finishesInTime()
+    {
+        if (!readersFinishInTime())
+            return false;
+
+        if (!processHandle)
+            return true;
+
+        constexpr auto longestWait = std::int64_t {INFINITE - 1};
+        const auto timeLeft = std::min(deadline->remaining().count, longestWait);
+
+        return WaitForSingleObject(processHandle.get(), (DWORD) timeLeft)
+               != WAIT_TIMEOUT;
+    }
+
+    bool readersFinishInTime()
+    {
+        auto lock = Threads::ScopedLock {bufferMutex};
+        return readerFinished.waitFor(
+            lock, deadline->remaining(), [this] { return activeReaders == 0; });
+    }
+
+    void endAtTimeLimit()
+    {
+        reachedTimeLimit = true;
+
+        if (isStillOwedAnEnd())
+            kill();
+
+        if (stopReading)
+            SetEvent(stopReading.get());
+    }
+
     void launch(ProcessOptions options)
     {
         if (detached)
@@ -376,12 +468,18 @@ private:
         if (!CreatePipe(inRead.put(), inWrite.put(), nullptr, 0))
             return;
 
-        if (!CreatePipe(outRead.put(), outWrite.put(), nullptr, 0))
+        if (options.timeLimit && !stopReading)
+            return;
+
+        const auto createOutputPipe =
+            stopReading ? createOverlappedReadPipe : createBlockingPipe;
+
+        if (!createOutputPipe(outRead, outWrite))
             return;
 
         const auto merge = options.mergeErrorOutput;
 
-        if (!merge && !CreatePipe(errRead.put(), errWrite.put(), nullptr, 0))
+        if (!merge && !createOutputPipe(errRead, errWrite))
             return;
 
         PROCESS_INFORMATION info {};
@@ -399,6 +497,7 @@ private:
 
         adopt(info);
         inputWrite = std::move(inWrite);
+        activeReaders = errRead ? 2 : 1;
 
         outReader.start([this, pipe = outRead.release()]
                         { drain(pipe, outBuffer, onOutput); });
@@ -489,10 +588,8 @@ private:
     {
         const auto pipe = Windows::UniqueHandle {handle};
         char buffer[4096];
-        DWORD count = 0;
 
-        while (ReadFile(pipe.get(), buffer, sizeof buffer, &count, nullptr)
-               && count > 0)
+        while (auto count = readChunk(pipe.get(), buffer, sizeof buffer))
         {
             if (onChunk)
                 onChunk(std::string_view {buffer, (std::size_t) count});
@@ -500,6 +597,42 @@ private:
             auto lock = Threads::ScopedLock {bufferMutex};
             dest.append(buffer, count);
         }
+
+        auto lock = Threads::ScopedLock {bufferMutex};
+        --activeReaders;
+        readerFinished.notifyAll();
+    }
+
+    // 0 at the end of the output, or once the time limit has stopped the readers.
+    DWORD readChunk(HANDLE pipe, char* buffer, DWORD size) const
+    {
+        DWORD count = 0;
+
+        if (!stopReading)
+            return ReadFile(pipe, buffer, size, &count, nullptr) ? count : 0;
+
+        if (WaitForSingleObject(stopReading.get(), 0) != WAIT_TIMEOUT)
+            return 0;
+
+        const auto readFinished =
+            Windows::UniqueHandle {CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+
+        if (!readFinished)
+            return 0;
+
+        OVERLAPPED request {};
+        request.hEvent = readFinished.get();
+
+        if (!ReadFile(pipe, buffer, size, nullptr, &request)
+            && GetLastError() != ERROR_IO_PENDING)
+            return 0;
+
+        const HANDLE events[] = {readFinished.get(), stopReading.get()};
+
+        if (WaitForMultipleObjects(2, events, FALSE, INFINITE) != WAIT_OBJECT_0)
+            CancelIoEx(pipe, &request);
+
+        return GetOverlappedResult(pipe, &request, &count, TRUE) ? count : 0;
     }
 
     void joinReaders()
@@ -549,10 +682,16 @@ private:
     const std::function<void(std::string_view)> onOutput;
     Windows::UniqueHandle inputWrite;
 
+    std::optional<Time::Deadline> deadline;
+    Windows::UniqueHandle stopReading;
+    bool reachedTimeLimit = false;
+
     Threads::Thread outReader {{.name = "Process Stdout"}};
     Threads::Thread errReader {{.name = "Process Stderr"}};
 
     mutable Threads::Mutex bufferMutex;
+    Threads::ConditionVariable readerFinished;
+    int activeReaders = 0;
     std::string outBuffer;
     std::string errBuffer;
 
@@ -595,6 +734,10 @@ void Process::closeInput()
 int Process::wait()
 {
     return impl->wait();
+}
+bool Process::timedOut() const
+{
+    return impl->timedOut();
 }
 void Process::terminate()
 {

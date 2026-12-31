@@ -49,4 +49,18 @@ auto tKillAfterExit =
     process.wait();
     check(stopwatch.elapsedMilliseconds() < descendantsEndWithinMilliseconds);
 };
+
+auto tTimeLimitAfterExit =
+    test("ProcessDescendants/timeLimitBoundsARunWhoseChildAlreadyExited") = []
+{
+    auto options = HarnessScript {}.spawnSleeping(10000).print("started").options();
+    options.timeLimit = eacp::Time::MS {1500};
+
+    auto stopwatch = eacp::Time::Stopwatch {};
+    const auto result = Proc::run(options);
+    check(stopwatch.elapsedMilliseconds() < 6000.0);
+    check(result.timedOut);
+    check(result.exitCode == 0);
+    check(result.output.starts_with("started"));
+};
 } // namespace ProcessDescendantsTests

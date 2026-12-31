@@ -62,6 +62,7 @@ set(core_test_sources
         SourceWatcherTests.cpp
         StringsTests.cpp
         TemporaryFileTests.cpp
+        TestFilesTests.cpp
         TimerTests.cpp
         TimeTests.cpp
         ZipTests.cpp)

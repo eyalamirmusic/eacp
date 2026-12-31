@@ -388,9 +388,9 @@ endforeach ()
 # The suites that check with eacp-test-support (Lib/eacp/TestSupport).
 foreach (test_target IN ITEMS
         CameraTests CoreTests EmbeddedViewTests GPUCodegenTests GPUTests GraphicsTests
-        NativeChildSurfaceTests NetworkTests NoCompositionTests SVGImageTests
-        SVGTests TextTests UITests VideoTests WebViewGtkTests WebViewPresentTests
-        WebViewTests)
+        NativeChildSurfaceTests NetworkTests NoCompositionTests ProcessTests
+        SVGImageTests SVGTests TextTests UITests VideoTests WebViewGtkTests
+        WebViewPresentTests WebViewTests)
     if (TARGET ${test_target})
         target_link_libraries(${test_target} PRIVATE eacp-test-support)
     endif ()

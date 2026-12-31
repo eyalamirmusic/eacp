@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <thread>
+#include <utility>
 
 namespace eacp::Time
 {
@@ -138,6 +139,21 @@ double Stopwatch::elapsedMilliseconds() const
 void Stopwatch::restart()
 {
     start = Instant::now();
+}
+
+ScopedTimer::ScopedTimer(double& totalToUse)
+    : onElapsed([&totalToUse](double milliseconds) { totalToUse += milliseconds; })
+{
+}
+
+ScopedTimer::ScopedTimer(ElapsedFunc onElapsedToUse)
+    : onElapsed(std::move(onElapsedToUse))
+{
+}
+
+ScopedTimer::~ScopedTimer()
+{
+    onElapsed(stopwatch.elapsedMilliseconds());
 }
 
 void Samples::add(double milliseconds)

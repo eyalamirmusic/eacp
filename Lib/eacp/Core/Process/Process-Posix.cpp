@@ -11,6 +11,7 @@
 #include <csignal>
 #include <cstdlib>
 
+#include <poll.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -93,7 +94,15 @@ struct Process::Native
         if (detached)
             options.captureOutput = false;
 
+        const auto isTimed = options.timeLimit && !detached;
+
+        if (isTimed && options.captureOutput)
+            stopReading.emplace();
+
         launch(options);
+
+        if (isTimed)
+            deadline.emplace(*options.timeLimit);
     }
 
     ~Native()
@@ -127,11 +136,16 @@ struct Process::Native
 
     int wait()
     {
+        if (deadline && !finishesInTime())
+            endAtTimeLimit();
+
         joinReaders();
         reap(true);
         waitedFor = true;
         return exitCode();
     }
+
+    bool timedOut() const { return reachedTimeLimit; }
 
     void terminate() { end(SIGTERM); }
 
@@ -207,6 +221,32 @@ struct Process::Native
     }
 
 private:
+    bool finishesInTime()
+    {
+        return readersFinishInTime()
+               && Time::waitUntil([this] { return !isRunning(); },
+                                  deadline->remaining(),
+                                  Time::MS {1});
+    }
+
+    bool readersFinishInTime()
+    {
+        auto lock = Threads::ScopedLock {bufferMutex};
+        return readerFinished.waitFor(
+            lock, deadline->remaining(), [this] { return activeReaders == 0; });
+    }
+
+    void endAtTimeLimit()
+    {
+        reachedTimeLimit = true;
+
+        if (isStillOwedAnEnd())
+            kill();
+
+        if (stopReading)
+            stopReading->signal();
+    }
+
     static Vector<std::string> argumentsFor(const ProcessOptions& options)
     {
         if (!options.commandLine.empty())
@@ -245,6 +285,9 @@ private:
         const auto merge = options.mergeErrorOutput;
 
         if (options.captureOutput && !createPipes(in, out, err, !merge))
+            return;
+
+        if (stopReading && !stopReading->isValid())
             return;
 
         auto actions = posix_spawn_file_actions_t {};
@@ -355,6 +398,7 @@ private:
         in.readEnd.reset();
         out.writeEnd.reset();
         inputFd = std::move(in.writeEnd);
+        activeReaders = err.readEnd ? 2 : 1;
 
         outReader.start([this, fd = out.readEnd.release()]
                         { drain(Posix::UniqueFd {fd}, outBuffer, onOutput); });
@@ -373,7 +417,7 @@ private:
     {
         char buffer[4096];
 
-        for (;;)
+        while (waitForData(fd.get()))
         {
             auto count = Posix::retryOnEintr(
                 [&] { return ::read(fd.get(), buffer, sizeof buffer); });
@@ -387,6 +431,21 @@ private:
             auto lock = Threads::ScopedLock {bufferMutex};
             dest.append(buffer, (std::size_t) count);
         }
+
+        auto lock = Threads::ScopedLock {bufferMutex};
+        --activeReaders;
+        readerFinished.notifyAll();
+    }
+
+    // False once the time limit has stopped the readers.
+    bool waitForData(int fd) const
+    {
+        if (!stopReading)
+            return true;
+
+        pollfd watched[] = {{fd, POLLIN, 0}, {stopReading->readFd(), POLLIN, 0}};
+        auto ready = Posix::retryOnEintr([&] { return ::poll(watched, 2, -1); });
+        return ready > 0 && watched[1].revents == 0;
     }
 
     void joinReaders()
@@ -496,10 +555,16 @@ private:
     const std::function<void(std::string_view)> onOutput;
     Posix::UniqueFd inputFd;
 
+    std::optional<Time::Deadline> deadline;
+    std::optional<Posix::WakePipe> stopReading;
+    bool reachedTimeLimit = false;
+
     Threads::Thread outReader {{.name = "Process Stdout"}};
     Threads::Thread errReader {{.name = "Process Stderr"}};
 
     mutable Threads::Mutex bufferMutex;
+    Threads::ConditionVariable readerFinished;
+    int activeReaders = 0;
     std::string outBuffer;
     std::string errBuffer;
 
@@ -542,6 +607,10 @@ void Process::closeInput()
 int Process::wait()
 {
     return impl->wait();
+}
+bool Process::timedOut() const
+{
+    return impl->timedOut();
 }
 void Process::terminate()
 {
