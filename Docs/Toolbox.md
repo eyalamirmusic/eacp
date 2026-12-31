@@ -523,6 +523,17 @@ executable whose allocator is replaced ([Build.md](Build.md)):
 - `AllocationProbe` — bans allocating and freeing on the current thread while
   it lives, counting each breach into a `Violations`: `count`, `ownCount`
 
+## D-Bus — `Graphics/DBus/` (`eacp::Graphics::DBus`), desktop Linux only
+
+- `SessionBus` (`SessionBus-Linux.h`) — `connect(handler)`, `send`, `addMatch`,
+  a session-bus connection on the event loop, libdbus opened at run time
+- `Object` (`DBusObject-Linux.h`) — properties, methods and signals as data;
+  `respondTo(call)` answers them, introspection and errors included;
+  `textProperty(name, value)` makes a string one, and
+  `writeProperties(writer, properties)` writes a list of them as an `a{sv}`
+- `makeCall` / `makeReply` / `makeError` / `makeSignal`, `Writer`, `Reader`
+  (`DBusMessage-Linux.h`) — build and read messages
+
 ## ea_data_structures (`EA::`, re-exported into `eacp`)
 
 - `Vector<T>` — `add`, `create`, `insert`, `contains`, `addIfNotThere`,
