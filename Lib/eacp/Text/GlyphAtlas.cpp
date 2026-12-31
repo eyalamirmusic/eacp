@@ -11,6 +11,7 @@ namespace eacp::Text
 namespace
 {
 constexpr int glyphPadding = 1;
+constexpr int minPageSize = 64;
 constexpr int maxShapedStrings = 16384;
 constexpr int maxPhasesPerPixel = 16;
 
@@ -23,7 +24,132 @@ FontMetrics inPoints(const FontMetrics& pixels, float sourceScale)
             pixels.leading / scale,
             pixels.advance / scale};
 }
+
+GPU::TextureFormat textureFormatOf(GlyphFormat format)
+{
+    return format == GlyphFormat::Color ? GPU::TextureFormat::RGBA8Unorm
+                                        : GPU::TextureFormat::R8Unorm;
+}
 } // namespace
+
+GlyphAtlas::Page::Page(GlyphFormat formatToUse, int size)
+    : format(formatToUse)
+    , packer(size, size, glyphPadding)
+{
+}
+
+void GlyphAtlas::Page::allocate()
+{
+    if (pixels.empty())
+        pixels.resize(size() * bytesPerRow());
+}
+
+void GlyphAtlas::Page::grow(int newSize)
+{
+    const auto oldSize = size();
+    const auto oldRow = bytesPerRow();
+
+    packer.grow(newSize, newSize);
+
+    if (pixels.empty())
+        return;
+
+    const auto newRow = bytesPerRow();
+    auto resized = Vector<std::uint8_t>(newSize * newRow);
+
+    for (auto y = 0; y < oldSize; ++y)
+        std::memcpy(
+            &resized[y * newRow], &pixels[y * oldRow], (std::size_t) oldRow);
+
+    pixels = std::move(resized);
+
+    texture.reset();
+    needsFullUpload = true;
+    clearDirty();
+}
+
+void GlyphAtlas::Page::clear()
+{
+    packer.clear();
+    pixels.fill(std::uint8_t {0});
+    needsFullUpload = true;
+    clearDirty();
+}
+
+void GlyphAtlas::Page::blit(const GlyphBitmap& bitmap, const PackedRect& at)
+{
+    allocate();
+
+    const auto sourceRow = bitmap.bytesPerRow();
+
+    for (auto y = 0; y < bitmap.height; ++y)
+    {
+        const auto destOffset =
+            (at.y + y) * bytesPerRow() + at.x * bytesPerPixel(format);
+
+        std::memcpy(&pixels[destOffset],
+                    &bitmap.pixels[y * sourceRow],
+                    (std::size_t) sourceRow);
+    }
+
+    markDirty(at.x, at.y, bitmap.width, bitmap.height);
+}
+
+void GlyphAtlas::Page::upload()
+{
+    if (pixels.empty())
+        return;
+
+    if (!texture)
+    {
+        auto descriptor = GPU::TextureDescriptor {};
+        descriptor.width = size();
+        descriptor.height = size();
+        descriptor.format = textureFormatOf(format);
+
+        texture.emplace(
+            GPU::Device::shared().makeTexture(descriptor, pixels.data()));
+
+        needsFullUpload = false;
+        clearDirty();
+        return;
+    }
+
+    if (needsFullUpload)
+    {
+        texture->update(pixels.data());
+        needsFullUpload = false;
+        clearDirty();
+        return;
+    }
+
+    if (!dirty)
+        return;
+
+    const auto rowBytes = bytesPerRow();
+    const auto* start =
+        &pixels[dirtyTop * rowBytes + dirtyLeft * bytesPerPixel(format)];
+
+    texture->update({static_cast<float>(dirtyLeft),
+                     static_cast<float>(dirtyTop),
+                     static_cast<float>(dirtyRight - dirtyLeft),
+                     static_cast<float>(dirtyBottom - dirtyTop)},
+                    start,
+                    rowBytes);
+
+    clearDirty();
+}
+
+GPU::Texture& GlyphAtlas::Page::uploadedTexture()
+{
+    if (!texture)
+    {
+        allocate();
+        upload();
+    }
+
+    return *texture;
+}
 
 void GlyphAtlas::Page::markDirty(int x, int y, int width, int height)
 {
@@ -58,14 +184,10 @@ GlyphAtlas::GlyphAtlas(FaceFactory factoryToUse,
                        int maxSize)
     : factory(std::move(factoryToUse))
     , deviceScale(defaultFace.scale > 0.f ? defaultFace.scale : 1.f)
-    , atlasSize(std::max(initialSize, 64))
-    , maxAtlasSize(std::max(maxSize, std::max(initialSize, 64)))
-    , maskPacker(atlasSize, atlasSize, glyphPadding)
-    , colorPacker(atlasSize, atlasSize, glyphPadding)
+    , maxPageSize(std::max({initialSize, maxSize, minPageSize}))
+    , maskPage(GlyphFormat::Mask, std::max(initialSize, minPageSize))
+    , colorPage(GlyphFormat::Color, std::max(initialSize, minPageSize))
 {
-    resizePage(maskPage, atlasSize, 1);
-    resizePage(colorPage, atlasSize, 4);
-
     findOrAddFace(defaultFace.family, defaultFace.pointSize);
 }
 
@@ -111,7 +233,19 @@ int GlyphAtlas::faceCount() const
 
 float GlyphAtlas::occupancy() const
 {
-    return maskPacker.occupancy();
+    return maskPage.packer.occupancy();
+}
+
+int GlyphAtlas::size(GlyphFormat format) const
+{
+    const auto& page = format == GlyphFormat::Color ? colorPage : maskPage;
+
+    return page.pixels.empty() ? 0 : page.size();
+}
+
+GlyphAtlas::Page& GlyphAtlas::pageFor(GlyphFormat format)
+{
+    return format == GlyphFormat::Color ? colorPage : maskPage;
 }
 
 void GlyphAtlas::setScale(float newScale)
@@ -249,6 +383,7 @@ ShapedText
     const auto& source = faces[face].source;
     const auto scale = source->scale() > 0.f ? source->scale() : 1.f;
     const auto run = source->shape(text, variant);
+    const auto startingGeneration = atlasGeneration;
 
     auto result = ShapedText {};
     result.advance = run.advance / scale;
@@ -258,6 +393,11 @@ ShapedText
                            placed.key,
                            {placed.x / scale, -placed.y / scale},
                            placed.cluster});
+
+    const auto someSlotsWereCleared = atlasGeneration != startingGeneration;
+
+    if (someSlotsWereCleared)
+        return result;
 
     if ((int) shaped.size() >= maxShapedStrings)
         shaped.clear();
@@ -296,192 +436,76 @@ GlyphSlot GlyphAtlas::insert(
         return slot;
     }
 
-    const auto colored = bitmap.format == GlyphFormat::Color;
-    auto& page = colored ? colorPage : maskPage;
-    auto& packer = colored ? colorPacker : maskPacker;
-    const auto stride = bytesPerPixel(bitmap.format);
+    auto& page = pageFor(bitmap.format);
+    const auto at = place(page, bitmap);
 
-    auto at = PackedRect {};
-
-    if (!place(packer, bitmap, at))
+    if (!at)
         return {};
 
-    blit(page, bitmap, at, stride);
+    page.blit(bitmap, *at);
 
-    slot.src = {static_cast<float>(at.x),
-                static_cast<float>(at.y),
+    slot.src = {static_cast<float>(at->x),
+                static_cast<float>(at->y),
                 static_cast<float>(bitmap.width),
                 static_cast<float>(bitmap.height)};
 
     return slot;
 }
 
-bool GlyphAtlas::place(ShelfPacker& packer,
-                       const GlyphBitmap& bitmap,
-                       PackedRect& out)
+std::optional<PackedRect> GlyphAtlas::place(Page& page, const GlyphBitmap& bitmap)
 {
-    if (const auto placed = packer.add(bitmap.width, bitmap.height))
-    {
-        out = *placed;
-        return true;
-    }
+    if (const auto placed = page.packer.add(bitmap.width, bitmap.height))
+        return placed;
 
-    growOrReset();
+    growOrReset(page);
 
-    if (const auto placed = packer.add(bitmap.width, bitmap.height))
-    {
-        out = *placed;
-        return true;
-    }
-
-    return false;
+    return page.packer.add(bitmap.width, bitmap.height);
 }
 
-void GlyphAtlas::growOrReset()
+void GlyphAtlas::growOrReset(Page& page)
 {
-    if (atlasSize < maxAtlasSize)
-    {
-        const auto newSize = std::min(atlasSize * 2, maxAtlasSize);
-
-        resizePage(maskPage, newSize, 1);
-        resizePage(colorPage, newSize, 4);
-
-        maskPacker.grow(newSize, newSize);
-        colorPacker.grow(newSize, newSize);
-
-        atlasSize = newSize;
-        return;
-    }
-
-    dropEverything();
+    if (page.size() < maxPageSize)
+        page.grow(std::min(page.size() * 2, maxPageSize));
+    else
+        resetPage(page);
 }
 
-void GlyphAtlas::dropEverything()
+void GlyphAtlas::resetPage(Page& page)
 {
-    maskPacker.clear();
-    colorPacker.clear();
-    slots.clear();
+    page.clear();
+
+    std::erase_if(slots,
+                  [&](const auto& entry)
+                  { return entry.second.format == page.format; });
     shaped.clear();
-
-    maskPage.pixels.fill(std::uint8_t {0});
-    colorPage.pixels.fill(std::uint8_t {0});
-
-    maskPage.needsFullUpload = true;
-    colorPage.needsFullUpload = true;
-    maskPage.clearDirty();
-    colorPage.clearDirty();
 
     ++atlasGeneration;
 }
 
-void GlyphAtlas::resizePage(Page& page, int newSize, int stride)
+void GlyphAtlas::dropEverything()
 {
-    const auto oldSize = atlasSize;
-    auto resized = Vector<std::uint8_t>(newSize * newSize * stride);
+    maskPage.clear();
+    colorPage.clear();
+    slots.clear();
+    shaped.clear();
 
-    if (!page.pixels.empty() && oldSize > 0 && oldSize <= newSize)
-    {
-        const auto oldRow = oldSize * stride;
-        const auto newRow = newSize * stride;
-
-        for (auto y = 0; y < oldSize; ++y)
-            std::memcpy(&resized[y * newRow],
-                        &page.pixels[y * oldRow],
-                        (std::size_t) oldRow);
-    }
-
-    page.pixels = std::move(resized);
-
-    page.texture.reset();
-    page.needsFullUpload = true;
-    page.clearDirty();
-}
-
-void GlyphAtlas::blit(Page& page,
-                      const GlyphBitmap& bitmap,
-                      const PackedRect& at,
-                      int stride)
-{
-    const auto sourceRow = bitmap.bytesPerRow();
-
-    for (auto y = 0; y < bitmap.height; ++y)
-    {
-        const auto destOffset = ((at.y + y) * atlasSize + at.x) * stride;
-
-        std::memcpy(&page.pixels[destOffset],
-                    &bitmap.pixels[y * sourceRow],
-                    (std::size_t) sourceRow);
-    }
-
-    page.markDirty(at.x, at.y, bitmap.width, bitmap.height);
-}
-
-void GlyphAtlas::uploadPage(Page& page, GPU::TextureFormat format, int stride)
-{
-    if (!page.texture)
-    {
-        auto descriptor = GPU::TextureDescriptor {};
-        descriptor.width = atlasSize;
-        descriptor.height = atlasSize;
-        descriptor.format = format;
-
-        page.texture.emplace(
-            GPU::Device::shared().makeTexture(descriptor, page.pixels.data()));
-
-        page.needsFullUpload = false;
-        page.clearDirty();
-        return;
-    }
-
-    if (page.needsFullUpload)
-    {
-        page.texture->update(page.pixels.data());
-        page.needsFullUpload = false;
-        page.clearDirty();
-        return;
-    }
-
-    if (!page.dirty)
-        return;
-
-    const auto x = page.dirtyLeft;
-    const auto y = page.dirtyTop;
-    const auto width = page.dirtyRight - page.dirtyLeft;
-    const auto height = page.dirtyBottom - page.dirtyTop;
-
-    const auto rowBytes = atlasSize * stride;
-    const auto* start = &page.pixels[y * rowBytes + x * stride];
-
-    page.texture->update({static_cast<float>(x),
-                          static_cast<float>(y),
-                          static_cast<float>(width),
-                          static_cast<float>(height)},
-                         start,
-                         rowBytes);
-
-    page.clearDirty();
+    ++atlasGeneration;
 }
 
 void GlyphAtlas::commit()
 {
-    uploadPage(maskPage, GPU::TextureFormat::R8Unorm, 1);
-    uploadPage(colorPage, GPU::TextureFormat::RGBA8Unorm, 4);
+    maskPage.upload();
+    colorPage.upload();
 }
 
 GPU::Texture& GlyphAtlas::maskTexture()
 {
-    if (!maskPage.texture)
-        commit();
-
-    return *maskPage.texture;
+    return maskPage.uploadedTexture();
 }
 
 GPU::Texture& GlyphAtlas::colorTexture()
 {
-    if (!colorPage.texture)
-        commit();
-
-    return *colorPage.texture;
+    return colorPage.uploadedTexture();
 }
 
 GlyphAtlas::FaceFactory rasterizerFaceFactory()
