@@ -30,6 +30,7 @@ namespace
 {
 namespace Pattern = RemoteViewPattern;
 namespace Protocol = UI::RemoteViewProtocol;
+namespace Graphics = eacp::Graphics;
 namespace KeyCode = Graphics::KeyCode;
 using State = UI::RemoteView::State;
 using Kind = Protocol::PointerKind;

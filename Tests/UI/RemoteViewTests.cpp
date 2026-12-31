@@ -29,6 +29,7 @@ namespace
 {
 namespace Pattern = RemoteViewPattern;
 namespace Protocol = UI::RemoteViewProtocol;
+namespace Graphics = eacp::Graphics;
 using State = UI::RemoteView::State;
 
 constexpr auto testWait = Time::MS {15000};
