@@ -263,6 +263,12 @@ private:
 
     bool openMovie(const FilePath& path, const EncoderSpec& spec)
     {
+        if (spec.video.codec != VideoCodec::H264)
+        {
+            LOG("Video: this system cannot write HEVC with alpha");
+            return false;
+        }
+
         auto fps = spec.video.fps > 0 ? spec.video.fps : 60;
         auto movieSpec = MovieInterleaverSpec {};
         movieSpec.secondsPerPicture = 1.0 / fps;
@@ -579,6 +585,11 @@ private:
     Threads::Thread worker {{.name = "Video Encoder"}};
 };
 } // namespace
+
+bool canEncode(VideoCodec codec)
+{
+    return codec == VideoCodec::H264 && H264Encoder::isAvailable();
+}
 
 OwningPointer<Encoder> makeEncoder()
 {

@@ -1,12 +1,14 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 #include "Encoder-Apple.h"
 
 #include <eacp/Core/Apple/PixelBufferLock.h>
 #include <eacp/Core/ObjC/Strings.h>
 #include <eacp/Core/Threads/Mutex.h>
+#include <eacp/Core/Utils/Logging.h>
 #include <eacp/Core/Utils/Strings.h>
 #include <eacp/Graphics/Image/Image.h>
 #include <eacp/Graphics/View/View.h>
@@ -26,6 +28,54 @@ NSString* fileTypeForPath(const FilePath& path)
         return AVFileTypeMPEG4;
 
     return AVFileTypeQuickTimeMovie;
+}
+
+bool isInSystemEncoderList(CMVideoCodecType codecType)
+{
+    CFArrayRef copied = nullptr;
+
+    if (VTCopyVideoEncoderList(nullptr, &copied) != noErr)
+        return false;
+
+    auto encoders = CFRef<CFArrayRef> {copied};
+
+    for (NSDictionary* encoder in (NSArray*) encoders.get())
+    {
+        NSNumber* type = encoder[(id) kVTVideoEncoderList_CodecType];
+
+        if (type.unsignedIntValue == codecType)
+            return true;
+    }
+
+    return false;
+}
+
+bool canWriteTo(const FilePath& path, VideoCodec codec)
+{
+    if (codec != VideoCodec::HevcWithAlpha)
+        return true;
+
+    if (!canEncode(codec))
+    {
+        LOG("Encoder: this system cannot write HEVC with alpha");
+        return false;
+    }
+
+    if (fileTypeForPath(path) != AVFileTypeQuickTimeMovie)
+    {
+        LOG("Encoder: HEVC with alpha needs a .mov file");
+        return false;
+    }
+
+    return true;
+}
+
+void tagAsPremultiplied(CVPixelBufferRef buffer)
+{
+    CVBufferSetAttachment(buffer,
+                          kCVImageBufferAlphaChannelModeKey,
+                          kCVImageBufferAlphaChannelMode_PremultipliedAlpha,
+                          kCVAttachmentMode_ShouldPropagate);
 }
 
 CFRef<CVPixelBufferRef> makeMetalPixelBuffer(int width, int height)
@@ -55,15 +105,46 @@ CFRef<CVPixelBufferRef> encoderBufferFromPool(CVPixelBufferPoolRef bufferPool)
     return {buffer};
 }
 
-AVAssetWriterInput* makeVideoInput(const VideoSpec& spec)
+NSDictionary* h264Settings(const VideoSpec& spec)
 {
     NSDictionary* compression = @{AVVideoAverageBitRateKey : @(spec.bitrate)};
-    NSDictionary* settings = @{
+
+    return @{
         AVVideoCodecKey : AVVideoCodecTypeH264,
         AVVideoWidthKey : @(spec.width),
         AVVideoHeightKey : @(spec.height),
         AVVideoCompressionPropertiesKey : compression
     };
+}
+
+NSDictionary* hevcWithAlphaSettings(const VideoSpec& spec)
+{
+    NSDictionary* compression = @{
+        AVVideoAverageBitRateKey : @(spec.bitrate),
+        (id) kVTCompressionPropertyKey_AlphaChannelMode :
+            (id) kVTAlphaChannelMode_PremultipliedAlpha
+    };
+
+    NSDictionary* color = @{
+        AVVideoColorPrimariesKey : AVVideoColorPrimaries_ITU_R_709_2,
+        AVVideoTransferFunctionKey : AVVideoTransferFunction_ITU_R_709_2,
+        AVVideoYCbCrMatrixKey : AVVideoYCbCrMatrix_ITU_R_709_2
+    };
+
+    return @{
+        AVVideoCodecKey : AVVideoCodecTypeHEVCWithAlpha,
+        AVVideoWidthKey : @(spec.width),
+        AVVideoHeightKey : @(spec.height),
+        AVVideoColorPropertiesKey : color,
+        AVVideoCompressionPropertiesKey : compression
+    };
+}
+
+AVAssetWriterInput* makeVideoInput(const VideoSpec& spec)
+{
+    auto* settings = spec.codec == VideoCodec::HevcWithAlpha
+                         ? hevcWithAlphaSettings(spec)
+                         : h264Settings(spec);
 
     auto* in = [[AVAssetWriterInput alloc] initWithMediaType:AVMediaTypeVideo
                                               outputSettings:settings];
@@ -124,6 +205,16 @@ CMTime videoTime(double seconds)
 }
 } // namespace
 
+bool canEncode(VideoCodec codec)
+{
+    if (codec == VideoCodec::H264)
+        return true;
+
+    static const auto hasAlphaEncoder =
+        isInSystemEncoderList(kCMVideoCodecType_HEVCWithAlpha);
+    return hasAlphaEncoder;
+}
+
 AppleMovie::AppleMovie(const WriterPatience& patienceToUse)
     : patience(patienceToUse)
     , writeQueue(dispatch_queue_create("eacp.video.write", DISPATCH_QUEUE_SERIAL))
@@ -137,8 +228,12 @@ AppleMovie::~AppleMovie()
 
 bool AppleMovie::begin(const FilePath& path, const EncoderSpec& spec)
 {
+    if (!canWriteTo(path, spec.video.codec))
+        return false;
+
     width = spec.video.width;
     height = spec.video.height;
+    keepsAlpha = spec.video.codec == VideoCodec::HevcWithAlpha;
 
     auto* url = [NSURL fileURLWithPath:Strings::toNSString(path.str())];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
@@ -262,6 +357,9 @@ AppleMovie::WriteResult AppleMovie::write(CVPixelBufferRef buffer, CMTime pts)
     if (!isReadyForVideo())
         return WriteResult::NotReady;
 
+    if (keepsAlpha)
+        tagAsPremultiplied(buffer);
+
     if (![adaptor.get() appendPixelBuffer:buffer withPresentationTime:pts])
         return WriteResult::Refused;
 
@@ -296,7 +394,11 @@ void AppleMovie::appendImage(const Graphics::Image& image, double ptsSeconds)
         auto pixels = Apple::PixelBufferLock {buffer};
         auto* dst = static_cast<std::uint8_t*>(pixels.baseAddress());
         auto dstStride = (int) CVPixelBufferGetBytesPerRow(buffer);
-        compositeOverBlackBGRA(image, dst, width, height, dstStride);
+
+        if (keepsAlpha)
+            premultiplyToBGRA(image, dst, width, height, dstStride);
+        else
+            compositeOverBlackBGRA(image, dst, width, height, dstStride);
     }
 
     append(buffer, videoTime(ptsSeconds));
