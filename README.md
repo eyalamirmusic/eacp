@@ -216,7 +216,7 @@ browser `<canvas>` with WebGPU.
 | Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WebView | ✅ | ✅ | ✅ | — | ✅ | — |
 | Camera | ✅ | ✅ | ✅ | ✅ | — | — |
-| Video | ✅ | ✅ | ✅ | — | — | — |
+| Video | ✅ | ✅ | ✅ | — | ✅ | — |
 | Share sheet, save to Photos | ✅ | — | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
 | Hand pose | ✅ | — | ✅ | — | — | — |
@@ -228,7 +228,9 @@ web keep the image codecs. Gamepads come from GameController on Apple
 platforms, XInput on Windows, evdev on Linux and the browser's Gamepad API on
 the web; on Android game input is the window's own keys and mouse. iOS has
 video encoding, decoding and playback but no screen capture, so a recording
-there is taken from the view's own rendering.
+there is taken from the view's own rendering. So it is on Linux, which records
+H.264, and plays H.264 without B-frames, where the OpenH264 library is installed
+on the user's machine.
 
 Android is a NativeActivity app on Vulkan 1.1 with touch and soft-keyboard
 input, the camera behind a runtime permission prompt, and networking over the
@@ -532,7 +534,7 @@ Lib/eacp/
 Apps/         Example applications, run from the Gallery
 Tests/        Unit tests
 Docs/         The build system and the Linux and web backends
-ThirdParty/   Vendored libraries (miniz, fmt)
+ThirdParty/   Vendored libraries (miniz, fmt) and the OpenH264 headers
 CMake/        Build helpers
 ```
 

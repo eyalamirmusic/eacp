@@ -299,22 +299,22 @@ void recordsPushedAudio(Video::CaptureMode mode)
 } // namespace
 
 auto tSnapshotRecordsTheHost =
-    test("Recorder/snapshotRecordsPaintAndGPUContent") = []
+    encoderTest("Recorder/snapshotRecordsPaintAndGPUContent") = []
 { recordsTheScene(Video::CaptureMode::Snapshot); };
 
-auto tSnapshotRecordsAudio = test("Recorder/snapshotRecordsPushedAudio") = []
+auto tSnapshotRecordsAudio = encoderTest("Recorder/snapshotRecordsPushedAudio") = []
 { recordsPushedAudio(Video::CaptureMode::Snapshot); };
 
 // GpuDirect renders into an IOSurface-backed buffer, which only the Apple
 // encoder offers; elsewhere start() turns the tier down.
 auto tGpuDirectRecordsTheHost =
-    test("Recorder/gpuDirectRecordsPaintAndGPUContent") = []
+    codecTest("Recorder/gpuDirectRecordsPaintAndGPUContent") = []
 {
     if constexpr (Platform::isApple())
         recordsTheScene(Video::CaptureMode::GpuDirect);
 };
 
-auto tGpuDirectRecordsAudio = test("Recorder/gpuDirectRecordsPushedAudio") = []
+auto tGpuDirectRecordsAudio = codecTest("Recorder/gpuDirectRecordsPushedAudio") = []
 {
     if constexpr (Platform::isApple())
         recordsPushedAudio(Video::CaptureMode::GpuDirect);

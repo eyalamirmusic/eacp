@@ -508,7 +508,7 @@ jobs:
             fonts-dejavu-core fonts-dejavu-extra fonts-noto-color-emoji \
             fonts-droid-fallback \
             libvulkan1 mesa-vulkan-drivers vulkan-tools weston xvfb \
-            libwpewebkit-2.0-dev
+            libwpewebkit-2.0-dev libopenh264-8
 
       - uses: actions/checkout@v6
 
@@ -545,9 +545,12 @@ jobs:
               gh cache delete --repo "$GITHUB_REPOSITORY" "$id"
             done
 
-      - name: Show WPE WebKit, the Vulkan device and the fonts
+      # The grep fails the lane without the library VideoTests opens by name;
+      # its codec tests would only skip.
+      - name: Show WPE WebKit, OpenH264, the Vulkan device and the fonts
         run: |
           pkg-config --modversion wpe-webkit-2.0 wpe-platform-2.0
+          ldconfig -p | grep -F libopenh264.so.8
           vulkaninfo --summary
           fc-match monospace
           fc-match sans-serif

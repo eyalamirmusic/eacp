@@ -1,5 +1,8 @@
 #include "Mp4Demuxer.h"
+#include "FourCC.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -7,14 +10,6 @@ namespace eacp::Video::Mp4
 {
 namespace
 {
-consteval std::uint32_t fourcc(const char (&tag)[5])
-{
-    auto byte = [](char c) { return std::uint32_t {static_cast<std::uint8_t>(c)}; };
-
-    return byte(tag[0]) << 24 | byte(tag[1]) << 16 | byte(tag[2]) << 8
-           | byte(tag[3]);
-}
-
 // Big-endian. A read past the end returns zero or an empty span and latches
 // !ok().
 class BoxReader
@@ -59,6 +54,7 @@ public:
     std::uint32_t readU32() { return static_cast<std::uint32_t>(readBigEndian(4)); }
     std::uint64_t readU64() { return readBigEndian(8); }
     std::int32_t readS32() { return static_cast<std::int32_t>(readU32()); }
+    std::int64_t readS64() { return static_cast<std::int64_t>(readU64()); }
 
 private:
     std::uint64_t readBigEndian(int count)
@@ -157,6 +153,11 @@ constexpr auto boxStco = fourcc("stco");
 constexpr auto boxCo64 = fourcc("co64");
 constexpr auto boxStsz = fourcc("stsz");
 constexpr auto boxStss = fourcc("stss");
+constexpr auto boxMvhd = fourcc("mvhd");
+constexpr auto boxTkhd = fourcc("tkhd");
+constexpr auto boxEdts = fourcc("edts");
+constexpr auto boxElst = fourcc("elst");
+constexpr auto boxColr = fourcc("colr");
 
 constexpr auto visualSampleEntrySize = 78;
 
@@ -178,6 +179,18 @@ struct Mp4StscEntry
 {
     std::uint32_t firstChunk = 0;
     std::uint32_t samplesPerChunk = 0;
+};
+
+// Which part of the media the movie shows, and when.
+struct Mp4Edit
+{
+    // Before the media starts, and of the media shown, in the movie's timescale. A
+    // shown duration of 0 means all of it.
+    std::uint64_t delay = 0;
+    std::uint64_t shownDuration = 0;
+
+    // Where in the media the movie starts, in the track's timescale.
+    std::int64_t mediaStart = 0;
 };
 
 struct Mp4TrackTables
@@ -224,6 +237,12 @@ struct Mp4TrackParser
         auto reader = BoxReader {payload};
         auto box = Box {};
         auto videoParsed = false;
+        auto mvhd = Box {};
+        auto movieDuration = std::uint64_t {0};
+
+        if (findChild(payload, boxMvhd, mvhd)
+            && !parseMdhd(mvhd.payload, movieTimescale, movieDuration))
+            movieTimescale = 0;
 
         while (nextBox(reader, box))
         {
@@ -313,7 +332,85 @@ struct Mp4TrackParser
         return findChild(trak, boxMdia, mdia)
                && findChild(mdia.payload, boxMdhd, mdhd) && parseMdhd(mdhd.payload)
                && findChild(mdia.payload, boxMinf, minf)
-               && findChild(minf.payload, boxStbl, stbl) && parseStbl(stbl.payload);
+               && findChild(minf.payload, boxStbl, stbl) && parseStbl(stbl.payload)
+               && parseEdits(trak) && parseTrackRotation(trak);
+    }
+
+    bool parseTrackRotation(Span<const std::uint8_t> trak)
+    {
+        auto tkhd = Box {};
+
+        if (!findChild(trak, boxTkhd, tkhd))
+            return true;
+
+        auto reader = BoxReader {tkhd.payload};
+        auto is64Bit = reader.readU8() == 1;
+        reader.skip(3);
+        reader.skip(is64Bit ? 32 : 20);
+        reader.skip(16);
+
+        auto cosine = reader.readS32();
+        auto sine = reader.readS32();
+
+        if (!reader.ok())
+            return false;
+
+        if (cosine == 0 && sine != 0)
+            info.rotationDegrees = sine > 0 ? 90 : 270;
+        else if (sine == 0 && cosine < 0)
+            info.rotationDegrees = 180;
+
+        return true;
+    }
+
+    bool parseEdits(Span<const std::uint8_t> trak)
+    {
+        constexpr auto normalRate = std::uint32_t {1} << 16;
+        constexpr auto noMedia = std::int64_t {-1};
+
+        auto edts = Box {};
+        auto elst = Box {};
+
+        if (!findChild(trak, boxEdts, edts)
+            || !findChild(edts.payload, boxElst, elst))
+            return true;
+
+        auto reader = BoxReader {elst.payload};
+        auto is64Bit = reader.readU8() == 1;
+        reader.skip(3);
+        auto entryCount = reader.readU32();
+
+        if (!reader.ok() || !tableFits(reader, entryCount, is64Bit ? 20 : 12))
+            return false;
+
+        auto foundMedia = false;
+
+        for (auto i = std::uint32_t {0}; i < entryCount; ++i)
+        {
+            auto duration =
+                is64Bit ? reader.readU64() : std::uint64_t {reader.readU32()};
+            auto mediaStart =
+                is64Bit ? reader.readS64() : std::int64_t {reader.readS32()};
+            auto rate = reader.readU32();
+
+            if (foundMedia || (mediaStart != noMedia && rate != normalRate))
+            {
+                info.unsupportedFeature = "an edit list that cuts or retimes it";
+                return true;
+            }
+
+            if (mediaStart == noMedia)
+            {
+                edit.delay += duration;
+                continue;
+            }
+
+            foundMedia = true;
+            edit.mediaStart = mediaStart;
+            edit.shownDuration = duration;
+        }
+
+        return reader.ok();
     }
 
     bool parseMdhd(Span<const std::uint8_t> payload)
@@ -426,7 +523,35 @@ struct Mp4TrackParser
 
         info.codecConfig.assign(config.payload.begin(), config.payload.end());
         info.codec = isAvc ? Mp4Codec::H264 : Mp4Codec::Hevc;
+        info.colour = parseColour(entry.payload.subspan(visualSampleEntrySize));
         return true;
+    }
+
+    static std::optional<Mp4Colour>
+        parseColour(Span<const std::uint8_t> sampleEntryBoxes)
+    {
+        auto colr = Box {};
+
+        if (!findChild(sampleEntryBoxes, boxColr, colr))
+            return {};
+
+        auto reader = BoxReader {colr.payload};
+        auto type = reader.readU32();
+        auto hasRange = type == fourcc("nclx");
+
+        if (!hasRange && type != fourcc("nclc"))
+            return {};
+
+        reader.skip(4);
+
+        auto colour = Mp4Colour {};
+        colour.matrix = reader.readU16();
+        colour.fullRange = hasRange && (reader.readU8() & 0x80) != 0;
+
+        if (!reader.ok())
+            return {};
+
+        return colour;
     }
 
     bool parseStts(Span<const std::uint8_t> payload)
@@ -489,7 +614,11 @@ struct Mp4TrackParser
         {
             auto firstChunk = reader.readU32();
             auto samplesPerChunk = reader.readU32();
-            reader.skip(4);
+            auto descriptionIndex = reader.readU32();
+
+            if (descriptionIndex != 1)
+                info.unsupportedFeature = "more than one sample description";
+
             tables.stsc.push_back({firstChunk, samplesPerChunk});
         }
 
@@ -560,6 +689,10 @@ struct Mp4TrackParser
     Mp4TrackInfo info;
     Mp4AudioInfo audio;
     Mp4TrackTables tables;
+    Mp4Edit edit;
+
+    // 0 when the file does not say.
+    std::uint32_t movieTimescale = 0;
 };
 
 bool stscEntriesAreOrdered(const Mp4TrackTables& tables)
@@ -585,6 +718,10 @@ bool resolveSampleRanges(const Mp4TrackTables& tables,
                          Vector<Mp4Sample>& out)
 {
     if (!stscEntriesAreOrdered(tables))
+        return false;
+
+    if (tables.constantSampleSize != 0
+        && tables.sampleCount > fileSize / tables.constantSampleSize)
         return false;
 
     auto sampleSizeAt = [&](std::uint32_t index)
@@ -683,6 +820,42 @@ bool applyTimestamps(const Mp4TrackTables& tables, Vector<Mp4Sample>& out)
     return true;
 }
 
+// Moves the samples from the media's timeline to the movie's.
+bool applyEdit(const Mp4Edit& edit,
+               std::uint32_t movieTimescale,
+               Mp4TrackInfo& info,
+               Vector<Mp4Sample>& out)
+{
+    // Doubles hold every time below this exactly.
+    constexpr auto latestTime = 9.0e15;
+
+    if (movieTimescale == 0 && edit.delay > 0)
+        return false;
+
+    auto toTrackTime = [&](std::uint64_t movieTime)
+    {
+        return static_cast<double>(movieTime) * info.timescale
+               / std::max(movieTimescale, 1u);
+    };
+
+    auto delay = std::round(toTrackTime(edit.delay));
+    auto end = std::round(toTrackTime(edit.delay) + toTrackTime(edit.shownDuration));
+    auto mediaStart = static_cast<double>(edit.mediaStart);
+
+    if (end > latestTime || std::abs(mediaStart) > latestTime)
+        return false;
+
+    auto shift = static_cast<std::int64_t>(delay - mediaStart);
+
+    for (auto& sample: out)
+        sample.presentationTime += shift;
+
+    if (movieTimescale != 0 && edit.shownDuration > 0)
+        info.presentationEnd = static_cast<std::int64_t>(end);
+
+    return true;
+}
+
 bool markKeyframes(const Mp4TrackTables& tables, Vector<Mp4Sample>& out)
 {
     if (!tables.hasStss)
@@ -737,6 +910,7 @@ bool Mp4Demuxer::parse(Span<const std::uint8_t> fileBytes)
 
     if (!resolveSampleRanges(parser.tables, fileBytes.getSize(), samples)
         || !applyTimestamps(parser.tables, samples)
+        || !applyEdit(parser.edit, parser.movieTimescale, parser.info, samples)
         || !markKeyframes(parser.tables, samples))
         return false;
 

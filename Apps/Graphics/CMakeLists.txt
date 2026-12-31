@@ -1,6 +1,21 @@
 # The Graphics demos, in the example gallery under Graphics
 # (Apps/Gallery/Gallery.cmake): `Gallery --demo Todo` runs one directly.
 
+# Snapshot capture is portable (macOS, iOS, Windows, Linux); the Screen mode
+# falls back gracefully where it is not yet available.
+if (EACP_HAS_TEXT AND EACP_HAS_VIDEO)
+    eacp_add_demo(VideoRecorderDemo
+            SOURCES VideoRecorderDemo/Main.cpp
+            LINKS eacp-ui eacp-video
+            DISPLAY_NAME "VideoRecorderDemo"
+            BUNDLE_ID "com.eacp.videorecorderdemo"
+            DESCRIPTION "An animated view recorded to a video file in Downloads.")
+endif ()
+
+if (LINUX)
+    return()
+endif ()
+
 # The component tier: a window and a glyph rasterizer are all these need.
 if (EACP_HAS_TEXT)
     eacp_add_demo(GUI
@@ -81,17 +96,6 @@ if (EACP_HAS_TEXT AND EACP_HAS_SOCKETS AND NOT IOS)
             DISPLAY_NAME "IPC Demo"
             BUNDLE_ID "com.eacp.ipcdemo"
             DESCRIPTION "Two processes, two windows, clicks sent over a typed IPC RPC bridge.")
-endif ()
-
-# Snapshot capture is portable (macOS, iOS, Windows); the Screen mode falls back
-# gracefully where it is not yet available.
-if (EACP_HAS_TEXT AND EACP_HAS_CAPTURE)
-    eacp_add_demo(VideoRecorderDemo
-            SOURCES VideoRecorderDemo/Main.cpp
-            LINKS eacp-ui eacp-video
-            DISPLAY_NAME "VideoRecorderDemo"
-            BUNDLE_ID "com.eacp.videorecorderdemo"
-            DESCRIPTION "An animated view recorded to a video file in Downloads.")
 endif ()
 
 # These paint through the platform's own 2D Context and its fonts.

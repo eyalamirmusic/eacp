@@ -74,6 +74,13 @@ Bytes mp4FullBox(const char* type, std::uint8_t version, const Bytes& payload)
     return mp4Box(type, body);
 }
 
+struct TestEdit
+{
+    std::uint32_t duration = 0;
+    std::int32_t mediaTime = 0;
+    std::uint32_t rate = 0x00010000;
+};
+
 // Builds a minimal but structurally complete MP4 in memory, with knobs for
 // every variation the demuxer must handle. Sample i is filled with the byte
 // i + 1, so a resolved byte range can be checked against the sample it is
@@ -103,6 +110,17 @@ struct TestMp4Builder
     bool stscFirstChunkZero = false;
     std::uint64_t chunkOffsetOverride = 0;
     Vector<std::string> omitBoxes;
+
+    // Entries of an edit list, durations in this movie timescale.
+    std::uint32_t movieTimescale = 600;
+    Vector<TestEdit> edits;
+
+    // The first two entries of the track's display matrix, when not both 0.
+    std::int32_t matrixCosine = 0;
+    std::int32_t matrixSine = 0;
+
+    Bytes colrPayload;
+    std::uint32_t sampleDescriptionIndex = 1;
     Bytes codecConfig {0x01, 0x64, 0x00, 0x28, 0xFF, 0xE1};
 
     bool omits(const char* name) const { return omitBoxes.contains(name); }
@@ -193,6 +211,9 @@ struct TestMp4Builder
         if (!omitConfigBox)
             body.addFrom(mp4Box(hevc ? "hvcC" : "avcC", codecConfig));
 
+        if (!colrPayload.empty())
+            body.addFrom(mp4Box("colr", colrPayload));
+
         return mp4Box(hevc ? "hvc1" : "avc1", body);
     }
 
@@ -247,7 +268,7 @@ struct TestMp4Builder
             auto first = stscFirstChunkZero && firstChunk == 1 ? 0u : firstChunk;
             appendBE32(payload, first);
             appendBE32(payload, samplesPerChunk);
-            appendBE32(payload, 1);
+            appendBE32(payload, sampleDescriptionIndex);
         }
 
         return mp4FullBox("stsc", 0, payload);
@@ -354,12 +375,35 @@ struct TestMp4Builder
     Bytes buildElst() const
     {
         auto payload = Bytes {};
-        appendBE32(payload, 1);
-        appendBE32(payload, static_cast<std::uint32_t>(durationUnits()));
-        appendBE32(payload, 0);
-        appendBE16(payload, 1);
-        appendBE16(payload, 0);
+        appendBE32(payload, static_cast<std::uint32_t>(edits.size()));
+
+        for (auto& edit: edits)
+        {
+            appendBE32(payload, edit.duration);
+            appendBE32(payload, static_cast<std::uint32_t>(edit.mediaTime));
+            appendBE32(payload, edit.rate);
+        }
+
         return mp4Box("edts", mp4FullBox("elst", 0, payload));
+    }
+
+    Bytes buildMvhd() const
+    {
+        auto payload = Bytes {};
+        appendRun(payload, 8, 0);
+        appendBE32(payload, movieTimescale);
+        appendRun(payload, 80, 0);
+        return mp4FullBox("mvhd", 0, payload);
+    }
+
+    Bytes buildTkhd() const
+    {
+        auto payload = Bytes {};
+        appendRun(payload, 36, 0);
+        appendBE32(payload, static_cast<std::uint32_t>(matrixCosine));
+        appendBE32(payload, static_cast<std::uint32_t>(matrixSine));
+        appendRun(payload, 36, 0);
+        return mp4FullBox("tkhd", 0, payload);
     }
 
     Bytes buildMoov(std::uint64_t mdatPayloadStart) const
@@ -388,12 +432,21 @@ struct TestMp4Builder
 
         auto trak = Bytes {};
 
-        if (includeUnknownBoxes)
+        if (matrixCosine != 0 || matrixSine != 0)
+            trak.addFrom(buildTkhd());
+
+        if (!edits.empty())
             trak.addFrom(buildElst());
+
+        if (includeUnknownBoxes)
+            trak.addFrom(mp4Box("tref", Bytes {1, 2, 3}));
 
         trak.addFrom(mp4Box("mdia", mdia));
 
         auto moovPayload = Bytes {};
+
+        if (!omits("mvhd"))
+            moovPayload.addFrom(buildMvhd());
 
         if (includeUnknownBoxes)
             moovPayload.addFrom(mp4Box("udta", Bytes {1, 2, 3}));
@@ -466,7 +519,8 @@ bool sampleContentMatches(const Video::Mp4Demuxer& demuxer)
 
 // The demuxer opens a real encoder-written file and reads the track the
 // same way the platform decoder does.
-auto tOpensSyntheticClip = test("Mp4Demuxer/opensSyntheticClip") = []
+auto tOpensSyntheticClip =
+    VideoTests::encoderTest("Mp4Demuxer/opensSyntheticClip") = []
 {
     check(!demuxTestClip().empty());
 
@@ -486,7 +540,8 @@ auto tOpensSyntheticClip = test("Mp4Demuxer/opensSyntheticClip") = []
 };
 
 // The sample tables account for every frame the encoder produced.
-auto tSampleCount = test("Mp4Demuxer/sampleCountMatchesEncoder") = []
+auto tSampleCount =
+    VideoTests::encoderTest("Mp4Demuxer/sampleCountMatchesEncoder") = []
 {
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(demuxTestClip()));
@@ -497,7 +552,7 @@ auto tSampleCount = test("Mp4Demuxer/sampleCountMatchesEncoder") = []
 // Decode times rise monotonically and the durations add up to the clip
 // length. Nothing here assumes a specific timescale or GOP structure —
 // the encoder does not pin those.
-auto tDecodeTimesRise = test("Mp4Demuxer/decodeTimesRise") = []
+auto tDecodeTimesRise = VideoTests::encoderTest("Mp4Demuxer/decodeTimesRise") = []
 {
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(demuxTestClip()));
@@ -519,7 +574,8 @@ auto tDecodeTimesRise = test("Mp4Demuxer/decodeTimesRise") = []
 
 // The stream must start on a sync sample; whether later frames are
 // keyframes is the encoder's business.
-auto tFirstSampleKeyframe = test("Mp4Demuxer/firstSampleIsKeyframe") = []
+auto tFirstSampleKeyframe =
+    VideoTests::encoderTest("Mp4Demuxer/firstSampleIsKeyframe") = []
 {
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(demuxTestClip()));
@@ -529,7 +585,8 @@ auto tFirstSampleKeyframe = test("Mp4Demuxer/firstSampleIsKeyframe") = []
 // Every byte range lands inside the file, sampleBytes agrees with it, and
 // the first sample starts with a plausible length-prefixed NAL unit — the
 // shape avcC's lengthSizeMinusOne promises.
-auto tSampleRangesInsideFile = test("Mp4Demuxer/sampleRangesInsideFile") = []
+auto tSampleRangesInsideFile =
+    VideoTests::encoderTest("Mp4Demuxer/sampleRangesInsideFile") = []
 {
     auto demuxer = Video::Mp4Demuxer {};
     check(demuxer.open(demuxTestClip()));
@@ -754,7 +811,134 @@ auto tHevcTrack = test("Mp4Demuxer/hevcTrack") = []
     check(demuxer.track().codecConfig == builder.codecConfig);
 };
 
-// free, udta, edts/elst and moof are present but out of scope: the parser
+Vector<std::int64_t> presentationTimesOf(const Video::Mp4Demuxer& demuxer)
+{
+    auto times = Vector<std::int64_t> {};
+
+    for (auto& sample: demuxer.samples())
+        times.push_back(sample.presentationTime);
+
+    return times;
+}
+
+auto tEditListShifts = test("Mp4Demuxer/editListMovesPresentationTimes") = []
+{
+    auto builder = TestMp4Builder {};
+    auto demuxer = Video::Mp4Demuxer {};
+
+    check(parseBytes(demuxer, builder.build()));
+    check(!demuxer.track().presentationEnd.has_value());
+
+    // Half a second late.
+    builder.edits = {{.duration = 300, .mediaTime = -1}, {.duration = 300}};
+    check(parseBytes(demuxer, builder.build()));
+    check(presentationTimesOf(demuxer)
+          == Vector<std::int64_t> {500, 600, 700, 800, 900});
+    check(demuxer.samples()[1].decodeTime == 100);
+    check(demuxer.track().presentationEnd == 1000);
+
+    // From 0.2 seconds into the media, for 0.2 seconds.
+    builder.edits = {{.duration = 120, .mediaTime = 200}};
+    check(parseBytes(demuxer, builder.build()));
+    check(presentationTimesOf(demuxer)
+          == Vector<std::int64_t> {-200, -100, 0, 100, 200});
+    check(demuxer.track().presentationEnd == 200);
+    check(demuxer.track().unsupportedFeature.empty());
+
+    // A duration of 0 stands for all of the media.
+    builder.edits = {{.mediaTime = 100}};
+    check(parseBytes(demuxer, builder.build()));
+    check(demuxer.samples()[0].presentationTime == -100);
+    check(!demuxer.track().presentationEnd.has_value());
+};
+
+auto tEditListLimits = test("Mp4Demuxer/reportsEditListsItCannotFollow") = []
+{
+    auto builder = TestMp4Builder {};
+    auto demuxer = Video::Mp4Demuxer {};
+
+    builder.edits = {{.duration = 60}, {.duration = 60, .mediaTime = 300}};
+    check(parseBytes(demuxer, builder.build()));
+    check(!demuxer.track().unsupportedFeature.empty());
+
+    builder.edits = {{.duration = 60, .rate = 0x00020000}};
+    check(parseBytes(demuxer, builder.build()));
+    check(!demuxer.track().unsupportedFeature.empty());
+
+    builder.edits = {{.duration = 60, .mediaTime = -1}, {.duration = 60}};
+    builder.omitBoxes = {"mvhd"};
+    check(!parseBytes(demuxer, builder.build()));
+
+    builder.omitBoxes = {};
+    builder.edits = {};
+    builder.sampleDescriptionIndex = 2;
+    check(parseBytes(demuxer, builder.build()));
+    check(!demuxer.track().unsupportedFeature.empty());
+};
+
+auto tRotation = test("Mp4Demuxer/readsTheDisplayRotation") = []
+{
+    constexpr auto one = 0x00010000;
+
+    auto rotationWith = [](std::int32_t cosine, std::int32_t sine)
+    {
+        auto builder = TestMp4Builder {};
+        builder.matrixCosine = cosine;
+        builder.matrixSine = sine;
+
+        auto demuxer = Video::Mp4Demuxer {};
+        check(parseBytes(demuxer, builder.build()));
+        return demuxer.track().rotationDegrees;
+    };
+
+    check(rotationWith(0, 0) == 0);
+    check(rotationWith(one, 0) == 0);
+    check(rotationWith(0, one) == 90);
+    check(rotationWith(-one, 0) == 180);
+    check(rotationWith(0, -one) == 270);
+};
+
+auto tContainerColour = test("Mp4Demuxer/readsTheContainersColour") = []
+{
+    auto builder = TestMp4Builder {};
+    auto demuxer = Video::Mp4Demuxer {};
+    check(parseBytes(demuxer, builder.build()));
+    check(!demuxer.track().colour.has_value());
+
+    appendTag(builder.colrPayload, "nclx");
+    builder.colrPayload.addFrom(Bytes {0, 5, 0, 6, 0, 5, 0x80});
+    check(parseBytes(demuxer, builder.build()));
+    check(demuxer.track().colour.has_value());
+    check(demuxer.track().colour->matrix == 5);
+    check(demuxer.track().colour->fullRange);
+
+    builder.colrPayload = {};
+    appendTag(builder.colrPayload, "nclc");
+    builder.colrPayload.addFrom(Bytes {0, 1, 0, 1, 0, 1});
+    check(parseBytes(demuxer, builder.build()));
+    check(demuxer.track().colour->matrix == 1);
+    check(!demuxer.track().colour->fullRange);
+};
+
+auto tHugeConstantCount =
+    test("Mp4Demuxer/refusesMoreConstantSamplesThanTheFileHolds") = []
+{
+    auto builder = TestMp4Builder {};
+    builder.constantSampleSize = 16;
+    builder.constantSampleCount = 6;
+    builder.samplesPerChunkPattern = {6};
+    auto bytes = builder.build();
+
+    auto tag = std::string_view {"stsz"};
+    auto stsz = std::ranges::search(bytes, tag).begin();
+    constexpr auto countOffset = 12;
+    *(stsz + countOffset) = 0x3F;
+
+    auto demuxer = Video::Mp4Demuxer {};
+    check(!parseBytes(demuxer, bytes));
+};
+
+// free, udta, tref and moof are present but out of scope: the parser
 // steps over them and still finds the track.
 auto tSkipsUnknownBoxes = test("Mp4Demuxer/skipsUnknownBoxes") = []
 {

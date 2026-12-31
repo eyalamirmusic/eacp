@@ -137,7 +137,8 @@ void checkRefusedWithoutTouching(std::string_view extension, std::string_view re
     check(Files::readFile(file.path()) == contents);
 }
 
-auto tH264IsTheDefault = test("Encoder/writesH264UnlessAskedOtherwise") = []
+auto tH264IsTheDefault =
+    VideoTests::encoderTest("Encoder/writesH264UnlessAskedOtherwise") = []
 {
     check(Video::VideoSpec {}.codec == Video::VideoCodec::H264);
     check(Video::canEncode(Video::VideoCodec::H264));

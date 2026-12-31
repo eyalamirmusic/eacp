@@ -249,7 +249,7 @@ auto tAudioTimeDelaysByLatency = test("AudioTimeline/delaysByOutputLatency") = [
 // finish() leaves behind is what the NEXT recording's drain thread reads to
 // decide whether there is a track to write into.
 auto tEncoderStopsAcceptingAudioOnceFinished =
-    test("Encoder/stopsAcceptingAudioOnceFinished") = []
+    VideoTests::encoderTest("Encoder/stopsAcceptingAudioOnceFinished") = []
 {
     auto spec = Video::EncoderSpec {};
     spec.video.width = 320;

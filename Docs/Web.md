@@ -1532,7 +1532,8 @@ yet been seen green on SwiftShader, so it stays out until it is.
   a folder chooser (`webkitdirectory`), a menu bar; `WebView` as an `<iframe>`
   with a `postMessage` bridge for `ScriptHost`; a Canvas2D `Context`
   (`EACP_HAS_CONTEXT`), for the `Apps/GPU` overlays; the camera
-  through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs;
+  through `getUserMedia` (`EACP_HAS_CAPTURE`) and video through WebCodecs
+  (`EACP_HAS_VIDEO`);
   threads beyond what `THREADS` gives (below). Servers, sockets, IPC, plugins and
   Core ML stay out for good.
 - **Known and left alone.** `TaskGroup::wait()` from a task can still return
