@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstring>
+#include <stdexcept>
 #include <sys/mman.h>
 #include <sys/timerfd.h>
 
@@ -49,7 +50,9 @@ public:
         capability.device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
         modes.add({V4L2_PIX_FMT_YUYV, 64, 48, {30}});
 
-        (void) ::ftruncate(memory.get(), bufferBytes * mostBuffers);
+        if (::ftruncate(memory.get(), bufferBytes * mostBuffers) != 0)
+            throw std::runtime_error("FakeV4l2: cannot size its memory file");
+
         setInterval(2);
 
         V4l2::system() = {
