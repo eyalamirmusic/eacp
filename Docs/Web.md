@@ -1123,6 +1123,75 @@ Only text: images and other kinds of a paste are not read, and
 activation: a real copy to the system clipboard and a trusted paste are
 untried in any browser.
 
+## WebAssembly jobs
+
+A page starts no processes, but it can run another WebAssembly module in a web
+worker, away from its own thread. `Processes::WasmJob`
+(`Core/Process/WasmJob.h`) does so, like a process with arguments, an
+environment, stdin and files, whose events arrive on the main thread:
+
+```cpp
+auto options = Processes::WasmJobOptions {};
+options.arguments = {"--verbose", "in.txt"};
+options.inputFiles = {{"in.txt", contents}};
+options.outputPaths = {"out.txt"};
+options.onOutput = [](std::string_view text) { show(text); };
+options.onFinished = [](const Processes::WasmJobResult& result) { use(result); };
+
+job.emplace(program, std::move(options)); // a std::optional<WasmJob> member
+```
+
+- **`WasmModule`** compiles its bytes once, in the background; every job made
+  from it, or from a copy of it, shares the compiled code. Bytes that are no
+  module make each of its jobs crash with the engine's message.
+- **`onFinished`** is called once, always on a later turn: `exited` with a code
+  and the output files, `crashed` with a message (a trap, or a worker that
+  could not start), or `terminated`. Nothing waits for a job, so it needs no
+  nested pump.
+- **`terminate()`** ends the worker at once, an endless loop included, and no
+  output follows it. Destroying the `WasmJob` does the same and calls nothing.
+- **No headers needed.** A job shares no memory with the page, so it needs no
+  cross-origin isolation, and works in `THREADS` apps too, from their main
+  thread only. The worker's script is in the app's `.js` and starts from a
+  Blob URL, so `EACP_WEB_SINGLE_FILE` makes no difference; a page with a
+  Content-Security-Policy has to allow `worker-src blob:` and
+  `'wasm-unsafe-eval'`. Under node a job is a `worker_threads` worker.
+
+Off the web `canRunWasmJobs()` is false, and every job reports a crash.
+
+By default a module is a WASI preview 1 program, what clang makes for
+`wasm32-wasip1`: it has a `_start`. `Process/WasmJobWorker-Web.js` serves it
+arguments, environment, standard streams, clocks, random numbers and a file
+system in memory. That one starts with the input files and their folders, `/`
+being both its root and the working directory, and ends with the job; a folder
+for an output has to be made by the program or come with an input file. There
+are no links, sleeping, sockets or threads, whose calls fail with `ENOSYS`,
+and stdin is all there from the start. `stackOverflowed` tells of the engine's
+call stack. A program can also run out of the stack in its own memory, which
+is an ordinary crash, usually `memory access out of bounds`.
+
+`workerScript` replaces the WASI part for a module of another kind, such as
+one with Emscripten's own JavaScript. It is the source of a classic script,
+which calls `serveWasmJob` once with a function that runs the job:
+
+```js
+serveWasmJob(async ({module, args, environment, stdin, files, outputs, baseUrl,
+                     write}) => {
+  importScripts(new URL('Tool.js', baseUrl));
+  write('stdout', 'text or a Uint8Array');
+  return {exitCode: 0, files: new Map([['out.txt', bytes]])};
+});
+```
+
+`module` is the compiled `WebAssembly.Module`, `args` starts with the
+program's name, `environment` is a list of `NAME=value`, `stdin` a
+`Uint8Array`, `files` a `Map` from path to `Uint8Array` as the returned one
+is, and `outputs` a list of paths. `baseUrl` is the page's URL, since relative
+ones do not resolve in a Blob's worker (empty under node, which has no
+`importScripts` either). A page opened from `file://` runs jobs, but Chrome
+lets none of their workers import a file: there, `workerScript` has to hold
+everything it needs. What the function throws is reported as a crash.
+
 ## What is stubbed
 
 Each of these answers the way the other platforms without the feature do, so
@@ -1130,7 +1199,8 @@ callers need no special case:
 
 - **Processes**: `Process-Default.cpp`, the source iOS shares, launches
   nothing; `launched()` is false and `run()` returns a result whose `launched`
-  is false.
+  is false. What can run instead is a WebAssembly module (see "WebAssembly
+  jobs").
 - **Dynamic libraries and hot reload**: `DynamicLibrary` is always invalid,
   with "dynamic libraries cannot be loaded on the web" as its reason.
   `eacp_add_plugin` stops the configure with a `FATAL_ERROR`, since the web
@@ -1395,6 +1465,16 @@ that a worker is not the main thread and that its `callAsync` and `callAfter`
 run on the main one. The threaded one (built only with `EACP_WEB_ATOMICS`
 on) is a node entry and `WebThreadsHarnessHeadless`, a page served
 `--isolated`.
+
+WebAssembly jobs have a suite of their own, `WasmJobTests`
+(`Tests/Core/WasmJob/`), linked with the nested pump and without node's file
+system, so that it runs in both places: its `WasmJob` group in headless
+Chrome, and all of it under node as `WasmJobNode`. What its jobs run is
+`WasmJobProgram-Web.cpp`, which the same Emscripten builds as a standalone
+module and `res_embed_add` embeds. `WasmJobHarness` and `WasmJobThreadsHarness`
+are one app without the nested pump, in each thread mode, node and Chrome
+both: a job that exits, one terminated in an endless loop and one still
+running when the app quits.
 
 The GPU runs in the browser alone. `Compute`, `AsyncCompute` and
 `CpuCompute` are

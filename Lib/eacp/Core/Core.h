@@ -18,6 +18,7 @@
 #include "Plugins/ReloadableLibrary.h"
 #include "Process/BuildRunner.h"
 #include "Process/Process.h"
+#include "Process/WasmJob.h"
 #include "Sensors/Motion.h"
 #include "Threads/Async.h"
 #include "Threads/AsyncScope.h"

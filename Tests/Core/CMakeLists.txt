@@ -78,7 +78,8 @@ if (NOT EMSCRIPTEN)
             HotReloadLoopTests.cpp
             ProcessDescendantsTests.cpp
             ReloadableLibraryTests.cpp
-            ReloadableTests.cpp)
+            ReloadableTests.cpp
+            WasmJobTests.cpp)
 endif ()
 
 # The file/folder picker seam is Windows-only (FilePicker-Windows.h), and
@@ -397,8 +398,11 @@ if (NOT CMAKE_CROSSCOMPILING)
             TEST_INCLUDE_FILES "${clipboard_lock_file}")
 endif ()
 
-# Every case there launches a child, which the web cannot.
-if (NOT EMSCRIPTEN)
+# Every case there launches a child, which the web cannot; what it runs in a
+# process's place is a WebAssembly module in a worker.
+if (EMSCRIPTEN)
+    add_subdirectory(WasmJob)
+else ()
     add_subdirectory(Process)
 endif ()
 
