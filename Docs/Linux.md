@@ -330,6 +330,25 @@ An app that ships `eacp-video` on Linux redistributes vo-aacenc, and Apache-2.0
 asks for a copy of its license and notice with it: `COPYING` and `NOTICE` in the
 fetched source.
 
+### Camera
+
+`eacp-camera` talks to the kernel's V4L2 interface directly: `linux/videodev2.h`
+at build time and ioctls at run time, with no library and no package. MJPEG is
+decoded with the stb decoder the image codecs already use. A camera is a
+`/dev/video*` node the user may open. Desktop logins usually grant that; elsewhere
+the user joins the group that owns the nodes, `video` on most distributions.
+
+- `Camera/V4l2Device-Linux.*`: the nodes, their ids, names and modes, and the
+  choice of a mode. Every system call goes through `V4l2::system()`, which
+  `Tests/Camera/FakeV4l2-Linux.h` replaces with a fake driver.
+- `Camera/V4l2Frames-Linux.*`: the pixel formats and their conversion.
+- `Camera/MotionJpeg-Linux.*`: the MJPEG decoder.
+- `Camera/Camera-Linux.cpp`: streaming, on a thread of its own.
+
+`CameraTests` opens no real camera unless `EACP_TEST_CAMERA=1` is set, and lists
+that test as skipped otherwise. What the backend accepts and how it behaves is in
+`Lib/eacp/Camera/README.md`, "Linux".
+
 ### WebKit
 
 The `WebView` module needs a WebKit: WebKitGTK 4.1, 2.40 or later
@@ -1058,6 +1077,7 @@ those steps run.
 | `EACP_VK_RENDER_PASSES=1` | Runs a Vulkan 1.3 device on the render-pass path a 1.1 device takes |
 | `EACP_VK_LEGACY_SYNC=1` | Runs a device with `VK_KHR_synchronization2` on the Vulkan 1.0 barrier and submit path a device without it takes |
 | `EACP_OPENH264_LIBRARY=<path>` | The OpenH264 library the H.264 encoder and decoder open, instead of the system's `libopenh264.so.8` |
+| `EACP_TEST_CAMERA=1` | Lets `CameraTests` stream from the machine's first camera for a few seconds, printing frame counts and brightness and keeping no picture |
 | `EACP_X11_NO_XI2=1` | Refuses XInput 2, so the X11 backend takes the core pointer path |
 | `EACP_REQUIRE_GPU=1` | Makes `GPUTests` fail rather than self-skip when no device came up |
 | `EACP_REQUIRE_DISPLAY=1` | Makes the window and present tests fail rather than self-skip without a display server |

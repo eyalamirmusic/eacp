@@ -215,7 +215,7 @@ browser `<canvas>` with WebGPU.
 | Compute kernels on the CPU | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Text, sprites, UI components, SVG | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | WebView | ✅ | ✅ | ✅ | — | ✅ | — |
-| Camera | ✅ | ✅ | ✅ | ✅ | — | — |
+| Camera | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Video | ✅ | ✅ | ✅ | — | ✅ | — |
 | Share sheet, save to Photos | ✅ | — | ✅ | — | — | — |
 | ML through Core ML | ✅ | — | ✅ | — | — | — |
