@@ -177,9 +177,6 @@ void GlyphRenderer::drawQueue(RenderPass& pass,
                               Texture& texture,
                               bool colored)
 {
-    if (queue.empty())
-        return;
-
     auto clipped = isClipped();
 
     if (clipped)
@@ -244,8 +241,11 @@ void GlyphRenderer::flush(RenderPass& pass, GlyphAtlas& atlas)
         prepared = true;
     }
 
-    drawQueue(pass, masks, atlas.maskTexture(), false);
-    drawQueue(pass, colors, atlas.colorTexture(), true);
+    if (!masks.empty())
+        drawQueue(pass, masks, atlas.maskTexture(), false);
+
+    if (!colors.empty())
+        drawQueue(pass, colors, atlas.colorTexture(), true);
 
     masks.clear();
     colors.clear();

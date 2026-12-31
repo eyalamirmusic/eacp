@@ -3,6 +3,7 @@
 
 #include <eacp/Sprites/Sprites.h>
 
+#include <cmath>
 #include <set>
 
 using namespace eacp::Testing;
@@ -230,7 +231,165 @@ auto tEmptyBatchDrawsNothing = test("GlyphRenderer/nothingQueuedDrawsNothing") =
     check(glyphInkPixels(image) == 0);
 };
 
-auto tQueueTracksAdds = test("GlyphRenderer/queueCountsWhatWasAdded") = []
+namespace
+{
+constexpr auto tileSize = 8;
+constexpr auto firstMaskTile = U'A';
+constexpr auto firstColorTile = U'\U0001F600';
+
+float shadeOf(char32_t codepoint)
+{
+    return (float) (40 + codepoint * 37 % 200) / 255.f;
+}
+
+// Solid tiles, each codepoint a shade of its own, so sampling the wrong place
+// in the atlas changes the pixels.
+struct TileSource final : GlyphSource
+{
+    FontMetrics metrics(const FontVariant&) const override { return {}; }
+    float scale() const override { return 1.f; }
+    ShapedRun shape(std::string_view, const FontVariant&) const override
+    {
+        return {};
+    }
+
+    GlyphBitmap rasterize(GlyphKey key,
+                          const FontVariant&,
+                          const RasterRequest&) const override
+    {
+        const auto shade = (std::uint8_t) std::lround(shadeOf(key.glyph) * 255.f);
+
+        auto bitmap = GlyphBitmap {};
+        bitmap.valid = true;
+        bitmap.width = tileSize;
+        bitmap.height = tileSize;
+
+        if (key.glyph < firstColorTile)
+        {
+            bitmap.pixels.assign(tileSize * tileSize, shade);
+            return bitmap;
+        }
+
+        bitmap.format = GlyphFormat::Color;
+
+        for (auto pixel = 0; pixel < tileSize * tileSize; ++pixel)
+            for (const auto channel: {0, (int) shade, 0, 255})
+                bitmap.pixels.add((std::uint8_t) channel);
+
+        return bitmap;
+    }
+};
+
+struct TileView final : GPU::GPUView
+{
+    TileView()
+    {
+        setSampleCount(1);
+        setBounds({0.f, 0.f, viewSize, viewSize});
+        renderer.setViewportSize({viewSize, viewSize});
+    }
+
+    static GlyphSlot slotFor(GlyphAtlas& atlas, char32_t codepoint)
+    {
+        return atlas.glyph(GlyphKey {codepoint, 0}, {});
+    }
+
+    void pack(char32_t first, int count)
+    {
+        for (auto index = 0; index < count; ++index)
+            slotFor(atlas, first + (char32_t) index);
+    }
+
+    void render(GPU::Frame& frame) override
+    {
+        auto pass = frame.beginPass({{0.f, 0.f, 0.f, 1.f}});
+
+        renderer.begin();
+
+        for (auto index = 0; index < shown.size(); ++index)
+        {
+            const auto slot = slotFor(atlas, shown[index]);
+
+            renderer.add({(float) (index * tileSize), 0.f, tileSize, tileSize},
+                         slot.src,
+                         Graphics::Color::white(),
+                         slot.format == GlyphFormat::Color);
+        }
+
+        atlas.commit();
+        renderer.flush(pass, atlas);
+    }
+
+    void checkPixels()
+    {
+        const auto image = renderToImage(1.f);
+        check(image.isValid());
+
+        for (auto index = 0; index < shown.size(); ++index)
+        {
+            const auto shade = shadeOf(shown[index]);
+            const auto expected = shown[index] < firstColorTile
+                                      ? Graphics::Color {shade, shade, shade}
+                                      : Graphics::Color {0.f, shade, 0.f};
+
+            const auto left = index * tileSize;
+
+            for (const auto x: {left + 1, left + tileSize - 2})
+                for (const auto y: {1, tileSize - 2})
+                    check(isNearColor(image.at(x, y), expected));
+        }
+    }
+
+    Vector<char32_t> shown {firstMaskTile,
+                            firstColorTile,
+                            firstMaskTile + 1,
+                            firstColorTile + 1,
+                            firstMaskTile + 2};
+
+    static OwningPointer<GlyphSource> makeTiles(const FontRequest&)
+    {
+        return OwningPointer<GlyphSource> {makeOwned<TileSource>()};
+    }
+
+    GlyphAtlas atlas {makeTiles, {}, 64, 128};
+    GlyphRenderer renderer;
+};
+} // namespace
+
+auto tPagesOfDifferentSizesDraw =
+    test("GlyphRenderer/mixedGlyphsDrawTheSameAfterEitherPageGrowsOrClears") = []
+{
+    if (!GPU::Device::shared().isValid())
+        return;
+
+    constexpr auto growsAPage = 60;
+    constexpr auto clearsAPage = 300;
+
+    for (const auto fills: {firstMaskTile, firstColorTile})
+    {
+        auto view = TileView {};
+        auto& atlas = view.atlas;
+
+        const auto filled =
+            fills == firstMaskTile ? GlyphFormat::Mask : GlyphFormat::Color;
+        const auto other =
+            fills == firstMaskTile ? GlyphFormat::Color : GlyphFormat::Mask;
+
+        view.checkPixels();
+
+        view.pack(fills, growsAPage);
+        check(atlas.size(filled) == 128 && atlas.size(other) == 64);
+        check(atlas.generation() == 0);
+        view.checkPixels();
+
+        view.pack(fills, clearsAPage);
+        check(atlas.size(filled) == 128 && atlas.size(other) == 64);
+        check(atlas.generation() > 0);
+        view.checkPixels();
+    }
+};
+
+auto tQueueTracksAdds =test("GlyphRenderer/queueCountsWhatWasAdded") = []
 {
     auto renderer = GlyphRenderer {};
 

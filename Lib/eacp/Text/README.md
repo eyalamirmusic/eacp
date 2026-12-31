@@ -42,10 +42,13 @@ slots when `generation()` changes.
 ## The atlas
 
 `GlyphAtlas` holds glyph masks in an R8Unorm texture, tinted at draw time,
-and colour glyphs (emoji) in an RGBA8 one, drawn as they are. When full it
-doubles up to its maximum size with every slot kept; at the maximum it
-clears and `generation()` ticks. Face indices from `findOrAddFace` stay valid
-for the atlas's lifetime, across scale changes.
+and colour glyphs (emoji) in an RGBA8 one, drawn as they are. Each page
+allocates nothing until its first glyph and grows on its own, so the two can
+differ in size: read it from the texture, or from `size(format)`. A full page
+doubles up to the maximum size with every slot kept; at the maximum that page
+clears, the other keeps its glyphs, and `generation()` ticks. Face indices
+from `findOrAddFace` stay valid for the atlas's lifetime, across scale
+changes.
 
 A mask glyph is rasterized at a few positions within a pixel and for the
 `TextTone` of its colour, each its own slot, so text lands on whole device

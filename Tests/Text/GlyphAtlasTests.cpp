@@ -153,6 +153,21 @@ struct Harness
     Vector<StubSource*> sources;
     OwningPointer<GlyphAtlas> atlas;
 };
+
+constexpr auto firstMask = U'A';
+constexpr auto firstColor = U'\U0001F600';
+
+void requestGlyphs(GlyphAtlas& atlas, char32_t first, int count)
+{
+    for (auto index = 0; index < count; ++index)
+        atlas.glyph(first + (char32_t) index, FontStyle::Regular);
+}
+
+bool isSamePlace(const GlyphSlot& a, const GlyphSlot& b)
+{
+    return a.format == b.format && a.src.x == b.src.x && a.src.y == b.src.y
+           && a.src.w == b.src.w && a.src.h == b.src.h;
+}
 } // namespace
 
 auto tRasterizesOnFirstRequest = test("GlyphAtlas/rasterizesOnFirstRequest") = []
@@ -399,6 +414,106 @@ auto tResetDropsTheCache = test("GlyphAtlas/clearingDropsCachedSlots") = []
     harness.atlas->glyph(U'A', FontStyle::Regular);
 
     check(harness.source()->rasterCalls == before + 1);
+};
+
+auto tAPageTakesNoMemoryUntilUsed =
+    test("GlyphAtlas/aPageIsAllocatedByItsFirstGlyph") = []
+{
+    auto harness = Harness {64, 256};
+    auto& atlas = *harness.atlas;
+
+    check(atlas.size(GlyphFormat::Mask) == 0);
+    check(atlas.size(GlyphFormat::Color) == 0);
+
+    atlas.glyph(firstMask, FontStyle::Regular);
+
+    check(atlas.size(GlyphFormat::Mask) == 64);
+    check(atlas.size(GlyphFormat::Color) == 0);
+
+    atlas.glyph(firstColor, FontStyle::Regular);
+
+    check(atlas.size(GlyphFormat::Mask) == 64);
+    check(atlas.size(GlyphFormat::Color) == 64);
+};
+
+auto tPagesGrowSeparately = test("GlyphAtlas/aFullPageGrowsAlone") = []
+{
+    for (const auto format: {GlyphFormat::Mask, GlyphFormat::Color})
+    {
+        const auto fillsMask = format == GlyphFormat::Mask;
+        const auto other = fillsMask ? GlyphFormat::Color : GlyphFormat::Mask;
+
+        auto harness = Harness {64, 512};
+        auto& atlas = *harness.atlas;
+
+        const auto mask = atlas.glyph(firstMask, FontStyle::Regular);
+        const auto color = atlas.glyph(firstColor, FontStyle::Regular);
+
+        requestGlyphs(atlas, fillsMask ? firstMask : firstColor, 200);
+
+        check(atlas.size(format) > 64);
+        check(atlas.size(other) == 64);
+        check(atlas.generation() == 0);
+
+        check(isSamePlace(atlas.glyph(firstMask, FontStyle::Regular), mask));
+        check(isSamePlace(atlas.glyph(firstColor, FontStyle::Regular), color));
+        check(harness.source()->rasterCalls == 201);
+    }
+};
+
+auto tPagesResetSeparately = test("GlyphAtlas/clearingAPageKeepsTheOther") = []
+{
+    for (const auto format: {GlyphFormat::Mask, GlyphFormat::Color})
+    {
+        const auto fillsMask = format == GlyphFormat::Mask;
+        const auto cleared = fillsMask ? firstMask : firstColor;
+        const auto kept = fillsMask ? firstColor : firstMask;
+
+        auto harness = Harness {64, 64};
+        auto& atlas = *harness.atlas;
+
+        const auto keptSlot = atlas.glyph(kept, FontStyle::Regular);
+
+        for (auto glyph = cleared; atlas.generation() == 0; ++glyph)
+            atlas.glyph(glyph, FontStyle::Regular);
+
+        const auto before = harness.source()->rasterCalls;
+
+        check(isSamePlace(atlas.glyph(kept, FontStyle::Regular), keptSlot));
+        check(harness.source()->rasterCalls == before);
+
+        atlas.glyph(cleared, FontStyle::Regular);
+        check(harness.source()->rasterCalls == before + 1);
+    }
+};
+
+auto tARunCutByAResetIsNotCached =
+    test("GlyphAtlas/aRunShapedAcrossAClearIsNotCached") = []
+{
+    const auto run = std::string {"AB\xF0\x9F\x98\x80\x43\x44"};
+    auto clearedRuns = 0;
+
+    for (auto alreadyPacked = 0; alreadyPacked < 40; ++alreadyPacked)
+    {
+        auto harness = Harness {64, 64};
+        auto& atlas = *harness.atlas;
+
+        requestGlyphs(atlas, firstMask + 100, alreadyPacked);
+
+        const auto before = atlas.generation();
+        atlas.shape(run, {});
+
+        if (atlas.generation() != before)
+            ++clearedRuns;
+
+        const auto shaped = atlas.shape(run, {});
+        check(shaped.glyphs.size() == 5);
+
+        for (const auto& placed: shaped.glyphs)
+            check(isSamePlace(placed.slot, atlas.glyph(placed.key, {})));
+    }
+
+    check(clearedRuns > 0);
 };
 
 // A glyph too large for even a full-size atlas fails cleanly instead of

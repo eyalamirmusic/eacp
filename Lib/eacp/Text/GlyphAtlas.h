@@ -113,22 +113,21 @@ public:
     GPU::Texture& maskTexture();
     GPU::Texture& colorTexture();
 
-    // Bumped when the atlas is cleared, invalidating every slot handed out.
+    // Bumped when either page is cleared: every slot handed out has to be
+    // requested again.
     constexpr std::uint32_t generation() const { return atlasGeneration; }
 
-    constexpr int size() const { return atlasSize; }
+    // Texels along one side of the format's texture. The two differ, and each
+    // is 0 until its first glyph.
+    int size(GlyphFormat format = GlyphFormat::Mask) const;
     float occupancy() const;
 
 private:
-    struct Page;
-
     GlyphSlot insert(GlyphKey key,
                      const FontVariant& variant,
                      int face,
                      int phase,
                      TextTone tone);
-    bool place(ShelfPacker& packer, const GlyphBitmap& bitmap, PackedRect& out);
-    void growOrReset();
     void dropEverything();
 
     OwningPointer<GlyphSource> makeSource(const std::string& family,
@@ -154,18 +153,30 @@ private:
 
     float deviceScale = 1.f;
 
-    int atlasSize = 0;
-    int maxAtlasSize = 0;
+    int maxPageSize = 0;
     std::uint32_t atlasGeneration = 0;
-
-    ShelfPacker maskPacker;
-    ShelfPacker colorPacker;
 
     std::unordered_map<std::uint64_t, GlyphSlot> slots;
     std::unordered_map<std::string, ShapedText> shaped;
 
     struct Page
     {
+        Page(GlyphFormat formatToUse, int size);
+
+        int size() const { return packer.width(); }
+        int bytesPerRow() const { return size() * bytesPerPixel(format); }
+
+        void allocate();
+        void grow(int newSize);
+        void clear();
+        void blit(const GlyphBitmap& bitmap, const PackedRect& at);
+        void upload();
+        GPU::Texture& uploadedTexture();
+
+        GlyphFormat format;
+        ShelfPacker packer;
+
+        // Empty until the first glyph.
         Vector<std::uint8_t> pixels;
         std::optional<GPU::Texture> texture;
 
@@ -183,12 +194,10 @@ private:
     Page maskPage;
     Page colorPage;
 
-    void resizePage(Page& page, int newSize, int bytesPerPixel);
-    void uploadPage(Page& page, GPU::TextureFormat format, int bytesPerPixel);
-    void blit(Page& page,
-              const GlyphBitmap& bitmap,
-              const PackedRect& at,
-              int bytesPerPixel);
+    Page& pageFor(GlyphFormat format);
+    std::optional<PackedRect> place(Page& page, const GlyphBitmap& bitmap);
+    void growOrReset(Page& page);
+    void resetPage(Page& page);
 };
 
 // One GlyphRasterizer per face.
