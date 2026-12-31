@@ -73,6 +73,7 @@ if (APPLE)
             Primitives/Path.mm
             Primitives/TextMetrics.mm)
     target_link_libraries(eacp-graphics PRIVATE
+            "-framework Accelerate"
             "-framework Foundation"
             "-framework QuartzCore"
             "-framework CoreGraphics"
