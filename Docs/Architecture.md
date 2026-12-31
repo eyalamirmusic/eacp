@@ -331,9 +331,11 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   print and match `command` as Ctrl, with the Windows/Super key up; a
   Win32 accelerator label is only drawn, the key itself is matched by
   `findShortcutItem` (`Menu/MenuCommands.h`).
-- Tray icons (`Tray/TrayIcon.h`): a status item in the macOS menu bar or the
-  Windows notification area, removed when the `TrayIcon` is destroyed; a no-op
-  on iOS, Linux and in headless mode. It needs no `Window`: with
+- Tray icons (`Tray/TrayIcon.h`): a status item in the macOS menu bar, the
+  Windows notification area or the Linux desktop's tray
+  ([Linux.md](Linux.md), "Tray icon"), removed when the `TrayIcon` is
+  destroyed; a no-op on iOS, Android, the web and in headless mode. It needs
+  no `Window`: with
   `Apps::setDockIconVisible(false)` it makes a tray-only app with no Dock icon
   or taskbar button (`TrayApp` example).
 - System chrome (`Window/SystemChrome.h`): `Window::setStatusBar`,

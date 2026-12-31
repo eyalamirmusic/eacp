@@ -184,7 +184,7 @@ elseif (EMSCRIPTEN)
             Layers/Layer-Linux.cpp
             Menu/Menu-Linux.cpp
             Primitives/Path-Linux.cpp
-            Tray/TrayIcon-Linux.cpp
+            Tray/TrayIcon-Default.cpp
             View/View-Linux.cpp
             View/WebViewSurface-Web.cpp
             Window/Display-Web.cpp
@@ -211,7 +211,7 @@ elseif (ANDROID)
             Layers/Layer-Linux.cpp
             Menu/Menu-Android.cpp
             Primitives/Path-Linux.cpp
-            Tray/TrayIcon-Linux.cpp
+            Tray/TrayIcon-Default.cpp
             View/AndroidViewSurface-Android.cpp
             View/View-Linux.cpp
             Window/AndroidEnvironment-Android.cpp
@@ -234,6 +234,10 @@ elseif (ANDROID)
     target_link_options(eacp-graphics INTERFACE "-u" "ANativeActivity_onCreate")
 elseif (UNIX)
     target_sources(eacp-graphics PRIVATE
+            DBus/DBusLibrary-Linux.cpp
+            DBus/DBusMessage-Linux.cpp
+            DBus/DBusObject-Linux.cpp
+            DBus/SessionBus-Linux.cpp
             Graphics/Keyboard-Linux.cpp
             Helpers/DisplayLink-Linux.cpp
             Helpers/SystemAppearance-Linux.cpp
@@ -245,7 +249,9 @@ elseif (UNIX)
             Layers/Layer-Linux.cpp
             Menu/Menu-Linux.cpp
             Primitives/Path-Linux.cpp
+            Tray/StatusNotifierItem-Linux.cpp
             Tray/TrayIcon-Linux.cpp
+            Tray/TrayMenu-Linux.cpp
             View/View-Linux.cpp
             View/WaylandViewSurface-Linux.cpp
             View/X11ViewSurface-Linux.cpp

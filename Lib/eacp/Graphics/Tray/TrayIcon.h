@@ -7,6 +7,7 @@ namespace eacp::Graphics
 {
 
 // Shown for as long as it lives. Callbacks fire on the main thread.
+// GNOME shows it only with an AppIndicator extension.
 class TrayIcon
 {
 public:
@@ -21,7 +22,9 @@ public:
 
     void setTooltip(const std::string& text);
 
-    // Opens on click on macOS, on right-click on Windows.
+    // Opens on click on macOS, on right-click on Windows and Linux, where on
+    // Linux a left-click opens it too while no setOnClick callback is set.
+    // An item's isEnabled and isChecked must not destroy the TrayIcon.
     void setMenu(const Menu& menu);
 
     // Left-click; on macOS only while no menu is set.
