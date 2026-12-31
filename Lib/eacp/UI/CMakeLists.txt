@@ -55,6 +55,15 @@ target_sources(eacp-ui-network PRIVATE
         Network/OnlineResourceMonitorWindow.cpp)
 target_link_libraries(eacp-ui-network PUBLIC eacp-ui eacp-network)
 
+if (EACP_HAS_THREADS AND EACP_HAS_SOCKETS AND NOT IOS AND NOT ANDROID)
+    target_sources(eacp-ui-network PRIVATE
+            Remote/RemoteInputQueue.cpp
+            Remote/RemoteMessageWriter.cpp
+            Remote/RemoteView.cpp
+            Remote/RemoteViewClient.cpp
+            Remote/RemoteViewMessages.cpp)
+endif ()
+
 set_default_target_setting(eacp-ui-network)
 eacp_enable_unity_build(eacp-ui-network)
 add_ide_sources(eacp-ui-network)

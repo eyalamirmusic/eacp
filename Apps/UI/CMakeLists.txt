@@ -207,6 +207,17 @@ eacp_add_demo(ParallelFractal
         DISPLAY_NAME "Parallel Fractal"
         DESCRIPTION "A fractal split across a thread pool, beside a spinner.")
 
+# One panel drawn by this process beside the same panel drawn by a second one
+# through UI::RemoteView, which is this executable started again.
+if (EACP_HAS_THREADS AND EACP_HAS_SOCKETS AND NOT IOS AND NOT ANDROID)
+    eacp_add_demo(RemoteViewDemo
+            SOURCES RemoteViewDemo/Main.cpp RemoteViewDemo/DemoPanel.cpp
+                    RemoteViewDemo/RemotePane.cpp
+            LINKS eacp-ui-network
+            DISPLAY_NAME "Remote View Demo"
+            DESCRIPTION "A panel from another process docked beside the same one from this.")
+endif ()
+
 # A layout function rebuilt and reloaded on save under EACP_HOT_RELOAD, and
 # compiled into the app as it stands otherwise. It stays an app of its own: the
 # library it reloads belongs to one executable.

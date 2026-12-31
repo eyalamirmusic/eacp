@@ -108,6 +108,8 @@ private:
     Pimpl<Native> impl;
 };
 
+long currentProcessId();
+
 // Whitespace outside double quotes separates tokens; quotes stay in every
 // token but the first.
 Vector<std::string> tokeniseCommandLine(std::string_view line);

@@ -957,3 +957,143 @@ layers rendered, components painted — and its second line is the proof that a
 culled continuous tile keeps updating while it stops rendering.
 `Gallery --demo GPUComponents out.png [tab]` renders one tab headless into an
 image.
+
+## RemoteView
+
+`UI::RemoteView` (`Remote/`, target `eacp-ui-network`) shows a component tree
+that another process draws. It is a `GPUComponent`, so it is placed, clipped,
+covered, faded and captured like any other. Desktop only, and so far only where
+`GPU::SharedTexture` is supported, which is macOS: elsewhere
+`RemoteView::isSupported()` is false and the view starts `Ended`. The mouse, the
+keyboard, the focus and the cursor cross to the other process and back.
+
+The process that shows the view starts the other one:
+
+```cpp
+auto view = UI::RemoteView {{.executable = childPath, .arguments = {"--panel"}}};
+view.onStateChanged = [](UI::RemoteView::State state) { report(state); };
+panel.addAndMakeVisible(view);
+```
+
+The other one is an app with no window and no Dock icon:
+
+```cpp
+int main(int argc, char* argv[])
+{
+    return UI::runRemoteView<Panel>(argc, argv);
+}
+```
+
+`runRemoteView` holds a `RemoteViewClient`; make one yourself, inside
+`Apps::run`, to set the host's theme or font (`getHost()`). In an executable that
+is both processes, `RemoteViewClient::isRequested()` says which one this is.
+`Gallery --demo RemoteViewDemo` (`Apps/UI/RemoteViewDemo`) is one: the same panel
+from each process, side by side.
+
+- **State.** `Starting` until the child greets, `Running`, then `Ended`. An
+  `Ended` view keeps its last frame and never restarts; make another. A child
+  that leaves too much input unanswered makes it `Unresponsive`, and `Running`
+  again once it has caught up. Nothing the child does or fails to do blocks the
+  host, and destroying the view is as quick with a hung child.
+- **Lifetime.** Destroying the view kills the child, and `killProcess()` does so
+  while keeping the view and its last frame. A child whose view is gone quits;
+  `RemoteViewClient::onDisconnected` replaces that.
+- **Child output** is captured and kept, as `ProcessOptions` has it by default:
+  set `captureOutput = false` for a child that prints for long.
+- **Transparency.** The child's `ComponentHost` paints its background, opaque by
+  default. Make that transparent and what is under the view shows through.
+- **Size.** Until a frame of a new size arrives, the last one stays at its own
+  size in the top-left corner, clipped or with what is under the view beside it.
+- **Pace.** A still child sends nothing and the view then renders nothing. An
+  animating one runs on its own display link and is held to the frames the host
+  draws. While the view is hidden or culled, the child stops drawing and its
+  animation clock stops.
+
+### Input, focus and the cursor
+
+The child's `ComponentHost` gets the events a window would hand it, so hit
+testing, hover, click counts, gestures and drags that leave the view work as they
+do in one process. While the view is not `Running` it takes no input: wheel
+events and keys go to its parents.
+
+- **Focus.** The view is one focusable component of the host. When it loses the
+  focus the child's focused component gets `focusLost` and is remembered, and
+  gets it back with the view. A child component that calls `grabKeyboardFocus()`
+  brings the host's focus to the view.
+- **Keys.** The view consumes every key at first. One that no component of the
+  child keeps comes back and is offered, once, to the view's parents, then to Tab,
+  then to the native views above the host. That happens from the event loop, so
+  keys the host's own components were given meanwhile can come first, and code
+  that asks `dispatchKeyEvent` whether the key was kept was told yes. A key in
+  flight when the child ends is lost.
+- **Tab** enters the child at its first component, or at its last going
+  backwards, and past the other end moves on in the host.
+- **Cursor.** The named shapes; an image cursor shows as the arrow.
+- **Hidden or removed mid-drag.** The pressed component gets `mouseCancel` and the
+  hover ends. The same happens before `RemoteViewClient::onDisconnected`.
+
+Wheel and pinch events always stop at the view, also when nothing in the child
+used them, so a scrolling parent does not move under the pointer. File drops, text
+composition (IME) and popups that reach outside the view are not carried over.
+
+Three parts of `ComponentHost` serve a host fed this way: `setTabWraps(false)`,
+`focusByTab(forwards)` and `cancelMouse()`. `passKeyOnFrom(component, event)`
+serves any component that learns too late that a key was not its own.
+
+### What the two processes say
+
+The child finds two names in its environment, `EACP_REMOTE_VIEW_CHANNEL` and
+`EACP_REMOTE_VIEW_TEXTURES`, and clears them. The first is an `IPC::Messenger`
+channel, the second a `GPU::SharedTextureReceiver` that accepts only the child's
+process id. The messages are the structs of `Remote/RemoteViewMessages.h` as JSON,
+`{"type": ..., "body": ...}`:
+
+| Message | From | Says |
+|---|---|---|
+| `hello` | child | its protocol version; another one than the host's ends the view |
+| `resize` | host | a new generation: its number, size in points and backing scale |
+| `frameReady` | child | the GPU has finished this buffer |
+| `release` | host | this buffer may be drawn into again |
+| `visibility` | host | whether the view is on screen |
+| `pointer` | host | a mouse, wheel or pinch event, in the child's root coordinates |
+| `key` | host | a key going down or up |
+| `focus` | host | whether the view has the host's focus |
+| `tabInto` | host | Tab brought the focus, and in which direction |
+| `inputDone` | child | the answer to each of those four, and whether a key was kept |
+| `cursor` | child | the cursor's shape changed |
+| `wantsFocus` | child | a component there asked for the focus |
+
+The host has at most 16 inputs unanswered at a time and holds up to 256 more
+back (`RemoteInputQueue`). Among those held back, neighbouring moves and drags
+merge into the latest, and wheel and pinch steps add up; nothing else merges, and
+one input more makes the view `Unresponsive`. When the child has answered
+everything, it is sent a cancelled pointer and the current focus in place of what
+was turned away. All messages leave through a thread (`RemoteMessageWriter`),
+because `IPC::Messenger::send` waits for a peer that does not read.
+
+A generation has up to three buffers, made as they are needed and numbered from
+zero. A buffer is the child's until `frameReady` and the host's until `release`,
+which waits for the host's GPU to finish the frames that sampled it. With all
+three away, the child draws its latest state when one comes back. The child skips
+to the newest size asked for, and textures and `frameReady` may arrive in either
+order. The host ignores whatever does not fit: unknown messages, buffers it never
+asked for, textures of the wrong size.
+
+### Drawing a host without a window
+
+`ComponentHost::setFrameDriver(callback)` sends every `repaint()` to the callback
+in place of the window system, and `GPUView::renderOffscreen(target, scale)` draws
+the frame it asked for:
+
+```cpp
+host.setFrameDriver([&] { scheduleFrame(); });   // coalesce; never draw in here
+host.setBounds({0.f, 0.f, width, height});
+host.resized();
+host.renderOffscreen({texture.nativeTexture()}, scale);
+```
+
+Call `repaint()` on the `ComponentHost`: through a `View&` it is `View::repaint()`,
+which does not reach the callback.
+
+`Tests/UI/RemoteViewTests.cpp` and `RemoteViewInputTests.cpp` (`RemoteView/`,
+`RemoteViewClient/`) run `RemoteViewHarness` as the child.

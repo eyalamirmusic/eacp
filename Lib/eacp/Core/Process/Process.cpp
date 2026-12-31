@@ -1,4 +1,5 @@
 #include "Process.h"
+#include "../Plugins/DynamicLibraryPlatform.h"
 #include "../Threads/Async.h"
 #include "../Threads/Thread.h"
 
@@ -40,6 +41,11 @@ std::string unquoted(const std::string& token)
 Process::Process(const std::string& executable, const Vector<std::string>& arguments)
     : Process(optionsFor(executable, arguments))
 {
+}
+
+long currentProcessId()
+{
+    return (long) Plugins::Detail::currentProcessId();
 }
 
 Vector<std::string> tokeniseCommandLine(std::string_view line)

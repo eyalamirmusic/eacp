@@ -86,7 +86,11 @@ ComponentHost::ComponentHost()
 ComponentHost::~ComponentHost()
 {
     if (root != nullptr)
+    {
+        focusedComponent = nullptr;
+        markGPUComponentsHidden(*root);
         root->host = nullptr;
+    }
 }
 
 void ComponentHost::componentDeleted(Component& component)
@@ -129,6 +133,7 @@ void ComponentHost::subtreeDetached(Component& subtree)
     }
 
     forgetAnimationsIn(subtree);
+    markGPUComponentsHidden(subtree);
 
     gestures.forgetWithin(subtree);
 
@@ -587,6 +592,24 @@ void ComponentHost::markLayersUsedElsewhere(const DrawList& list,
     for (const auto& drawn: list.getLayers())
         if (&drawn.layer->owner != painter)
             drawn.layer->usedElsewhere = true;
+}
+
+void ComponentHost::repaint()
+{
+    if (frameDriver.has_value())
+        (*frameDriver)();
+    else
+        GPUView::repaint();
+}
+
+void ComponentHost::setFrameDriver(Callback onFrameNeeded)
+{
+    frameDriver = std::move(onFrameNeeded);
+}
+
+bool ComponentHost::hasFrameDriver() const
+{
+    return frameDriver.has_value();
 }
 
 void ComponentHost::requestFrame()
@@ -1374,10 +1397,15 @@ void ComponentHost::setHoveredComponent(Component* component,
 
 void ComponentHost::updateMouseCursor()
 {
-    if (hoveredComponent != nullptr)
-        setMouseCursor(hoveredComponent->getMouseCursor());
-    else
-        setMouseCursor(eacp::Graphics::MouseCursor::Default);
+    const auto wanted = hoveredComponent != nullptr
+                            ? hoveredComponent->getMouseCursor()
+                            : eacp::Graphics::MouseCursor {};
+
+    if (getMouseCursor() == wanted)
+        return;
+
+    setMouseCursor(wanted);
+    onMouseCursorChanged();
 }
 
 void ComponentHost::updateHover(Component* target,
@@ -1444,9 +1472,15 @@ void ComponentHost::focusTapped(Component* pressed)
 
 bool ComponentHost::dispatchKey(const eacp::Graphics::KeyEvent& event, bool isDown)
 {
-    auto* target = focusedComponent != nullptr ? focusedComponent : root;
+    return offerKeyUpwards(
+        focusedComponent != nullptr ? focusedComponent : root, event, isDown);
+}
 
-    for (auto* current = target; current != nullptr;
+bool ComponentHost::offerKeyUpwards(Component* first,
+                                    const eacp::Graphics::KeyEvent& event,
+                                    bool isDown)
+{
+    for (auto* current = first; current != nullptr;
          current = current->getParentComponent())
     {
         if (isDown ? current->keyDown(event) : current->keyUp(event))
@@ -1466,14 +1500,52 @@ bool ComponentHost::moveFocusByTab(const eacp::Graphics::KeyEvent& event)
     if (from == nullptr)
         return false;
 
-    auto* next = from->nextComponentWantingFocus(!event.modifiers.shift);
+    const auto forwards = !event.modifiers.shift;
+    auto* next = from->nextComponentWantingFocus(forwards, tabWraps);
 
     if (next == nullptr)
         return false;
 
-    setFocusedComponent(next);
+    moveFocusByTabTo(*next, forwards);
 
     return true;
+}
+
+void ComponentHost::moveFocusByTabTo(Component& component, bool forwards)
+{
+    setFocusedComponent(&component);
+
+    if (focusedComponent == &component)
+        component.focusEnteredByTab(forwards);
+}
+
+void ComponentHost::setTabWraps(bool shouldWrap)
+{
+    tabWraps = shouldWrap;
+}
+
+void ComponentHost::focusByTab(bool forwards)
+{
+    if (root == nullptr)
+        return;
+
+    const auto startsAtRoot = forwards && root->getWantsKeyboardFocus();
+    auto* entered = startsAtRoot ? root : root->nextComponentWantingFocus(forwards);
+
+    if (entered != nullptr)
+        moveFocusByTabTo(*entered, forwards);
+}
+
+void ComponentHost::passKeyOnFrom(Component& keptBy,
+                                  const eacp::Graphics::KeyEvent& event)
+{
+    const auto isDown = event.type == eacp::Graphics::KeyEventType::Down;
+
+    if (offerKeyUpwards(keptBy.getParentComponent(), event, isDown)
+        || (isDown && moveFocusByTab(event)))
+        return;
+
+    passKeyToParents(event);
 }
 
 void ComponentHost::keyDown(const eacp::Graphics::KeyEvent& event)
@@ -1655,6 +1727,22 @@ void ComponentHost::mouseMoved(const eacp::Graphics::MouseEvent& hostEvent)
 void ComponentHost::mouseExited(const eacp::Graphics::MouseEvent& hostEvent)
 {
     setHoveredComponent(nullptr, inRootSpace(hostEvent));
+}
+
+void ComponentHost::cancelMouse()
+{
+    auto event = lastPressEvent;
+    event.pos = lastMousePosition;
+
+    gestures.pointerCancelled(mousePointerId);
+
+    if (auto* pressed = std::exchange(mouseDownTarget, nullptr))
+        pressed->mouseCancel(makeEvent(*pressed, event));
+
+    pressClickCount = 1;
+    touch = {};
+
+    setHoveredComponent(nullptr, event);
 }
 
 void ComponentHost::mouseWheel(const eacp::Graphics::MouseEvent& hostEvent)

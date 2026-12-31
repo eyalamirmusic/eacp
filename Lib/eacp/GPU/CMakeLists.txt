@@ -165,6 +165,7 @@ if (APPLE)
     target_link_libraries(eacp-gpu PRIVATE
             "-framework CoreVideo"
             "-framework Foundation"
+            "-framework IOSurface"
             "-framework Metal"
             "-framework QuartzCore")
 
@@ -287,6 +288,17 @@ else ()
     endif ()
 
     target_link_libraries(eacp-gpu PRIVATE eacp-vulkan eacp-spirv)
+endif ()
+
+if (APPLE AND NOT IOS)
+    target_sources(eacp-gpu PRIVATE
+            Sharing/SharedTexture-macOS.mm
+            Sharing/SharedTextureLink-macOS.mm)
+    target_link_libraries(eacp-gpu PRIVATE bsm)
+else ()
+    target_sources(eacp-gpu PRIVATE
+            Sharing/SharedTexture-Default.cpp
+            Sharing/SharedTextureLink-Default.cpp)
 endif ()
 
 set_default_target_setting(eacp-gpu)

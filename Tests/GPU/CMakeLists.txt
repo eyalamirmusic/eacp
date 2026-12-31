@@ -224,8 +224,14 @@ if (APPLE)
     list(APPEND gpu_test_sources RayQueryMetalTests-Apple.cpp)
 
     if (NOT IOS)
-        list(APPEND gpu_test_sources HiddenWindowTests-macOS.mm)
+        list(APPEND gpu_test_sources HiddenWindowTests-macOS.mm
+                                     SharedTextureMessageTests-macOS.cpp)
     endif ()
+endif ()
+
+# Starts SharedTextureHarness below, the process that renders the textures.
+if (EACP_HAS_THREADS AND NOT IOS AND NOT ANDROID)
+    list(APPEND gpu_test_sources SharedTextureTests.cpp)
 endif ()
 
 # PrecompiledShaderTests' build played in-process: each platform compiles a
@@ -344,6 +350,16 @@ nano_add_executable(GPUTests
         NIGHTLY_MATCHING "^(${gpu_nightly_alternatives})/")
 
 eacp_enable_glsl_compile_checks(GPUTests)
+
+if (EACP_HAS_THREADS AND NOT IOS AND NOT ANDROID)
+    add_executable(SharedTextureHarness SharedTextureHarness.cpp)
+    target_link_libraries(SharedTextureHarness PRIVATE eacp-sprites eacp-gpu)
+    set_default_target_setting(SharedTextureHarness)
+
+    target_compile_definitions(GPUTests PRIVATE
+            EACP_SHARED_TEXTURE_HARNESS="$<TARGET_FILE:SharedTextureHarness>")
+    add_dependencies(GPUTests SharedTextureHarness)
+endif ()
 
 # The hand-written shaders, one file per dialect under Shaders/<suite>/, read
 # through Common.h's shaderTwins.

@@ -250,7 +250,7 @@ void gatherFocusOrder(Component& component, Vector<Component*>& into)
 }
 } // namespace
 
-Component* Component::nextComponentWantingFocus(bool forwards)
+Component* Component::nextComponentWantingFocus(bool forwards, bool wraps)
 {
     auto* root = this;
 
@@ -273,6 +273,9 @@ Component* Component::nextComponentWantingFocus(bool forwards)
         return forwards ? order[0] : order[order.size() - 1];
 
     auto next = forwards ? index + 1 : index - 1;
+
+    if (!wraps && (next < 0 || next >= order.size()))
+        return nullptr;
 
     if (next >= order.size())
         next = 0;
@@ -580,6 +583,8 @@ bool Component::wantsTextInput() const
 void Component::focusGained() {}
 
 void Component::focusLost() {}
+
+void Component::focusEnteredByTab(bool) {}
 
 bool Component::keyDown(const KeyEvent&)
 {

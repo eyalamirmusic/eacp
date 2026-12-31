@@ -306,6 +306,10 @@ public:
     // From inside keyDown or keyUp: the key is not this view's.
     void passKeyOn();
 
+    // For a key this view kept and later found not to be its own. Returns whether
+    // a parent kept it.
+    bool passKeyToParents(const KeyEvent& event);
+
     // Called by the platform on the window's content view, once per changed finger.
     void dispatchTouchEvent(const TouchEvent& event);
 
@@ -352,6 +356,7 @@ private:
 
     void handleMouseEvent(const MouseEvent& event);
     bool handleKeyEvent(const KeyEvent& event);
+    static bool offerKeyUpwards(View* first, const KeyEvent& event);
 
     void takeKeyFocus();
     bool holdsKeyFocus() const;

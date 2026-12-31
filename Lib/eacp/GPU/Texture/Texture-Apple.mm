@@ -1,4 +1,5 @@
 #import <CoreVideo/CoreVideo.h>
+#import <IOSurface/IOSurfaceRef.h>
 #import <Metal/Metal.h>
 
 #include "Texture.h"
@@ -462,6 +463,31 @@ struct Texture::Native
         texture.reset(CVMetalTextureGetTexture(mapped));
     }
 
+    Native(Device& deviceToUse, SharedMemory memory)
+        : device(&deviceToUse)
+        , format(TextureFormat::BGRA8Unorm)
+        , renderTarget(true)
+    {
+        auto metalDevice = (__bridge id<MTLDevice>) deviceToUse.nativeDevice();
+        auto surface = (IOSurfaceRef) memory.handle;
+
+        if (metalDevice == nil || surface == nullptr)
+            return;
+
+        width = (int) IOSurfaceGetWidth(surface);
+        height = (int) IOSurfaceGetHeight(surface);
+        shape.width = width;
+        shape.height = height;
+
+        auto descriptor = describeShape(shape, toMetalFormat(format));
+        descriptor.get().usage =
+            MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+
+        texture = [metalDevice newTextureWithDescriptor:descriptor.get()
+                                              iosurface:surface
+                                                  plane:0];
+    }
+
     void update(const void* pixels, int bytesPerRow)
     {
         if (texture.get() == nil)
@@ -896,6 +922,11 @@ Texture::Texture(Device& device,
 
 Texture::Texture(Device& device, void* nativePixelBuffer)
     : impl(device, nativePixelBuffer)
+{
+}
+
+Texture::Texture(Device& device, SharedMemory bgraRenderTarget)
+    : impl(device, bgraRenderTarget)
 {
 }
 

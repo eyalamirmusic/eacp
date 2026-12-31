@@ -12,6 +12,7 @@
 #include "Shader/Dxc.h"
 #include "Shader/Fxc.h"
 #include "Shader/ShaderLibraryCache.h"
+#include "Sharing/SharedTextureLink.h"
 #include "Texture/MipChain.h"
 #include "Upscaling/TemporalUpscaler.h"
 #include "View/GPUView.h"

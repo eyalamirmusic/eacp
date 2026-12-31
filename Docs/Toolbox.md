@@ -317,6 +317,7 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `ProcessOptions` — `executable`, `arguments`, `workingDirectory`, `environment`,
   `commandLine`, `captureOutput`, `mergeErrorOutput`, `onOutput`,
   `newProcessGroup`, `killDescendants` (terminate/kill end the whole tree)
+- `currentProcessId()` — this process's own id
 - `tokeniseCommandLine(line)` — split a command line JUCE's way
 - `BuildRunner` (`BuildRunner.h`) — one command rerun on demand
 - `WasmJob` / `WasmModule` (`WasmJob.h`) — a WebAssembly program run in a web
@@ -442,6 +443,9 @@ The servers, `TCP`, `UDP` and `IPC` (here and under HTTP above) need
   `LockMode::Shared`: named, or on the file at a `FilePath`, which needs only
   read access (`IfMissing::Throw` never creates it: `MissingFileError`)
 - `OnlineResource` / `OnlineResources` — fetch-once files, registry
+- `UI::RemoteView` / `RemoteViewClient` (`UI/Remote/`, `eacp-ui-network`) — a
+  component tree another process draws, shown as a component of this one, with
+  its input and focus
 
 ## Colour — `Graphics/Primitives/Primitives.h` (`eacp::Graphics::Color`)
 
