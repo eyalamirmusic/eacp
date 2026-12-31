@@ -3,6 +3,7 @@
 
 #include <eacp/Core/Platform/Platform.h>
 #include <eacp/Core/Threads/Thread.h>
+#include <eacp/Graphics/Image/AreaDownscaler.h>
 
 #include <algorithm>
 #include <array>
@@ -381,6 +382,24 @@ auto tTranslucentMatchesAverage =
     check(isCloseToAverage(bytes, 48, 0));
     check(isCloseToAverage(bytes, 233, 0));
     check(isCloseToAverage(bytes, 500, 0));
+};
+
+auto tTranslucentIsExact =
+    test("ImageDecodeSize/translucentReductionIsTheFullDecodeDownscaled") = []
+{
+    if (!eacp::Platform::isApple())
+        return;
+
+    for (auto side: {3, 64, 65, 1100})
+    {
+        auto photo = makePhoto(side, side, true);
+        auto bytes = photo.toPng();
+        auto target = ImageSize {side * 2 / 3, side * 2 / 3};
+
+        check(Image::decode(bytes) == photo);
+        check(decodeCovering(bytes, target.width, 0)
+              == eacp::Graphics::detail::downscaleByArea(photo, target));
+    }
 };
 
 auto tTaggedMatchesFull = test("ImageDecodeSize/colourProfileIsHandledAlike") = []

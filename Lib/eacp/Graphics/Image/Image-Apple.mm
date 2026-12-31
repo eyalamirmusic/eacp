@@ -1,7 +1,9 @@
+#import <Accelerate/Accelerate.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
 #include <algorithm>
-#include <cstring>
+#include <memory>
+#include <sys/mman.h>
 
 #include "ImageCodec.h"
 #include "ImageOps.h"
@@ -35,48 +37,143 @@ bool hasStraightRGBALayout(CGImageRef image)
     return alpha == kCGImageAlphaLast || alpha == kCGImageAlphaNoneSkipLast;
 }
 
-struct StraightPixels
+std::size_t rgbaStride(ImageSize size)
 {
-    explicit operator bool() const { return static_cast<bool>(data); }
+    return static_cast<std::size_t>(size.width) * 4;
+}
 
-    void copyRow(int y, std::uint8_t* out) const
-    {
-        auto* row =
-            CFDataGetBytePtr(data.get()) + static_cast<std::size_t>(y) * stride;
-        std::memcpy(out, row, static_cast<std::size_t>(width) * 4);
+std::size_t rgbaByteCount(ImageSize size)
+{
+    return rgbaStride(size) * size.height;
+}
 
-        if (ignoresAlpha)
-            for (auto x = 0; x < width; ++x)
-                out[x * 4 + 3] = 255;
-    }
+struct Unmapper
+{
+    void operator()(std::uint8_t* pixels) const { munmap(pixels, byteCount); }
 
-    CFRef<CFDataRef> data;
-    std::size_t stride = 0;
-    int width = 0;
-    bool ignoresAlpha = false;
+    std::size_t byteCount = 0;
 };
 
-// Empty when the layout is not straight RGBA.
-StraightPixels copyStraightPixels(CGImageRef image, int width, int height)
+using MappedPixels = std::unique_ptr<std::uint8_t[], Unmapper>;
+
+// For full-size intermediates: malloc keeps large freed blocks resident, while
+// unmapping returns the memory at once. Null on failure.
+MappedPixels mapPixels(ImageSize size)
+{
+    auto byteCount = rgbaByteCount(size);
+    auto* pixels = mmap(nullptr,
+                        byteCount,
+                        PROT_READ | PROT_WRITE,
+                        MAP_ANON | MAP_PRIVATE,
+                        -1,
+                        0);
+    if (pixels == MAP_FAILED)
+        return {};
+
+    return {static_cast<std::uint8_t*>(pixels), Unmapper {byteCount}};
+}
+
+// False when the layout is not straight RGBA. vImage fills `rgba` directly, where
+// CGDataProviderCopyData would grow a large malloc block.
+bool copyStraightPixels(CGImageRef image, ImageSize size, std::uint8_t* rgba)
 {
     if (!hasStraightRGBALayout(image))
+        return false;
+
+    auto format = vImage_CGImageFormat {};
+    format.bitsPerComponent = 8;
+    format.bitsPerPixel = 32;
+    format.colorSpace = CGImageGetColorSpace(image);
+    format.bitmapInfo = CGImageGetBitmapInfo(image);
+    format.decode = CGImageGetDecode(image);
+    format.renderingIntent = CGImageGetRenderingIntent(image);
+
+    auto buffer = vImage_Buffer {rgba,
+                                 static_cast<vImagePixelCount>(size.height),
+                                 static_cast<vImagePixelCount>(size.width),
+                                 rgbaStride(size)};
+    if (vImageBuffer_InitWithCGImage(
+            &buffer, &format, nullptr, image, kvImageNoAllocate)
+        != kvImageNoError)
+        return false;
+
+    if (CGImageGetAlphaInfo(image) == kCGImageAlphaNoneSkipLast)
+        for (auto i = std::size_t {3}; i < rgbaByteCount(size); i += 4)
+            rgba[i] = 255;
+
+    return true;
+}
+
+bool drawPixels(CGImageRef image,
+                ImageSize size,
+                std::uint8_t* rgba,
+                std::string& error)
+{
+    auto colorSpace = deviceRGB();
+    auto bitmapInfo = static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast)
+                      | static_cast<std::uint32_t>(kCGBitmapByteOrder32Big);
+
+    auto context = CFRef<CGContextRef>(
+        CGBitmapContextCreate(rgba,
+                              static_cast<std::size_t>(size.width),
+                              static_cast<std::size_t>(size.height),
+                              8,
+                              rgbaStride(size),
+                              colorSpace,
+                              bitmapInfo));
+    if (!context)
+    {
+        error = "could not create RGBA bitmap context";
+        return false;
+    }
+
+    CGContextSetBlendMode(context, kCGBlendModeCopy);
+    CGContextDrawImage(context, CGRectMake(0, 0, size.width, size.height), image);
+
+    unpremultiplyRgba8(rgba, static_cast<std::size_t>(size.width) * size.height);
+    return true;
+}
+
+bool readPixels(CGImageRef image,
+                ImageSize size,
+                std::uint8_t* rgba,
+                std::string& error)
+{
+    return copyStraightPixels(image, size, rgba)
+           || drawPixels(image, size, rgba, error);
+}
+
+ImageSize sizeOf(CGImageRef image)
+{
+    return {static_cast<int>(CGImageGetWidth(image)),
+            static_cast<int>(CGImageGetHeight(image))};
+}
+
+bool isReadableSize(ImageSize size, std::string& error)
+{
+    if (!size.isValid())
+        error = "image has zero dimensions";
+    else if (!isValidImageSize(size.width, size.height))
+        error = "image is too large";
+    else
+        return true;
+
+    return false;
+}
+
+// Null on failure, with error set.
+MappedPixels readMappedPixels(CGImageRef image, ImageSize size, std::string& error)
+{
+    if (!isReadableSize(size, error))
         return {};
 
-    auto* provider = CGImageGetDataProvider(image);
-    if (provider == nullptr)
-        return {};
+    auto pixels = mapPixels(size);
+    if (!pixels)
+        error = "could not allocate the decoded pixels";
+    else if (!readPixels(image, size, pixels.get(), error))
+        pixels.reset();
 
-    auto data = CFRef<CFDataRef>(CGDataProviderCopyData(provider));
-    if (!data)
-        return {};
-
-    auto stride = CGImageGetBytesPerRow(image);
-    if (stride < static_cast<std::size_t>(width) * 4
-        || CFDataGetLength(data) < static_cast<CFIndex>(stride) * height)
-        return {};
-
-    auto ignoresAlpha = CGImageGetAlphaInfo(image) == kCGImageAlphaNoneSkipLast;
-    return {std::move(data), stride, width, ignoresAlpha};
+    return pixels;
 }
 
 CFRef<CGImageSourceRef> sourceBorrowing(const std::uint8_t* data, int size)
@@ -140,11 +237,10 @@ bool declaresAlpha(CGImageRef image)
            && alpha != kCGImageAlphaNoneSkipFirst;
 }
 
-bool isOpaque(const Image& image)
+bool isOpaque(const std::uint8_t* rgba, ImageSize size)
 {
-    const auto& pixels = image.pixels();
-    for (auto i = 3; i < pixels.size(); i += 4)
-        if (pixels[i] != 255)
+    for (auto i = std::size_t {3}; i < rgbaByteCount(size); i += 4)
+        if (rgba[i] != 255)
             return false;
 
     return true;
@@ -186,13 +282,16 @@ Image decodeThroughThumbnail(CGImageSourceRef source,
     if (!thumbnail)
         return {};
 
-    auto ignored = std::string {};
-    auto image = imageFromCGImage(thumbnail.get(), ignored);
-    if (image.width() < target.width || image.height() < target.height
-        || !isOpaque(image))
+    auto size = sizeOf(thumbnail);
+    if (size.width < target.width || size.height < target.height)
         return {};
 
-    return downscaleByArea(image, target);
+    auto ignored = std::string {};
+    auto pixels = readMappedPixels(thumbnail, size, ignored);
+    if (!pixels || !isOpaque(pixels.get(), size))
+        return {};
+
+    return downscaleByArea(pixels.get(), rgbaStride(size), size, target);
 }
 
 Image decodeInFullThenDownscale(CGImageRef full,
@@ -200,23 +299,11 @@ Image decodeInFullThenDownscale(CGImageRef full,
                                 ImageSize target,
                                 std::string& error)
 {
-    if (isValidImageSize(natural.width, natural.height))
-        if (auto straight =
-                copyStraightPixels(full, natural.width, natural.height))
-        {
-            auto row = ImageData(natural.width * 4);
-            auto downscaler = AreaDownscaler {natural, target};
-            for (auto y = 0; y < natural.height; ++y)
-            {
-                straight.copyRow(y, row.data());
-                downscaler.addRow(row.data());
-            }
+    auto pixels = readMappedPixels(full, natural, error);
+    if (!pixels)
+        return {};
 
-            return downscaler.finish();
-        }
-
-    auto image = imageFromCGImage(full, error);
-    return image ? downscaleByArea(image, target) : image;
+    return downscaleByArea(pixels.get(), rgbaStride(natural), natural, target);
 }
 } // namespace
 
@@ -255,8 +342,7 @@ Image decodeImageBytes(const std::uint8_t* data,
         return {};
     }
 
-    auto natural = ImageSize {static_cast<int>(CGImageGetWidth(image)),
-                              static_cast<int>(CGImageGetHeight(image))};
+    auto natural = sizeOf(image);
     auto target = coveringImageSize(natural, minimumStoredSize);
     if (target == natural)
         return imageFromCGImage(image.get(), error);
@@ -301,52 +387,15 @@ ImageOrientation encodedImageOrientation(const std::uint8_t* data, int size)
 
 Image imageFromCGImage(CGImageRef image, std::string& error)
 {
-    auto width = static_cast<int>(CGImageGetWidth(image));
-    auto height = static_cast<int>(CGImageGetHeight(image));
-    if (width <= 0 || height <= 0)
-    {
-        error = "image has zero dimensions";
+    auto size = sizeOf(image);
+    if (!isReadableSize(size, error))
         return {};
-    }
 
-    if (!isValidImageSize(width, height))
-    {
-        error = "image is too large";
+    auto rgba = ImageData(size.width * size.height * 4);
+    if (!readPixels(image, size, rgba.data(), error))
         return {};
-    }
 
-    auto rgba = ImageData(width * height * 4);
-    if (auto straight = copyStraightPixels(image, width, height))
-    {
-        for (auto y = 0; y < height; ++y)
-            straight.copyRow(y, rgba.data() + y * width * 4);
-
-        return Image(width, height, std::move(rgba));
-    }
-
-    auto colorSpace = deviceRGB();
-    auto bitmapInfo = static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast)
-                      | static_cast<std::uint32_t>(kCGBitmapByteOrder32Big);
-
-    auto context = CFRef<CGContextRef>(
-        CGBitmapContextCreate(rgba.data(),
-                              static_cast<std::size_t>(width),
-                              static_cast<std::size_t>(height),
-                              8,
-                              static_cast<std::size_t>(width) * 4,
-                              colorSpace,
-                              bitmapInfo));
-    if (!context)
-    {
-        error = "could not create RGBA bitmap context";
-        return {};
-    }
-
-    CGContextSetBlendMode(context, kCGBlendModeCopy);
-    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
-
-    unpremultiplyRgba8(rgba.data(), static_cast<std::size_t>(width) * height);
-    return Image(width, height, std::move(rgba));
+    return Image(size.width, size.height, std::move(rgba));
 }
 
 ImageData encodeImageBytes(const std::uint8_t* rgba,
