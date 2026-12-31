@@ -113,6 +113,11 @@ if (WIN32)
     list(APPEND core_test_sources EnvironmentTests-Windows.cpp)
 endif ()
 
+# Registers this program in the user's Run key, and restores what was there.
+if (WIN32)
+    list(APPEND core_test_sources LoginItemTests-Windows.cpp)
+endif ()
+
 # Permission bits, symlinks and FIFOs — the file behaviour Windows has no form
 # of. Each portable half covers the rest.
 if (NOT WIN32)
