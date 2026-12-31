@@ -90,12 +90,28 @@ void appendLayer(const SLayerBSInfo& layer, Vector<std::uint8_t>& out)
 
     out.addFrom(Span<const std::uint8_t> {layer.pBsBuf, size});
 }
+
+H264EncoderHandle createEncoder(const OpenH264Library& library)
+{
+    auto* created = static_cast<ISVCEncoder*>(nullptr);
+
+    if (library.createEncoder(&created) != 0 || created == nullptr)
+        return {};
+
+    return {created, H264EncoderDestroyer {library.destroyEncoder}};
+}
 } // namespace
 
 void H264EncoderDestroyer::operator()(ISVCEncoder* encoder) const
 {
     encoder->Uninitialize();
     destroyEncoder(encoder);
+}
+
+bool H264Encoder::isAvailable()
+{
+    auto loaded = loadOpenH264();
+    return loaded.library && createEncoder(*loaded.library) != nullptr;
 }
 
 bool H264Encoder::begin(const VideoSpec& spec)
@@ -127,16 +143,14 @@ bool H264Encoder::begin(const VideoSpec& spec)
 
     library = std::move(loaded.library);
 
-    auto* created = static_cast<ISVCEncoder*>(nullptr);
-    auto createResult = library->createEncoder(&created);
+    encoder = createEncoder(*library);
 
-    if (createResult != 0 || created == nullptr)
+    if (!encoder)
     {
         fail("the library found creates no encoder, as a stub build of it does");
         return false;
     }
 
-    encoder = {created, H264EncoderDestroyer {library->destroyEncoder}};
     routeErrorsToLog(*encoder);
 
     auto parameters = makeParameters(*encoder, evenSpec);

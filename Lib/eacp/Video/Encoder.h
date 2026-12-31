@@ -24,6 +24,24 @@ void compositeOverBlackBGRA(const Graphics::Image& image,
                             int height,
                             int dstStride);
 
+// As compositeOverBlackBGRA(), but keeps the image's alpha.
+void premultiplyToBGRA(const Graphics::Image& image,
+                       std::uint8_t* dst,
+                       int width,
+                       int height,
+                       int dstStride);
+
+enum class VideoCodec
+{
+    H264,
+
+    // Keeps each frame's transparency. QuickTime (.mov) files only.
+    HevcWithAlpha
+};
+
+// Whether this machine can write the codec. Any thread.
+bool canEncode(VideoCodec codec);
+
 struct VideoSpec
 {
     int width = 0;
@@ -33,6 +51,8 @@ struct VideoSpec
     int bitrate = 0;
 
     int fps = 60;
+
+    VideoCodec codec = VideoCodec::H264;
 };
 
 struct EncoderSpec
@@ -60,10 +80,12 @@ struct Encoder
 {
     virtual ~Encoder() = default;
 
+    // Overwrites `path`. False, with the file left alone and the reason logged, for
+    // a codec that this machine or the file type cannot hold.
     virtual bool begin(const FilePath& path, const EncoderSpec& spec) = 0;
 
     // Drops the frame while the encoder is busy; call waitUntilReady() first to
-    // keep every frame.
+    // keep every frame. A codec without alpha shows the image over black.
     virtual void appendImage(const Graphics::Image& image, double ptsSeconds) = 0;
 
     // Blocks until the encoder can take the block.
@@ -82,7 +104,8 @@ struct Encoder
 
     // Main thread. Returns before the frame is drawn or written. An Accepted frame
     // reaches the file, however long the writer takes, or is counted by
-    // lostFrames(). `view` may be destroyed straight after.
+    // lostFrames(). `view` may be destroyed straight after. A codec with alpha takes
+    // what the view draws as premultiplied.
     virtual CaptureResult
         captureNativeContent(Graphics::View& view, float scale, double pts);
 

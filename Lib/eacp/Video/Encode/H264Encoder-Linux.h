@@ -24,6 +24,8 @@ struct H264EncoderDestroyer
     void (*destroyEncoder)(ISVCEncoder* encoder) = nullptr;
 };
 
+using H264EncoderHandle = std::unique_ptr<ISVCEncoder, H264EncoderDestroyer>;
+
 // One access unit out per picture in, in order. Not thread-safe.
 class H264Encoder
 {
@@ -31,6 +33,9 @@ public:
     H264Encoder() = default;
     H264Encoder(const H264Encoder&) = delete;
     H264Encoder& operator=(const H264Encoder&) = delete;
+
+    // Whether there is an OpenH264 here that creates encoders. Any thread.
+    static bool isAvailable();
 
     // Odd sizes round down to even. False, with the reason logged, when OpenH264
     // is missing or refuses the spec.
@@ -56,7 +61,7 @@ private:
     std::optional<EncodedPicture> fail(const std::string& reason);
 
     std::optional<OpenH264Library> library;
-    std::unique_ptr<ISVCEncoder, H264EncoderDestroyer> encoder;
+    H264EncoderHandle encoder;
     I420Frame converted;
     Vector<std::uint8_t> accessUnit;
 };

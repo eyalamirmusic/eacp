@@ -327,6 +327,56 @@ auto tMissingLibrary = test("Encoder/missingLibraryLeavesTheOldFile") = []
     check(!Video::writeSyntheticClip(file.path(), VideoTests::smallTestClip()));
 };
 
+auto tCannotEncodeWithoutLibrary =
+    test("Encoder/canEncodeNothingWithoutAWorkingLibrary") = []
+{
+    for (auto* library: {missingLibrary, EACP_OPENH264_STUB_PATH})
+    {
+        auto path = ScopedEnv {Video::openH264PathVariable, library};
+        check(!Video::canEncode(Video::VideoCodec::H264));
+        check(!Video::canEncode(Video::VideoCodec::HevcWithAlpha));
+    }
+};
+
+auto tRefusesAlpha = test("Encoder/refusesAlphaAndLeavesTheOldFile") = []
+{
+    check(!Video::canEncode(Video::VideoCodec::HevcWithAlpha));
+
+    auto spec = specFor(64, 64, 10, true);
+    spec.video.codec = Video::VideoCodec::HevcWithAlpha;
+
+    for (auto* extension: {".mov", ".mp4"})
+    {
+        auto log = LogCapture {};
+        auto file = TemporaryFile {extension};
+        auto encoder = Video::makeEncoder();
+        Files::writeFile(file.path(), "an older recording");
+
+        check(!encoder->begin(file.path(), spec));
+        check(!encoder->acceptsAudio());
+        check(log.saw("cannot write HEVC with alpha"));
+        check(failureOf(encoder->finish()).empty());
+        check(Files::readFile(file.path()) == "an older recording");
+    }
+};
+
+auto tWritesAfterRefusingAlpha =
+    encoderTest("Encoder/writesH264AfterRefusingAlpha") = []
+{
+    auto file = TemporaryFile {".mov"};
+    auto encoder = Video::makeEncoder();
+    auto spec = specFor(64, 64, 10, false);
+
+    spec.video.codec = Video::VideoCodec::HevcWithAlpha;
+    check(!encoder->begin(file.path(), spec));
+
+    spec.video.codec = Video::VideoCodec::H264;
+    check(encoder->begin(file.path(), spec));
+    encoder->appendImage(flatImage(64, 64, 128), 0.0);
+    check(failureOf(encoder->finish()).empty());
+    check(Video::Mp4Demuxer {}.open(file.path()));
+};
+
 auto tRecorderWithoutLibrary = test("Recorder/refusesToStartWithoutTheLibrary") = []
 {
     auto path = ScopedEnv {Video::openH264PathVariable, missingLibrary};

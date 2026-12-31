@@ -1,9 +1,11 @@
-set(apple_sources)
+set(video_apple_test_sources)
 set(posix_sources)
 set(linux_sources)
 
 if (APPLE)
-    set(apple_sources AsyncCaptureTests-Apple.mm)
+    list(APPEND video_apple_test_sources
+            AlphaMovieTests-Apple.mm
+            AsyncCaptureTests-Apple.mm)
 endif ()
 
 if (UNIX)
@@ -29,7 +31,7 @@ endif ()
 nano_add_executable(VideoTests
         NO_MAIN
         SOURCES
-            ${apple_sources}
+            ${video_apple_test_sources}
             ${posix_sources}
             ${linux_sources}
             AudioTests.cpp

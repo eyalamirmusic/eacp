@@ -110,6 +110,26 @@ while (result == Video::CaptureResult::Busy)
 them. A writer that takes nothing for ten seconds is given up on, and the frames
 left are counted as lost.
 
+### Transparent movies
+
+`VideoSpec::codec` is H.264 unless set. `VideoCodec::HevcWithAlpha` keeps each
+frame's transparency, in a `.mov` file:
+
+```cpp
+if (Video::canEncode(Video::VideoCodec::HevcWithAlpha))
+    spec.video.codec = Video::VideoCodec::HevcWithAlpha;
+```
+
+`canEncode()` is true for it on Apple systems with the encoder, and false on
+Windows and Linux. `begin()` returns false and logs why when the system or the
+file type cannot hold the codec. For H.264, `canEncode()` is false only on a Linux
+machine without a working OpenH264.
+
+The movie stores premultiplied colour, tagged as BT.709. `appendImage()` takes the usual straight
+RGBA `Image` and converts it; `captureNativeContent()` passes on what the view
+draws, which therefore has to be premultiplied: clear to transparent black, and
+blend with `BlendMode::AlphaBlendOntoTransparent` rather than `AlphaBlend`.
+
 ### Encoding on Linux
 
 - `begin()` returns false, logs why and leaves an existing file alone where

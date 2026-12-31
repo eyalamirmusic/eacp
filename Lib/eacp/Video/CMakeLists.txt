@@ -35,7 +35,8 @@ if (APPLE)
             "-framework CoreGraphics"
             "-framework CoreMedia"
             "-framework CoreVideo"
-            "-framework Foundation")
+            "-framework Foundation"
+            "-framework VideoToolbox")
 
     if (IOS)
         target_sources(eacp-video PRIVATE ScreenCapture-iOS.mm)
