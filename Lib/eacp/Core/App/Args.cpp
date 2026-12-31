@@ -71,6 +71,12 @@ SplitArgument splitInlineValue(std::string_view arg)
     return {arg, std::nullopt};
 }
 
+bool attachesValueTo(const Detail::Option& option, std::string_view name)
+{
+    return option.attached && option.takesValue && looksLikeAnOption(name)
+           && !name.starts_with("--");
+}
+
 // "(repeatable; one of vst3, au)", or nothing for no notes.
 std::string parenthesised(const Vector<std::string>& notes)
 {
@@ -317,10 +323,42 @@ Detail::Option* Parser::findOption(std::string_view text) const
     return nullptr;
 }
 
-bool Parser::isOptionName(std::string_view text) const
+Detail::OptionMatch Parser::findAttachedOption(std::string_view arg) const
+{
+    auto longest = Detail::OptionMatch {};
+
+    for (const auto& option: options)
+        for (auto candidate:
+             {std::string_view {option->name}, std::string_view {option->shortName}})
+            if (attachesValueTo(*option, candidate) && arg.starts_with(candidate)
+                && candidate.size() > longest.key.size())
+                longest = {option.get(), candidate, arg.substr(candidate.size())};
+
+    return longest;
+}
+
+Detail::OptionMatch Parser::matchOption(std::string_view arg) const
+{
+    auto [key, inlineValue] = splitInlineValue(arg);
+
+    if (auto* option = findOption(key))
+    {
+        if (attachesValueTo(*option, key) && key.ends_with('='))
+            inlineValue = std::string_view {};
+
+        return {option, key, inlineValue};
+    }
+
+    if (auto match = findAttachedOption(arg); match.option != nullptr)
+        return match;
+
+    return {nullptr, key, inlineValue};
+}
+
+bool Parser::isOptionArgument(std::string_view text) const
 {
     return text.starts_with("--") || isHelpRequest(text)
-           || findOption(text) != nullptr;
+           || matchOption(text).option != nullptr;
 }
 
 Result Parser::parse(const Vector<std::string>& args)
@@ -363,8 +401,7 @@ Result Parser::parse(const Vector<std::string>& args)
 
         if (!onlyPositionals && looksLikeAnOption(arg))
         {
-            auto [key, inlineValue] = splitInlineValue(arg);
-            auto* option = findOption(key);
+            auto [option, key, inlineValue] = matchOption(arg);
 
             if (option == nullptr)
                 return failure(unknownArgument(key));
@@ -382,7 +419,8 @@ Result Parser::parse(const Vector<std::string>& args)
 
             auto value = inlineValue;
 
-            if (!value && index + 1 < args.size() && !isOptionName(args[index + 1]))
+            if (!value && index + 1 < args.size()
+                && !isOptionArgument(args[index + 1]))
                 value = args[++index];
 
             if (!value)
@@ -427,6 +465,23 @@ std::string Parser::hintOf(const Detail::Option& option) const
     return option.hintOverride.empty() ? option.hint() : option.hintOverride;
 }
 
+std::string Parser::nameWithHint(const Detail::Option& option) const
+{
+    if (!option.takesValue)
+        return option.name;
+
+    auto gap = attachesValueTo(option, option.name) ? "" : " ";
+    return Strings::concat(option.name, gap, hintOf(option));
+}
+
+std::string Parser::shortNameWithHint(const Detail::Option& option) const
+{
+    if (!attachesValueTo(option, option.shortName))
+        return option.shortName;
+
+    return option.shortName + hintOf(option);
+}
+
 Result Parser::parse()
 {
     const auto& stored = Apps::commandLineArgs();
@@ -460,10 +515,7 @@ std::string Parser::usageLine() const
 
     for (const auto& option: options)
         if (option->required)
-            line += Strings::concat(" ",
-                                    option->name,
-                                    option->takesValue ? " " + hintOf(*option)
-                                                       : std::string {});
+            line += " " + nameWithHint(*option);
 
     line += " [options]";
 
@@ -511,11 +563,8 @@ std::string Parser::helpText() const
     for (const auto& option: options)
     {
         auto left = option->shortName.empty() ? std::string {"    "}
-                                              : option->shortName + ", ";
-        left += option->name;
-
-        if (option->takesValue)
-            left += " " + hintOf(*option);
+                                              : shortNameWithHint(*option) + ", ";
+        left += nameWithHint(*option);
 
         auto right = option->description;
         appendPart(right, parenthesised(notesFor(*option)));

@@ -79,8 +79,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
 
   It accepts `--name value`, `--name=value`, `-o value`, `-h`/`--help` and
   `--` (everything after it positional). A value is the next argument unless
-  that is a declared option, so `--offset -5` works. A Vector option repeats,
-  the first occurrence replacing its default (`unique()` skips repeats); a
+  that is a declared option, so `--offset -5` works. `attached()` lets an
+  option's single-dash names take the value with no space: `-I` accepts `-Idir`
+  and `-I dir`, and `-D` reads `-DX=1` as `X=1`. A name declared with a final
+  `=`, such as `-std=`, takes only `-std=c17`. An exact name wins over an
+  attached value, then the longest attached name. A Vector option repeats, the
+  first occurrence replacing its default (`unique()` skips repeats); a
   `std::optional` is set only when a value is given. Integer bounds
   (`atLeast`/`atMost`) are checked at full width before narrowing, so a
   `uint16_t` port with `atMost(1024)` reports `--port must be at most 1024,
@@ -1093,6 +1097,13 @@ directly.
   POSIX (a process that moved to another group, as ninja's jobs do, is not
   reached). The child leaves the terminal's foreground group, and if the
   launcher dies without destroying the `Process` its descendants run on
+- `timeLimit` bounds `run()`, `runAsync()` and `Process::wait()`, counted from
+  launch. When it passes, the child gets `kill()`, reading its output stops even
+  if a descendant still holds the pipes, and `timedOut` is set with the output
+  read so far. `exited` is then true and `exitCode` is the killed child's (137 on
+  POSIX, 1 on Windows), or its own if it had exited and only a descendant kept
+  the pipes open. Descendants run on unless `killDescendants` is set. Nothing
+  enforces the limit on a `Process` nobody waits for
 - `mergeErrorOutput` points the child's stderr at the stdout pipe (POSIX
   `adddup2` onto `STDERR_FILENO`, Windows `hStdError = hStdOutput`): `output()`
   is both streams interleaved, `errorOutput()` stays empty. `onOutput` sees each

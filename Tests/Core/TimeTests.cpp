@@ -107,6 +107,45 @@ auto tStopwatchRestartsFromNow = test("Time/stopwatchRestartsFromNow") = []
     check(stopwatch.elapsedMilliseconds() < beforeRestart);
 };
 
+auto tScopedTimerAccumulates = test("Time/scopedTimerAccumulates") = []
+{
+    auto total = 0.0;
+
+    {
+        auto timer = eacp::Time::ScopedTimer {total};
+        eacp::Time::sleep(MS {5});
+        check(total == 0.0);
+    }
+
+    const auto afterFirst = total;
+    check(afterFirst >= 5.0);
+
+    {
+        auto timer = eacp::Time::ScopedTimer {total};
+        eacp::Time::sleep(MS {5});
+    }
+
+    check(total >= afterFirst + 5.0);
+};
+
+auto tScopedTimerCallsBackOnce = test("Time/scopedTimerCallsBackOnce") = []
+{
+    auto calls = 0;
+    auto elapsed = -1.0;
+
+    {
+        auto timer = eacp::Time::ScopedTimer {[&](double milliseconds)
+                                              {
+                                                  ++calls;
+                                                  elapsed = milliseconds;
+                                              }};
+        check(calls == 0);
+    }
+
+    check(calls == 1);
+    check(elapsed >= 0.0);
+};
+
 namespace
 {
 eacp::Time::Samples samplesOf(std::initializer_list<double> values)

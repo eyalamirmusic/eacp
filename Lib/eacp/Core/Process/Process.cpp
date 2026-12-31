@@ -97,6 +97,7 @@ ProcessResult run(ProcessOptions options)
     process.closeInput();
     result.exitCode = process.wait();
     result.exited = true;
+    result.timedOut = process.timedOut();
     result.output = process.output();
     result.errorOutput = process.errorOutput();
     return result;

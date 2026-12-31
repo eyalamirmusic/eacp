@@ -1,8 +1,10 @@
 #pragma once
 
 #include "../Utils/Common.h"
+#include "../Utils/Time.h"
 
 #include <functional>
+#include <optional>
 #include <string_view>
 
 namespace eacp::Threads
@@ -53,6 +55,11 @@ struct ProcessOptions
     // terminate(), kill() and destroying the Process before wait() also end
     // what the child started. Ignored when detached.
     bool killDescendants = false;
+
+    // Counted from launch: once it passes, wait() and run() kill() the child and
+    // return without waiting for descendants, which run on unless
+    // killDescendants is set. Ignored when detached.
+    std::optional<Time::MS> timeLimit {};
 };
 
 struct ProcessResult
@@ -62,6 +69,10 @@ struct ProcessResult
     int exitCode = -1;
     std::string output;
     std::string errorOutput;
+
+    // The time limit cut the run short: the output may be incomplete, and
+    // exitCode is the killed child's.
+    bool timedOut = false;
 };
 
 // Owns the child: one still running at destruction is killed and reaped.
@@ -89,6 +100,10 @@ public:
     // One thread at a time; isRunning(), requestStop() and sendSignal() stay
     // callable from others meanwhile.
     int wait();
+
+    // Whether wait() ran into ProcessOptions::timeLimit.
+    [[nodiscard]] bool timedOut() const;
+
     void terminate();
     void kill();
 

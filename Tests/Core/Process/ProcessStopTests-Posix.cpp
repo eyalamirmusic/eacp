@@ -4,6 +4,7 @@
 #include "ProcessStopping.h"
 
 #include <csignal>
+#include <fstream>
 #include <unistd.h>
 
 using namespace nano;
@@ -36,6 +37,24 @@ void checkForwardedSignalEndsChild(int signal)
     check(process.sendSignal(signal));
 
     check(ProcessStopping::exitCodeOnceStopped(process) == 128 + signal);
+}
+
+// /proc/<pid>/stat is "pid (comm) state ...", with comm up to the last ')'.
+bool isZombie(pid_t pid)
+{
+    auto file = std::ifstream {"/proc/" + std::to_string(pid) + "/stat"};
+    auto stat = std::string {};
+    std::getline(file, stat);
+
+    const auto nameEnd = stat.rfind(')');
+    return nameEnd != std::string::npos && stat.substr(nameEnd).starts_with(") Z");
+}
+
+// An orphan is reaped by the init process, and a container's may never do it:
+// kill(pid, 0) goes on succeeding for the zombie.
+bool hasEndedOrIsZombie(pid_t pid)
+{
+    return ::kill(pid, 0) != 0 || isZombie(pid);
 }
 } // namespace
 
@@ -155,6 +174,28 @@ auto tSendSignalWhileWaiting =
     check(sent.get());
     check(exitCode.get() == ProcessChildModes::stoppedExitCode);
     check(ProcessStopping::stoppedGracefully(marker));
+};
+
+auto tTimeLimitKillsDescendants =
+    test("Process/timeLimit/killDescendantsEndsWhatTheChildStarted") = []
+{
+    auto options = ProcessChildModes::createChildOptions(
+        ProcessChildModes::sleepWithGrandchild, {"30"});
+    options.killDescendants = true;
+    options.timeLimit = eacp::Time::MS {1500};
+
+    const auto result = Proc::run(std::move(options));
+    check(result.timedOut);
+    check(result.exitCode == 128 + SIGKILL);
+    check(!result.output.empty());
+
+    if (result.output.empty())
+        return;
+
+    const auto grandchild = (pid_t) std::stol(result.output);
+    check(grandchild > 0);
+    check(eacp::Time::waitUntil([&] { return hasEndedOrIsZombie(grandchild); },
+                                ProcessStopping::exitDeadline));
 };
 
 auto tSendSignalReachesTheGroup =

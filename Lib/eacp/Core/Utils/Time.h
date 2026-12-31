@@ -5,6 +5,7 @@
 
 #include <compare>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace eacp::Time
@@ -102,6 +103,24 @@ public:
 
 private:
     Instant start;
+};
+
+// Delivers its scope's milliseconds on destruction; a total must outlive it.
+class ScopedTimer
+{
+public:
+    using ElapsedFunc = std::function<void(double milliseconds)>;
+
+    explicit ScopedTimer(double& totalToUse);
+    explicit ScopedTimer(ElapsedFunc onElapsedToUse);
+    ~ScopedTimer();
+
+    ScopedTimer(const ScopedTimer&) = delete;
+    ScopedTimer& operator=(const ScopedTimer&) = delete;
+
+private:
+    ElapsedFunc onElapsed = [](double) {};
+    Stopwatch stopwatch;
 };
 
 // Timings in milliseconds; an empty set reports 0.

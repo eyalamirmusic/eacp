@@ -474,6 +474,196 @@ auto tEndOfOptions = test("Args/-- makes the rest positional") = []
     check(files == Vector<std::string> {"--force", "-h", "-"});
 };
 
+auto tBareDash = test("Args/a bare - is a positional without --") = []
+{
+    auto files = Vector<std::string> {};
+    auto output = std::string {};
+    auto folders = Vector<std::string> {};
+    auto cli = Parser {"Tool"};
+    cli.option("-o", output, "where to write").attached();
+    cli.option("-I", folders, "a folder to search").attached();
+    cli.positional(files, "file");
+
+    check(cli.parse({"-", "-Ia", "b"}).ok);
+    check(files == Vector<std::string> {"-", "b"});
+    check(cli.parse({"-o", "-", "-"}).ok);
+    check(output == "-");
+    check(files == Vector<std::string> {"-"});
+};
+
+auto tAttachedVector = test("Args/an attached option takes both forms") = []
+{
+    auto folders = Vector<std::string> {};
+    auto output = std::string {};
+    auto cli = Parser {"Tool"};
+    cli.option("-I", folders, "a folder to search").attached();
+    cli.option("--output", "-o", output, "where to write").attached();
+
+    check(cli.parse({"-Idir"}).ok);
+    check(folders == Vector<std::string> {"dir"});
+    check(cli.parse({"-I", "dir"}).ok);
+    check(folders == Vector<std::string> {"dir"});
+    check(cli.parse({"-Ia", "-Ib", "-I", "c"}).ok);
+    check(folders == Vector<std::string> {"a", "b", "c"});
+
+    check(cli.parse({"-ofile"}).ok);
+    check(output == "file");
+    check(cli.parse({"-o", "other"}).ok);
+    check(output == "other");
+    check(cli.parse({"--output=long"}).ok);
+    check(output == "long");
+    check(failedWith(cli.parse({"--outputfile"}),
+                     "unknown argument '--outputfile' (try --help)"));
+};
+
+auto tAttachedKeepsEquals =
+    test("Args/an attached value keeps its equals signs") = []
+{
+    auto defines = Vector<std::string> {};
+    auto cli = Parser {"Tool"};
+    cli.option("-D", defines, "a definition").attached();
+
+    check(cli.parse({"-DX=1", "-D", "X=1", "-DY=a=b", "-DZ"}).ok);
+    check(defines == Vector<std::string> {"X=1", "X=1", "Y=a=b", "Z"});
+};
+
+auto tAttachedEqualsName =
+    test("Args/a name ending in = takes only an attached value") = []
+{
+    auto standard = std::string {};
+    auto files = Vector<std::string> {};
+    auto cli = Parser {"Tool"};
+    cli.option("--std", "-std=", standard, "the language standard").attached();
+    cli.positional(files, "file");
+
+    check(cli.parse({"-std=c17"}).ok);
+    check(standard == "c17");
+    check(cli.parse({"--std=c11"}).ok);
+    check(standard == "c11");
+    check(cli.parse({"-std=", "main.c"}).ok);
+    check(standard.empty());
+    check(files == Vector<std::string> {"main.c"});
+    check(failedWith(cli.parse({"-std", "c17"}),
+                     "unknown argument '-std' (try --help)"));
+};
+
+auto tAttachedExactWins = test("Args/an exact name wins over an attached value") = []
+{
+    auto level = std::string {};
+    auto fastest = false;
+    auto cli = Parser {"Tool"};
+    cli.option("-O", level, "optimization level").attached();
+    cli.flag("-O2", fastest, "optimize fully");
+
+    check(cli.parse({"-O1"}).ok);
+    check(level == "1");
+    check(!fastest);
+    check(cli.parse({"-O2"}).ok);
+    check(level == "1");
+    check(fastest);
+    check(cli.parse({"-O", "3"}).ok);
+    check(level == "3");
+};
+
+auto tAttachedLongestWins =
+    test("Args/the longest attached name wins, in any order") = []
+{
+    auto warning = std::string {};
+    auto linker = std::string {};
+    auto libraryWarning = std::string {};
+    auto cli = Parser {"Tool"};
+    cli.option("-Wl,", linker, "a linker argument").attached();
+    cli.option("-W", warning, "a warning").attached();
+    cli.option("-Wlib-", libraryWarning, "a library warning").attached();
+
+    check(cli.parse({"-Wall", "-Wl,-s", "-Wlib-x"}).ok);
+    check(warning == "all");
+    check(linker == "-s");
+    check(libraryWarning == "x");
+};
+
+auto tAttachedIsOptIn = test("Args/an option is not attached by default") = []
+{
+    auto folder = std::string {};
+    auto output = std::string {};
+    auto cli = Parser {"Tool"};
+    cli.option("-I", folder, "a folder");
+    cli.option("-o", output, "where to write").attached();
+
+    check(failedWith(cli.parse({"-Idir"}), "unknown argument '-Idir' (try --help)"));
+    check(failedWith(cli.parse({"-x"}), "unknown argument '-x' (try --help)"));
+    check(cli.parse({"-I", "-Idir"}).ok);
+    check(folder == "-Idir");
+};
+
+auto tAttachedMissingValue =
+    test("Args/an attached option is not another option's value") = []
+{
+    auto folder = std::string {};
+    auto output = std::string {};
+    auto cli = Parser {"Tool"};
+    cli.option("-I", folder, "a folder").attached();
+    cli.option("-o", output, "where to write").attached();
+
+    check(failedWith(cli.parse({"-o", "-Idir"}), "-o needs a value"));
+    check(failedWith(cli.parse({"-o"}), "-o needs a value"));
+    check(cli.parse({"-o-Idir"}).ok);
+    check(output == "-Idir");
+};
+
+auto tAttachedRefinements = test("Args/attached values are parsed and checked") = []
+{
+    auto level = 0;
+    auto standard = std::string {};
+    auto folders = Vector<FilePath> {};
+    auto name = std::string {};
+    auto cli = Parser {"Tool"};
+    cli.option("-O", level, "optimization level").attached().atMost(3);
+    cli.option("-std=", standard, "the language standard")
+        .choices({"c11", "c17"})
+        .attached();
+    cli.option("-I", folders, "a folder to search").unique().attached();
+    cli.option("-n", name, "a name")
+        .attached()
+        .check(
+            [](const std::string& value) -> std::optional<std::string>
+            {
+                if (contains(value, "/"))
+                    return "must not contain '/'";
+
+                return std::nullopt;
+            });
+
+    check(cli.parse({"-O2", "-std=C17", "-Ia", "-Ib", "-I", "a", "-nab"}).ok);
+    check(level == 2);
+    check(standard == "c17");
+    check(folders == Vector<FilePath> {FilePath {"a"}, FilePath {"b"}});
+    check(name == "ab");
+
+    check(failedWith(cli.parse({"-O9"}), "-O must be at most 3, not '9'"));
+    check(failedWith(cli.parse({"-Ofast"}), "-O needs a whole number, not 'fast'"));
+    check(failedWith(cli.parse({"-std=c99"}),
+                     "-std= must be one of c11, c17, not 'c99'"));
+    check(failedWith(cli.parse({"-na/b"}), "-n must not contain '/', not 'a/b'"));
+};
+
+auto tAttachedHelp = test("Args/help shows the attached form") = []
+{
+    auto folders = Vector<FilePath> {};
+    auto standard = std::string {};
+    auto output = std::string {};
+    auto cli = Parser {"Tool"};
+    cli.option("-I", folders, "a folder to search").hint("<dir>").attached();
+    cli.option("-std=", standard, "the language standard").attached().required();
+    cli.option("--output", "-o", output, "where to write").attached();
+
+    auto text = cli.helpText();
+    check(text.starts_with("Usage: Tool -std=<value> [options]"));
+    check(contains(text, "      -I<dir> "));
+    check(contains(text, "      -std=<value> "));
+    check(contains(text, "  -o<value>, --output <value> "));
+};
+
 auto tUnknownOption = test("Args/an unknown option is an error") = []
 {
     auto cli = Parser {"Tool"};

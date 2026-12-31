@@ -210,12 +210,20 @@ struct Option
     std::string description;
     std::string environmentVariable;
     bool takesValue = true;
+    bool attached = false;
     std::string flagValue = "true";
     std::string hintOverride;
     std::optional<std::string> defaultOverride;
     bool required = false;
     bool given = false;
     std::optional<std::string> savedDefault;
+};
+
+struct OptionMatch
+{
+    Option* option = nullptr;
+    std::string_view key;
+    std::optional<std::string_view> inlineValue;
 };
 
 template <typename T>
@@ -452,6 +460,14 @@ public:
         return *this;
     }
 
+    // A single-dash name also takes its value attached: "-Idir" or "-I dir".
+    // One declared with a final '=', such as "-std=", takes only "-std=c17".
+    OptionBuilder attached()
+    {
+        option.attached = true;
+        return *this;
+    }
+
     // The help's placeholder, such as "<file>".
     OptionBuilder hint(std::string_view text)
     {
@@ -545,12 +561,16 @@ private:
     void saveDefaults();
     std::optional<std::string> applyEnvironment();
     Detail::Option* findOption(std::string_view name) const;
-    bool isOptionName(std::string_view text) const;
+    Detail::OptionMatch findAttachedOption(std::string_view arg) const;
+    Detail::OptionMatch matchOption(std::string_view arg) const;
+    bool isOptionArgument(std::string_view text) const;
 
     std::string usageLine() const;
     std::string defaultTextOf(const Detail::Option& option) const;
     std::string defaultShownFor(const Detail::Option& option) const;
     std::string hintOf(const Detail::Option& option) const;
+    std::string nameWithHint(const Detail::Option& option) const;
+    std::string shortNameWithHint(const Detail::Option& option) const;
     std::optional<std::string> missingRequired() const;
 
     std::string name;

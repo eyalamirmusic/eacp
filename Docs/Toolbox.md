@@ -187,6 +187,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   use `runEventLoopUntil`
 - `Stopwatch` — steady-clock `elapsedMilliseconds()` (fractional) since
   construction or `restart()`, for benchmarks and timing logs
+- `ScopedTimer(total)` / `ScopedTimer(callback)` — at scope exit, adds the
+  scope's fractional milliseconds to a `double` that outlives it, or passes them
+  to `callback(double)`; for per-phase totals over repeated scopes
 - `millisecondsPerRun(warmups, runs, fn)` — mean milliseconds per call of `fn`
   after untimed warm-up calls
 - `Samples` — repeated timings in milliseconds: `add`, `median`,
@@ -265,7 +268,8 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 ## App — `Core/App/`
 
-- `Args::Parser` (`Args.h`) — bind options/flags to variables, `parse()`, help
+- `Args::Parser` (`Args.h`) — bind options/flags to variables, `parse()`, help;
+  `attached()` on an option takes `-Idir`, `-DX=1`, `-O2` and `-std=c17`
 - `Apps::commandLineArgs()` / `setCommandLineArgs` (`AppEnvironment.h`)
 - `Apps::getAppEnvironment()` — headless flag and arguments
 - `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
@@ -312,11 +316,12 @@ become U+FFFD, one per maximal subpart) and none failing:
 
 - `run(options)` / `run(executable, args)` — blocking, returns `ProcessResult`
 - `runAsync(options)` — `Async<ProcessResult>` resolved on the main thread
-- `Process` — `writeToInput`, `closeInput`, `wait`, `terminate`, `kill`,
+- `Process` — `writeToInput`, `closeInput`, `wait`, `timedOut`, `terminate`, `kill`,
   `requestStop`, `sendSignal` (any signal, POSIX only), `output`
 - `ProcessOptions` — `executable`, `arguments`, `workingDirectory`, `environment`,
   `commandLine`, `captureOutput`, `mergeErrorOutput`, `onOutput`,
-  `newProcessGroup`, `killDescendants` (terminate/kill end the whole tree)
+  `newProcessGroup`, `killDescendants` (terminate/kill end the whole tree),
+  `timeLimit` (kills a child still running then; `ProcessResult::timedOut`)
 - `currentProcessId()` — this process's own id
 - `tokeniseCommandLine(line)` — split a command line JUCE's way
 - `BuildRunner` (`BuildRunner.h`) — one command rerun on demand
@@ -506,6 +511,9 @@ framework of its own ([Consuming.md](Consuming.md), "Tests").
 - `isFullStress()` / `stressSize(quick, full)` (`Stress.h`) — a repeated race
   test's size: short on pushes, full under `EACP_TEST_FULL_STRESS=1` (nightly
   CI; [Build.md](Build.md), "nightly")
+- `scratchDirectory(name)` (`TestFiles.h`) — a `ScratchDirectory`, the path of a
+  new, empty temp directory unique across threads and processes, removed with
+  its contents on destruction; `writeTestFile`/`readTestFile` for the files in it
 - `Pixels.h` (`EACP_HAS_DRAW`) — `isRed`/`isGreen`/`isBlue`/`isBlack`,
   `isOpaque`/`isClear`, `isNearColor`, `isOpaqueNear`, `isNearRgb8`,
   `texelsNear`, `countPixels`, `largestDifference`, `imagesNear`
