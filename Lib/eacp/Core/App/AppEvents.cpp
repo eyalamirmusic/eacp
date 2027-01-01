@@ -9,6 +9,7 @@ Callback s_reopenHandler = [] {};
 std::function<void(bool)> s_suspendHandler = [](bool) {};
 bool s_suspended = false;
 std::function<bool()> s_quitHandler = [] { return true; };
+bool s_quitsWithParent = true;
 } // namespace
 
 void setReopenHandler(const Callback& handler)
@@ -38,6 +39,16 @@ void setQuitHandler(std::function<bool()> handler)
         s_quitHandler = std::move(handler);
     else
         s_quitHandler = [] { return true; };
+}
+
+void setQuitsWithParent(bool quits)
+{
+    s_quitsWithParent = quits;
+}
+
+bool quitsWithParent()
+{
+    return s_quitsWithParent;
 }
 
 void requestQuit()

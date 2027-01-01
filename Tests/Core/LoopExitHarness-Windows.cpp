@@ -23,7 +23,8 @@
 // "wait" runs the loop until something quits it, then exits with
 // quitExitCode. "parent" starts a "wait" child, prints its id once its loop is
 // running, and exits when its own input closes: the parent whose exit the
-// child's loop must notice.
+// child's loop must notice. "parentOfKept" does the same with a "waitKept"
+// child, an app whose constructor calls Apps::setQuitsWithParent(false).
 //
 // "detach" prints the process's handle count while the watchdog is installed,
 // after detachCurrentThreadAsMain and after a later attach and loop pass.
@@ -96,6 +97,15 @@ int runUntilQuit()
     return quitExitCode;
 }
 
+struct KeptRunningApp
+{
+    KeptRunningApp()
+    {
+        eacp::Apps::setQuitsWithParent(false);
+        eacp::Console::print(loopRunningLine);
+    }
+};
+
 std::wstring commandLineFor(const char* mode)
 {
     auto path = std::wstring(MAX_PATH, L'\0');
@@ -128,7 +138,7 @@ void waitForInputToClose()
     }
 }
 
-int startAChildThenExit()
+int startAChildThenExit(const char* childMode)
 {
     auto security = SECURITY_ATTRIBUTES {sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     auto readEnd = eacp::Windows::UniqueHandle {};
@@ -166,7 +176,7 @@ int startAChildThenExit()
     startup.lpAttributeList = list;
 
     auto info = PROCESS_INFORMATION {};
-    auto commandLine = commandLineFor("wait");
+    auto commandLine = commandLineFor(childMode);
 
     auto started = CreateProcessW(nullptr,
                                   commandLine.data(),
@@ -235,7 +245,13 @@ int main(int argc, char* argv[])
         return runUntilQuit();
 
     if (isMode(argc, argv, "parent"))
-        return startAChildThenExit();
+        return startAChildThenExit("wait");
+
+    if (isMode(argc, argv, "waitKept"))
+        return eacp::Apps::run<KeptRunningApp>();
+
+    if (isMode(argc, argv, "parentOfKept"))
+        return startAChildThenExit("waitKept");
 
     if (isMode(argc, argv, "detach"))
         return reportHandlesAcrossDetach();

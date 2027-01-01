@@ -7,6 +7,7 @@
 #include "Thread.h"
 #include "ThreadUtils-Windows.h"
 #include "../App/App.h"
+#include "../App/AppEvents.h"
 #include "../App/AppShell.h"
 #include "../Plugins/ModuleInfo.h"
 #include "../Utils/Environment.h"
@@ -232,9 +233,16 @@ static DWORD getParentProcessId()
     return 0;
 }
 
+// Asked when the parent exits, not at install: the app's constructor, where an app
+// opts out, runs after the watchdog is installed.
 static void CALLBACK quitOnParentDeath(void*, BOOLEAN)
 {
-    callAsync([] { getEventLoop().quit(); });
+    callAsync(
+        []
+        {
+            if (Apps::quitsWithParent())
+                getEventLoop().quit();
+        });
 }
 
 struct ParentDeathWatchdog

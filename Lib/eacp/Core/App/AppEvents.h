@@ -20,6 +20,12 @@ void setSuspended(bool suspended);
 // system logout bypass it.
 void setQuitHandler(std::function<bool()> handler);
 
+// On Windows, a build that is not distribution signed quits when the process that
+// started it exits. Pass false to keep running; call before run<T>() or from the
+// app struct's constructor. No effect elsewhere.
+void setQuitsWithParent(bool quits);
+bool quitsWithParent();
+
 // A replacement NSApplicationDelegate calls this from
 // applicationShouldTerminate: and replies NSTerminateCancel.
 void requestQuit();
