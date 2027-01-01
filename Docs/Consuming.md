@@ -184,7 +184,9 @@ int main()
 An app with more than one window, a tray icon or other state is a struct
 passed to `Apps::run<MyApp>()` instead, constructed once the event loop is up
 and destroyed when it ends; a command-line tool is
-`Apps::runConsole(argc, argv, body)`. `Apps::run<MyApp>(argc, argv)` and
+`Apps::runConsole(argc, argv, body)`, or `Apps::runTool(argc, argv, body)` when
+it needs no event loop, which starts faster on macOS.
+`Apps::run<MyApp>(argc, argv)` and
 `runWindowedApp<View>(argc, argv, ...)` keep the command line for an app that
 reads it ([Architecture.md](Architecture.md)).
 

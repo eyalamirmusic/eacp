@@ -3,8 +3,10 @@
 #include "AppShell.h"
 #include "CommandLine.h"
 #include "../Platform/Platform.h"
+#include "../Platform/ScopedAutoReleasePool.h"
 #include "../Threads/CallAfter.h"
 #include "../Threads/EventLoop.h"
+#include "../Threads/MainThread.h"
 #include "../Utils/Console.h"
 #include "../Utils/FilePath.h"
 #include "../Utils/Singleton.h"
@@ -192,6 +194,22 @@ int runConsole(const std::function<int()>& body)
             setDockIconVisible(false);
             setReturnValue(runConsoleBody(body));
         });
+}
+
+int runTool(int argc, char* argv[], const std::function<int()>& body)
+{
+    setCommandLineArgs(argc, argv);
+    return runTool(body);
+}
+
+int runTool(const std::function<int()>& body)
+{
+    auto pool = ScopedAutoReleasePool {};
+
+    Threads::Detail::setCurrentThreadAsMain();
+    setReturnValue(0);
+    setReturnValue(runConsoleBody(body));
+    return Detail::finishRootLoop();
 }
 
 void restart()

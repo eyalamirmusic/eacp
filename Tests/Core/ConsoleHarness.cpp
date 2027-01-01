@@ -44,6 +44,86 @@ int runOnStoredArgs()
 {
     return runCase([](eacp::Args::Parser& cli) { return cli.parse(); });
 }
+
+void report(const std::string& what, bool value)
+{
+    eacp::Console::print(what + ": " + (value ? "yes" : "no"));
+}
+
+int reportLoop()
+{
+    report("loop running", eacp::Threads::isEventLoopRunning());
+    report("main thread", eacp::Threads::isMainThread());
+    return 0;
+}
+
+int leaveWorkBehind()
+{
+    eacp::Apps::addShutdownCallback([] { eacp::Console::print("shutdown"); });
+    eacp::Threads::callAsync([] { eacp::Console::print("posted"); });
+    eacp::Threads::callAfter(eacp::Time::MS {600000},
+                             [] { eacp::Console::print("delayed"); });
+    eacp::Console::print("body");
+    return 5;
+}
+
+int pumpPostedWork()
+{
+    auto delayedRan = false;
+
+    eacp::Threads::callAsync([] { eacp::Console::print("posted"); });
+    eacp::Threads::getEventLoop().runFor(eacp::Time::MS {50});
+
+    eacp::Threads::callAfter(eacp::Time::MS {1}, [&] { delayedRan = true; });
+    eacp::Threads::runEventLoopUntil([&] { return delayedRan; },
+                                     eacp::Time::MS {10000});
+
+    report("delayed ran", delayedRan);
+    return 6;
+}
+
+int quitWhilePumping()
+{
+    eacp::Apps::quit(7);
+
+    auto stopped = eacp::Threads::getEventLoop().runFor(eacp::Time::MS {10000});
+
+    report("pump stopped", stopped);
+    report("quit value kept", eacp::Apps::getReturnValue() == 7);
+    return 3;
+}
+
+int quitWithoutPumping()
+{
+    eacp::Apps::quit(7);
+    return 3;
+}
+
+int runToolCase(const std::string& name, int argc, char* argv[])
+{
+    if (name == "loop")
+        return eacp::Apps::runTool(argc, argv, reportLoop);
+
+    if (name == "leftovers")
+        return eacp::Apps::runTool(argc, argv, leaveWorkBehind);
+
+    if (name == "pump")
+        return eacp::Apps::runTool(argc, argv, pumpPostedWork);
+
+    if (name == "quit-pumping")
+        return eacp::Apps::runTool(argc, argv, quitWhilePumping);
+
+    if (name == "quit")
+        return eacp::Apps::runTool(argc, argv, quitWithoutPumping);
+
+    if (name == "stored")
+    {
+        eacp::Apps::setCommandLineArgs(argc, argv);
+        return eacp::Apps::runTool(runOnStoredArgs);
+    }
+
+    return eacp::Apps::runTool(argc, argv, runOnStoredArgs);
+}
 } // namespace
 
 // EACP_CONSOLE_HARNESS_STORED=1 takes the other entry point: the command line
@@ -55,12 +135,18 @@ int runOnStoredArgs()
 // command line.
 // EACP_CONSOLE_HARNESS_ARGV0 stands in for argv[0], so the program name
 // runConsole derives can be tested with names this binary does not have.
+// EACP_CONSOLE_HARNESS_TOOL names a case of runToolCase, run through runTool.
 int main(int argc, char* argv[])
 {
     auto argv0 = eacp::getEnvValue("EACP_CONSOLE_HARNESS_ARGV0");
 
     if (!argv0.empty())
         argv[0] = argv0.data();
+
+    auto toolCase = eacp::getEnvValue("EACP_CONSOLE_HARNESS_TOOL");
+
+    if (!toolCase.empty())
+        return runToolCase(toolCase, argc, argv);
 
     if (eacp::getEnvFlag("EACP_CONSOLE_HARNESS_EXPLICIT"))
         return eacp::Apps::runConsole(

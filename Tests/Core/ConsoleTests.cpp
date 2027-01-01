@@ -187,4 +187,90 @@ auto tFailReportsLikeAParseError =
     check(withLfEndings(result.errorOutput)
           == "ConsoleHarness: nothing to validate\n");
 };
+
+Proc::ProcessResult runToolHarness(const std::string& toolCase,
+                                   const eacp::Vector<std::string>& args = {})
+{
+    return runHarnessWith(args, "EACP_CONSOLE_HARNESS_TOOL", toolCase);
+}
+
+auto tToolReturnsTheBodysCode =
+    test("Console/runTool returns what the body returns") = []
+{
+    auto result = runToolHarness("args", {"--exit", "3"});
+
+    check(result.launched);
+    check(result.exited);
+    check(result.exitCode == 3);
+    check(result.output.empty());
+    check(result.errorOutput.empty());
+};
+
+auto tToolStoresTheCommandLine =
+    test("Console/runTool stores the command line, or takes a stored one") = []
+{
+    for (const auto* entryPoint: {"args", "stored"})
+    {
+        auto result =
+            runToolHarness(entryPoint, {"--exit", "4", "--say", nonAsciiText});
+
+        check(result.exitCode == 4);
+        check(withLfEndings(result.output) == nonAsciiText + "\n");
+        check(result.errorOutput.empty());
+    }
+};
+
+auto tToolExceptionIsReported =
+    test("Console/runTool prints an exception and exits 1") = []
+{
+    auto result = runToolHarness("args", {"--throw"});
+
+    check(result.exitCode == 1);
+    check(result.output.empty());
+    check(withLfEndings(result.errorOutput) == "ConsoleHarness: boom\n");
+};
+
+auto tToolHasNoLoop =
+    test("Console/runTool runs the body on the main thread with no loop") = []
+{
+    auto result = runToolHarness("loop");
+
+    check(result.exitCode == 0);
+    check(withLfEndings(result.output) == "loop running: no\nmain thread: yes\n");
+};
+
+auto tToolShutsDown =
+    test("Console/runTool runs shutdown callbacks and drops posted work") = []
+{
+    auto result = runToolHarness("leftovers");
+
+    check(result.exitCode == 5);
+    check(withLfEndings(result.output) == "body\nshutdown\n");
+    check(result.errorOutput.empty());
+};
+
+auto tToolPumps = test("Console/a runTool body can pump posted work") = []
+{
+    auto result = runToolHarness("pump");
+
+    check(result.exitCode == 6);
+    check(withLfEndings(result.output) == "posted\ndelayed ran: yes\n");
+    check(result.errorOutput.empty());
+};
+
+auto tToolQuit =
+    test("Console/quit in a runTool body ends its pump, not the body") = []
+{
+    auto pumping = runToolHarness("quit-pumping");
+
+    check(pumping.exitCode == 3);
+    check(withLfEndings(pumping.output)
+          == "pump stopped: yes\nquit value kept: yes\n");
+
+    auto unpumped = runToolHarness("quit");
+
+    check(unpumped.exitCode == 3);
+    check(unpumped.output.empty());
+    check(unpumped.errorOutput.empty());
+};
 } // namespace ConsoleTests
