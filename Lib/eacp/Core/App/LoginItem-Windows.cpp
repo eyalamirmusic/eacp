@@ -125,7 +125,9 @@ bool isLaunchAtLogin()
     if (status != ERROR_SUCCESS)
         return false;
 
-    if (!value.empty() && value.back() == L'\0')
+    value.resize(bytes / sizeof(wchar_t));
+
+    while (!value.empty() && value.back() == L'\0')
         value.pop_back();
 
     return value == expected;
