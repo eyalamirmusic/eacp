@@ -272,7 +272,9 @@ become U+FFFD, one per maximal subpart) and none failing:
   `attached()` on an option takes `-Idir`, `-DX=1`, `-O2` and `-std=c17`
 - `Apps::commandLineArgs()` / `setCommandLineArgs` (`AppEnvironment.h`)
 - `Apps::getAppEnvironment()` — headless flag and arguments
-- `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point
+- `runConsole(argc, argv, body)` (`App.h`) — command-line tool entry point, with
+  the event loop running; `runTool(argc, argv, body)` — the same without a loop,
+  for a tool that needs no `callAsync` delivery or UI (faster start on macOS)
 - `Apps::quit`, `restart` (`App.h`); `openExternalURL`, `setAppBadge`
   (`AppShell.h`); `setQuitHandler`, `setQuitsWithParent`
   (`AppEvents.h`)

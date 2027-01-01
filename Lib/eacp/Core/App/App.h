@@ -84,4 +84,11 @@ int runConsole(int argc, char* argv[], const std::function<int()>& body);
 // For a command line setCommandLineArgs() has already stored.
 int runConsole(const std::function<int()>& body);
 
+// runConsole with no event loop: callAsync and callAfter work runs only while
+// `body` pumps, as with EventLoop::runFor. Call on main()'s thread.
+int runTool(int argc, char* argv[], const std::function<int()>& body);
+
+// For a command line setCommandLineArgs() has already stored.
+int runTool(const std::function<int()>& body);
+
 } // namespace eacp::Apps

@@ -62,7 +62,20 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   body needs no argc/argv), and `Console::print`/`printError`
   (`Utils/Console.h`), plain stdout/stderr lines where `LOG` timestamps.
   `runConsole` hides the macOS Dock icon as the body starts, and prints an
-  escaping `std::exception` as `<program>: <what()>` and exits 1. A parser
+  escaping `std::exception` as `<program>: <what()>` and exits 1.
+  `runTool(argc, argv, body)` and `runTool(body)` do the same with no event
+  loop: the body runs directly on the calling thread, which must be `main()`'s,
+  and the same shutdown steps follow it. On macOS that skips starting
+  `NSApplication`, most of a short tool's run time. Use `runTool` for a tool
+  that computes, reads and writes files or runs processes, and `runConsole` for
+  one that needs the loop running: windows, alerts, `NSApplication`, or COM
+  set up by the loop on Windows. Under `runTool`, work given to `callAsync`,
+  `callAfter` or a `Timer`, and what is delivered through them
+  (`Processes::runAsync`, a pool task's `onMainThread`), runs only while the
+  body pumps with `EventLoop::runFor` or `runEventLoopUntil`; what is left when
+  the body returns is dropped. `quit(n)` ends such a pump but not the body,
+  whose return value is the exit code; `return getReturnValue()` passes `n` on.
+  On the web a body can pump only where `canWaitForEventLoop()` is true. A parser
   binds variables the caller already has; their values when `parse()` first
   runs are the defaults the help shows:
 
