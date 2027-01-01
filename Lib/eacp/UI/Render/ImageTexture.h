@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 
 namespace eacp::UI
 {
@@ -14,6 +15,11 @@ struct ImageTexture
 {
     ImageTexture(const GPU::TextureDescriptor& descriptor,
                  const void* pixels,
+                 std::uint64_t hashToUse);
+
+    // Every level, from level 0.
+    ImageTexture(const GPU::TextureDescriptor& descriptor,
+                 std::span<const GPU::TextureSubresource> levels,
                  std::uint64_t hashToUse);
 
     GPU::Texture texture;

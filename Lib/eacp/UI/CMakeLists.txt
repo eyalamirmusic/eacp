@@ -26,6 +26,7 @@ target_sources(eacp-ui PRIVATE
         Render/MaskCache.cpp
         Render/MeshBatch.cpp
         Render/PathShape.cpp
+        Render/PreparedImage.cpp
         Render/ShapeBatch.cpp
         Render/ShapeBuilder.cpp
         Widgets/ComboBox.cpp

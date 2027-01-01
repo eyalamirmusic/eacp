@@ -402,6 +402,80 @@ void halveSharedExponent(const std::uint8_t* source,
             std::memcpy(destination + (y * destinationWidth + x) * 4, &packed, 4);
         }
 }
+
+// The two source texels around the centre of a destination texel, weighted out
+// of 256.
+struct BilinearTaps
+{
+    int first = 0;
+    int second = 0;
+    std::uint32_t firstWeight = 256;
+    std::uint32_t secondWeight = 0;
+};
+
+BilinearTaps
+    bilinearTapsFor(int destination, int destinationExtent, int sourceExtent)
+{
+    const auto unit = std::int64_t {2} * destinationExtent;
+    const auto position =
+        (std::int64_t {2} * destination + 1) * sourceExtent - destinationExtent;
+
+    const auto first = (int) (position / unit);
+    const auto weight =
+        (std::uint32_t) ((position % unit * 256 + destinationExtent) / unit);
+
+    return {first, std::min(first + 1, sourceExtent - 1), 256 - weight, weight};
+}
+
+void halveBilinearly(const std::uint8_t* source,
+                     int sourceWidth,
+                     int sourceHeight,
+                     std::uint8_t* destination,
+                     int destinationWidth,
+                     int destinationHeight)
+{
+    constexpr auto channels = 4;
+    constexpr auto half = std::uint32_t {1} << 15;
+
+    const auto rowSize = sourceWidth * channels;
+
+    auto columns = Vector<BilinearTaps> {};
+
+    for (auto x = 0; x < destinationWidth; ++x)
+        columns.add(bilinearTapsFor(x, destinationWidth, sourceWidth));
+
+    auto blended = Vector<std::uint16_t> {};
+    blended.resize(rowSize);
+
+    for (auto y = 0; y < destinationHeight; ++y)
+    {
+        const auto rows = bilinearTapsFor(y, destinationHeight, sourceHeight);
+        const auto* above = source + (std::size_t) rows.first * rowSize;
+        const auto* below = source + (std::size_t) rows.second * rowSize;
+        auto* row = blended.data();
+
+        for (auto i = 0; i < rowSize; ++i)
+            row[i] = (std::uint16_t) (above[i] * rows.firstWeight
+                                      + below[i] * rows.secondWeight);
+
+        for (const auto& column: columns)
+        {
+            const auto* left = row + column.first * channels;
+            const auto* right = row + column.second * channels;
+
+            for (auto channel = 0; channel < channels; ++channel)
+                *destination++ =
+                    (std::uint8_t) ((left[channel] * column.firstWeight
+                                     + right[channel] * column.secondWeight + half)
+                                    >> 16);
+        }
+    }
+}
+
+bool halvesExactly(int extent)
+{
+    return extent == 1 || extent % 2 == 0;
+}
 } // namespace
 
 int mipLevelCount(int width, int height)
@@ -456,6 +530,46 @@ int MipChain::levelCount() const
 const void* MipChain::level(int index) const
 {
     return levels[index].data();
+}
+
+Vector<Vector<std::uint8_t>>
+    buildPictureMipLevels(const std::uint8_t* pixels, int width, int height)
+{
+    constexpr auto texelBytes = 4;
+
+    auto levels = Vector<Vector<std::uint8_t>> {};
+
+    if (pixels == nullptr || width <= 0 || height <= 0)
+        return levels;
+
+    levels.resize(mipLevelCount(width, height) - 1);
+
+    const auto* source = pixels;
+
+    for (auto& level: levels)
+    {
+        const auto levelWidth = mipExtent(width, 1);
+        const auto levelHeight = mipExtent(height, 1);
+        level.resize(levelWidth * levelHeight * texelBytes);
+
+        if (halvesExactly(width) && halvesExactly(height))
+            esimd::halveBox(source,
+                            width * texelBytes,
+                            width,
+                            height,
+                            level.data(),
+                            levelWidth * texelBytes,
+                            texelBytes);
+        else
+            halveBilinearly(
+                source, width, height, level.data(), levelWidth, levelHeight);
+
+        source = level.data();
+        width = levelWidth;
+        height = levelHeight;
+    }
+
+    return levels;
 }
 
 MipChain buildMipChain(

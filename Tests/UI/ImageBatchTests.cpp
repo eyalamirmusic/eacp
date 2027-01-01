@@ -547,13 +547,14 @@ eacp::Graphics::Image pattern(int size)
     return image;
 }
 
-ImageRef uploadedOnTheCpu(const eacp::Graphics::Image& image)
+ImageRef uploadedWithDeviceMips(const eacp::Graphics::Image& image)
 {
     auto descriptor =
         GPU::TextureDescriptor {.width = image.width(),
                                 .height = image.height(),
                                 .format = GPU::TextureFormat::RGBA8Unorm,
-                                .mipmapped = true};
+                                .mipmapped = true,
+                                .mipmapsOnDevice = true};
 
     return std::make_shared<ImageTexture>(descriptor, image.pixels().data(), 0);
 }
@@ -596,7 +597,7 @@ auto tDeviceChainDrawsLikeCpu =
     host.resized();
 
     auto cached = host.getImageCache().get(source);
-    auto reference = uploadedOnTheCpu(source);
+    auto reference = uploadedWithDeviceMips(source);
 
     check(cached->texture.mipLevels() == reference->texture.mipLevels());
 

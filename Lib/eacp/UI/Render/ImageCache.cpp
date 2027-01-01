@@ -1,33 +1,9 @@
 #include "ImageCache.h"
 
-#include "ContentHash.h"
-
-#include <cstring>
+#include <eacp/GPU/Texture/MipChain.h>
 
 namespace eacp::UI
 {
-namespace
-{
-std::uint64_t hashOf(const eacp::Graphics::Image& image)
-{
-    auto hash = ContentHash {};
-    hash.mix(image.width());
-    hash.mix(image.height());
-
-    const auto* bytes = image.pixels().data();
-    auto words = image.pixels().size() / 4;
-
-    for (auto i = 0; i < words; ++i)
-    {
-        auto word = std::uint32_t {};
-        std::memcpy(&word, bytes + i * 4, sizeof(word));
-        hash.mix(word);
-    }
-
-    return hash.get();
-}
-} // namespace
-
 std::uint64_t ImageCache::hashFor(const eacp::Graphics::Image& image)
 {
     auto buffer = image.pixelBuffer();
@@ -42,30 +18,64 @@ std::uint64_t ImageCache::hashFor(const eacp::Graphics::Image& image)
 
     entry.buffer = buffer;
     entry.generation = generation;
-    entry.hash = hashOf(image);
+    entry.hash = contentHashOf(image);
     return entry.hash;
 }
 
 ImageRef ImageCache::get(const eacp::Graphics::Image& image)
 {
-    if (!image.isValid() || image.width() <= 0 || image.height() <= 0)
+    if (!image.isValid())
         return nullptr;
 
     auto hash = hashFor(image);
-    auto found = entries.find(hash);
 
-    if (found != entries.end())
+    if (auto found = entries.find(hash); found != entries.end())
         return found->second;
+
+    return upload(image,
+                  hash,
+                  GPU::buildPictureMipLevels(
+                      image.pixels().data(), image.width(), image.height()));
+}
+
+ImageRef ImageCache::get(const PreparedImage& prepared)
+{
+    if (!prepared.isValid())
+        return nullptr;
+
+    const auto& image = prepared.getImage();
+    auto hash = prepared.getHash();
+
+    known[image.pixelBuffer().lock().get()] = {
+        image.pixelBuffer(), image.pixelGeneration(), hash};
+
+    if (auto found = entries.find(hash); found != entries.end())
+        return found->second;
+
+    return upload(image, hash, prepared.getLevelsBelow());
+}
+
+ImageRef ImageCache::upload(const eacp::Graphics::Image& image,
+                            std::uint64_t hash,
+                            const MipLevels& levelsBelow)
+{
+    auto levels = Vector<GPU::TextureSubresource> {};
+    levels.add({.level = 0, .pixels = image.pixels().data()});
+
+    for (const auto& below: levelsBelow)
+        levels.add({.level = levels.size(), .pixels = below.data()});
 
     auto descriptor = GPU::TextureDescriptor {};
     descriptor.width = image.width();
     descriptor.height = image.height();
     descriptor.format = GPU::TextureFormat::RGBA8Unorm;
-    descriptor.mipmapped = true;
-    descriptor.mipmapsOnDevice = true;
+    descriptor.mipLevels = levels.size();
 
-    auto entry =
-        std::make_shared<ImageTexture>(descriptor, image.pixels().data(), hash);
+    auto entry = std::make_shared<ImageTexture>(
+        descriptor,
+        std::span<const GPU::TextureSubresource> {levels.data(),
+                                                  (std::size_t) levels.size()},
+        hash);
 
     if (!entry->texture.isValid())
         return nullptr;

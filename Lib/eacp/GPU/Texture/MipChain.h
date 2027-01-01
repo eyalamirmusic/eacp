@@ -39,4 +39,10 @@ MipChain buildMipChain(const void* pixels,
                        int height,
                        TextureFormat format,
                        int bytesPerRow = 0);
+
+// Levels 1 and below of tightly packed RGBA8 pixels, as mipmapsOnDevice filters
+// them to within a few steps: buildMipChain's at an even extent, resampled
+// bilinearly at an odd one, where buildMipChain drops the last row or column.
+Vector<Vector<std::uint8_t>>
+    buildPictureMipLevels(const std::uint8_t* pixels, int width, int height);
 } // namespace eacp::GPU
