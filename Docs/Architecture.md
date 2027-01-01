@@ -120,6 +120,12 @@ matching `APPLE`/`IOS`/`WIN32`/`LINUX` branch.
   Authenticode signature on Windows, and no development provisioning profile
   on iOS; expiry and revocation are not checked, so the answer is stable
   offline.
+- Quitting with the parent (`App/AppEvents.h`): on Windows a build for which
+  `isDistributionSigned()` is false quits when the process that started it
+  exits, so that stopping a run in an IDE also stops the app. A long-running
+  app, e.g. a tray app, calls `setQuitsWithParent(false)` before `run<T>()` or
+  in its constructor to keep running. No other platform does this, and the
+  call has no effect there.
 - Role: `Platform::isStandalone()`/`isDLL()`, decided from the loaded images
   by address, never from paths: a copy in the executable is the application, a
   copy in a library a guest unless the executable claims it with

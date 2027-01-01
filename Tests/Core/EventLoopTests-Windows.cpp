@@ -189,6 +189,33 @@ DWORD waitForChildId(eacp::Processes::Process& parent)
     return childIdIn(parent.output());
 }
 
+eacp::Windows::UniqueHandle childWhoseParentExited(const char* parentMode)
+{
+    auto options = eacp::Processes::ProcessOptions {};
+    options.executable = EACP_LOOP_EXIT_HARNESS;
+    options.arguments = {parentMode};
+
+    auto parent = eacp::Processes::Process {options};
+    auto childId = waitForChildId(parent);
+    check(childId != 0, parent.output());
+
+    auto child = eacp::Windows::UniqueHandle {OpenProcess(
+        SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+        FALSE,
+        childId)};
+    check(child.isValid());
+
+    parent.closeInput();
+    check(parent.wait() == 0);
+
+    return child;
+}
+
+bool exitsWithin(const eacp::Windows::UniqueHandle& process, eacp::Time::MS budget)
+{
+    return WaitForSingleObject(process.get(), (DWORD) budget.count) == WAIT_OBJECT_0;
+}
+
 struct HandleCounts
 {
     int watching = 0;
@@ -214,28 +241,12 @@ HandleCounts handlesAcrossDetachInLoopExitHarness()
 auto tLoopQuitsWhenItsParentExits =
     test("EventLoop/Windows/theLoopQuitsWhenTheProcessThatStartedItExits") = []
 {
-    auto options = eacp::Processes::ProcessOptions {};
-    options.executable = EACP_LOOP_EXIT_HARNESS;
-    options.arguments = {"parent"};
-
-    auto parent = eacp::Processes::Process {options};
-    auto childId = waitForChildId(parent);
-    check(childId != 0, parent.output());
-
-    auto child = eacp::Windows::UniqueHandle {OpenProcess(
-        SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
-        FALSE,
-        childId)};
-    check(child.isValid());
-
-    parent.closeInput();
-    check(parent.wait() == 0);
+    auto child = childWhoseParentExited("parent");
 
     if (!child)
         return;
 
-    auto quit = WaitForSingleObject(child.get(), (DWORD) parentDeathQuitBudget.count)
-                == WAIT_OBJECT_0;
+    auto quit = exitsWithin(child, parentDeathQuitBudget);
 
     if (!quit)
         TerminateProcess(child.get(), 1);
@@ -245,6 +256,20 @@ auto tLoopQuitsWhenItsParentExits =
 
     check(quit);
     check(exitCode == harnessQuitExitCode);
+};
+
+auto tAppThatOptsOutOutlivesItsParent =
+    test("EventLoop/Windows/anAppThatDoesNotQuitWithItsParentKeepsRunning") = []
+{
+    auto child = childWhoseParentExited("parentOfKept");
+
+    if (!child)
+        return;
+
+    auto quit = exitsWithin(child, parentDeathQuitBudget);
+    TerminateProcess(child.get(), 1);
+
+    check(!quit);
 };
 
 auto tDetachReleasesTheParentWatch = test(
