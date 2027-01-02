@@ -300,6 +300,87 @@ auto tByteLevelsAverageAtEveryWidth =
         }
 };
 
+auto tPictureLevelsReachTheEdge =
+    test("Mipmap/pictureLevelsResampleAnOddExtent") = []
+{
+    // clang-format off
+    const std::uint8_t fiveByOne[] = {
+          0, 9, 255,   0,
+         40, 9, 255,  40,
+         80, 9, 255,  80,
+        120, 9, 255, 120,
+        200, 9, 255, 200,
+    };
+    // clang-format on
+
+    const auto across = buildPictureMipLevels(fiveByOne, 5, 1);
+    const auto down = buildPictureMipLevels(fiveByOne, 1, 5);
+
+    for (const auto* levels: {&across, &down})
+    {
+        check(levels->size() == 2);
+        check((*levels)[0]
+              == Vector<std::uint8_t> {30, 9, 255, 30, 140, 9, 255, 140});
+        check((*levels)[1] == Vector<std::uint8_t> {85, 9, 255, 85});
+    }
+
+    check(buildPictureMipLevels(fiveByOne, 1, 1).empty());
+    check(buildPictureMipLevels(nullptr, 5, 1).empty());
+};
+
+auto tPictureLevelsAreTheChain =
+    test("Mipmap/pictureLevelsAreTheChainAtAnEvenExtent") = []
+{
+    const auto pixels = noisyBytes(128 * 32 * 4);
+    const auto levels = buildPictureMipLevels(pixels.data(), 128, 32);
+    const auto chain =
+        buildMipChain(pixels.data(), 128, 32, TextureFormat::RGBA8Unorm);
+
+    check(levels.size() == chain.levelCount() - 1);
+
+    for (auto level = 1; level < chain.levelCount(); ++level)
+        check(levels[level - 1] == chain.levels[level]);
+};
+
+auto tPictureLevelsMatchMetal = test("Mipmap/pictureLevelsMatchMetal") = []
+{
+    if (!Platform::isMac() || !Device::shared().isValid())
+        return;
+
+    struct Extent
+    {
+        int width, height;
+    };
+
+    for (const auto [width, height]:
+         {Extent {64, 64}, {67, 45}, {33, 1}, {1, 131}, {1023, 767}, {800, 449}})
+    {
+        const auto pixels = noisyBytes(width * height * 4);
+        const auto levels = buildPictureMipLevels(pixels.data(), width, height);
+        const auto descriptor = TextureDescriptor {.width = width,
+                                                   .height = height,
+                                                   .mipmapped = true,
+                                                   .mipmapsOnDevice = true};
+        const auto texture = Device::shared().makeTexture(descriptor, pixels.data());
+
+        auto largest = 0;
+
+        for (auto level = 1; level <= levels.size(); ++level)
+        {
+            auto onDevice = Vector<std::uint8_t> {};
+            onDevice.resize(levels[level - 1].size());
+            texture.readSubresource(TextureRegion::wholeLevel(level),
+                                    onDevice.data());
+
+            for (auto i = 0; i < onDevice.size(); ++i)
+                largest =
+                    std::max(largest, std::abs(onDevice[i] - levels[level - 1][i]));
+        }
+
+        check(largest <= 3, Strings::format("{} apart", largest));
+    }
+};
+
 // The same filter over one float channel rather than four. Worth its own case:
 // R32Float reached the averaging switch with no branch to land on, so its lower
 // levels were sized and then never written. The float filter now takes its

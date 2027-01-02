@@ -5658,6 +5658,16 @@ rebuilds the CPU chain; `update(region, ...)` and `updateSubresource` do not,
 because a partial upload cannot know what the rest of the texture holds. Ask a
 texture what it got with `mipLevels()`.
 
+At an odd extent that filter drops the last row or column, so each level of a
+1095-pixel picture sits a little off the one above. `buildPictureMipLevels`
+(`Texture/MipChain.h`) resamples an odd extent bilinearly instead, which is what
+Metal's `generateMipmapsForTexture`, and so `mipmapsOnDevice`, does: the two
+agree to within 3 of 255 at any size. It takes RGBA8 and returns the levels
+below level 0, for `makeTextureFromSubresources` with `mipLevels`, and is what
+`UI::ImageCache` uploads. Like `buildMipChain` it is a pure function for any
+thread. `mipmapsOnDevice` costs Metal about 180 MB of driver memory for about a
+second, however small the texture.
+
 ### On the GPU
 
 When level 0 is the GPU's — what a pass drew into a render target, what a

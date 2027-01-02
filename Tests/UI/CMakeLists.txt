@@ -29,6 +29,7 @@ nano_add_executable(UITests
             OnlineResourceMonitorTests.cpp
             OverlayViewTests.cpp
             PopupMenuTests.cpp
+            PreparedImageTests.cpp
             RepaintTests.cpp
             RetainedShapeTests.cpp
             RoundedShapeTests.cpp

@@ -157,6 +157,12 @@ Costs:
 - A run of `drawImage` from one image is one draw; a change of image costs a
   clip change. The `RoundedRect` overload cuts in the image batch itself, so a
   row of tiles under one box stays one draw.
+- `ImageCache::get(image)` hashes the pixels, builds the mip levels and uploads
+  them on the calling thread: about 2 ms for 1536x2048, up to twice that where a
+  side is odd. Make a `PreparedImage` on the worker that decoded the picture and
+  `get(prepared)` is left with the upload, 1.4 ms of it. Both find the same
+  texture for the same content. Drop the `PreparedImage` afterwards: it holds the
+  pixels and the levels.
 - `drawLayer` is one quad of a texture rendered before the pass; its opacity
   is a uniform, so animating it re-renders nothing.
 

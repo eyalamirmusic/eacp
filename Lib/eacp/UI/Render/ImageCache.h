@@ -1,8 +1,7 @@
 #pragma once
 
 #include "ImageTexture.h"
-
-#include <eacp/Graphics/Image/Image.h>
+#include "PreparedImage.h"
 
 #include <unordered_map>
 
@@ -14,8 +13,12 @@ class ImageCache
 {
 public:
     // Uploaded with its mip chain on first ask. Null for an empty image or one
-    // larger than the device allows. Hashes every pixel once per buffer write.
+    // larger than the device allows. Hashes every pixel once per buffer write and
+    // builds the chain on the calling thread; a PreparedImage did both already.
     ImageRef get(const eacp::Graphics::Image& image);
+
+    // The same texture as get(prepared.getImage()), only uploading.
+    ImageRef get(const PreparedImage& prepared);
 
     // Drops textures only the cache holds.
     void releaseUnused();
@@ -35,6 +38,9 @@ private:
     };
 
     std::uint64_t hashFor(const eacp::Graphics::Image& image);
+    ImageRef upload(const eacp::Graphics::Image& image,
+                    std::uint64_t hash,
+                    const MipLevels& levelsBelow);
 
     std::unordered_map<std::uint64_t, ImageRef> entries;
     std::unordered_map<const void*, PixelBufferHash> known;

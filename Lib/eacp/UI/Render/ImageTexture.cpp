@@ -13,4 +13,14 @@ ImageTexture::ImageTexture(const GPU::TextureDescriptor& descriptor,
     , hash(hashToUse)
 {
 }
+
+ImageTexture::ImageTexture(const GPU::TextureDescriptor& descriptor,
+                           std::span<const GPU::TextureSubresource> levels,
+                           std::uint64_t hashToUse)
+    : texture(GPU::Device::shared(), descriptor, levels)
+    , width(descriptor.width)
+    , height(descriptor.height)
+    , hash(hashToUse)
+{
+}
 } // namespace eacp::UI

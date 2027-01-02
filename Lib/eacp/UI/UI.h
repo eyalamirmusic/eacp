@@ -28,6 +28,7 @@
 #include "Render/MaskCache.h"
 #include "Render/MeshBatch.h"
 #include "Render/PathShape.h"
+#include "Render/PreparedImage.h"
 #include "Render/ShapeBatch.h"
 #include "Widgets/ComboBox.h"
 #include "Widgets/EditorLines.h"

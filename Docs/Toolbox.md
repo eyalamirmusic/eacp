@@ -208,6 +208,7 @@ become U+FFFD, one per maximal subpart) and none failing:
 - `Base64::encode(bytes)` / `Base64::decode(text)` — RFC 4648
 - `Hashing::fnv1a64(text)` — standard 64-bit FNV-1a, stable across builds
 - `Strings::formatHex(Hashing::fnv1a64(text))` — that hash as 16 lowercase hex digits
+- `Hashing::xxh64(bytes, seed)` — standard XXH64, for hashing large data fast
 - `Zip::Reader` — `entries`, `find`, `read`, `readText`, `extract`, `extractAll`
 - `Zip::Writer` — `add`, `addFile`, `addDirectory`, `finish`, `writeTo`
 - `Zip::compress` / `decompress` / `decompressText` — one zlib blob
